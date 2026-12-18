@@ -1,0 +1,15 @@
+# Managed by paperclip-provisioning (roles/rootless_podman).
+[Unit]
+Description=Bind persistent Paperclip runtime directory {{ mount.target }}
+After=local-fs-pre.target
+Before=local-fs.target paperclip.service
+
+[Mount]
+What={{ mount.source }}
+Where={{ mount.target }}
+Type=none
+Options=bind
+DirectoryMode={{ mount.mode }}
+
+[Install]
+WantedBy=local-fs.target

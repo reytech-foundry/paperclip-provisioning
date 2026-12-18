@@ -28,3 +28,16 @@ rootless_podman_apparmor_dir: "/etc/apparmor.d"
 rootless_podman_apparmor_profile: "paperclip-podman-userns"
 rootless_podman_apparmor_marker: "# Managed by paperclip-provisioning (roles/rootless_podman)."
 rootless_podman_userns_restrict_sysctl: "/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
+rootless_podman_runtime_dir: /run/paperclip
+rootless_podman_runtime_state_root: /var/lib/paperclip
+rootless_podman_runtime_state_dir: "{{ rootless_podman_runtime_state_root }}/runtime"
+rootless_podman_runtime_tmpfiles_file: /etc/tmpfiles.d/paperclip-runtime.conf
+rootless_podman_runtime_mounts:
+  - unit: run-paperclip-agents.mount
+    source: "{{ rootless_podman_runtime_state_dir }}/agents"
+    target: "{{ rootless_podman_runtime_dir }}/agents"
+    mode: "0711"
+  - unit: run-paperclip-config.mount
+    source: "{{ rootless_podman_runtime_state_dir }}/config"
+    target: "{{ rootless_podman_runtime_dir }}/config"
+    mode: "0755"

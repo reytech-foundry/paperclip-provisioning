@@ -21,3 +21,7 @@ All notable changes to this project are documented in this file.
   second profile to the same binary, which left `/usr/bin/podman` unconfined and
   caused rootless overlay mounts and `podman info` to fail under Ubuntu 24.04
   unprivileged-userns restrictions; stale managed profiles are unloaded and removed.
+- Persists staged per-agent credentials, JWKS and CA/config state across
+  `paperclip.service` restarts and reboots via persistent bind mounts from
+  `/var/lib/paperclip/runtime/` and a boot-time tmpfiles rule, keeping the
+  second `install.yml` run idempotent and eliminating key/client drift.
