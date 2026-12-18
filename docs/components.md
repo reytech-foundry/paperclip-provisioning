@@ -64,7 +64,12 @@ the same `agent_identity` block. The helper config contains canonical
 `jwksFile`, `gatewayUrl` and fixed `target`. Private keys are host-local mode
 `0600` inside the per-agent tree; the realm JWKS is non-secret mode `0644`.
 Staged per-agent config trees live at `/run/paperclip/agents/<agentId>/{config,secrets}`
-and the adapter binds only the calling agent's own trees read-only.
+and the adapter binds only the calling agent's own trees read-only. The
+`/run/paperclip/agents` and `/run/paperclip/config` runtime paths are backed by
+persistent bind mounts from `/var/lib/paperclip/runtime/{agents,config}`; a
+tmpfiles rule recreates the rootless runtime root at boot and the mount units
+run before `paperclip.service`, so keypairs, JWKS/CA files and helper configs
+survive service restarts and a full reboot without rerunning the installer.
 
 ## Network modes, upgrades and rollback
 
