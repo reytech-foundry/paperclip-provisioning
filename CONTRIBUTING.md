@@ -11,6 +11,7 @@ and `playbooks/verify.yml` read-only.
 Run the host-independent suite from a clean clone on a supported machine:
 
 ```sh
+sudo apt-get update && sudo apt-get install -y python3-venv
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements/python.txt

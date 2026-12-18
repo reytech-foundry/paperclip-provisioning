@@ -13,3 +13,7 @@ All notable changes to this project are documented in this file.
 - Public host-free checks and no-clobber release workflows with tag/source/version agreement.
 - Fail-closed declared-agent and Agentgateway readiness verification, including negative fixtures.
 - Side-by-side versioned upgrade and rollback procedure with enrollment cleanup.
+- Fixes clean-target quick-start collection discovery by installing pinned
+  collections into the default user path instead of project-relative `./collections`.
+- Installs pinned cosign with SHA-256 verification in provisioning and documents
+  `python3-venv` and cosign prerequisites for clean Ubuntu 24.04 hosts.

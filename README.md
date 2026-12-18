@@ -15,10 +15,17 @@ starts at `v1.0.0`. MIT is the only license.
 
 ## Prerequisites
 
-- Ubuntu 24.04 amd64 host reachable over SSH with sudo.
+- Ubuntu 24.04 amd64 target host reachable over SSH with sudo.
+- Controller host on Ubuntu 24.04 with Python 3.12+, `python3-venv`, `Git`
+  and `openssl` (`sudo apt-get update && sudo apt-get install -y python3-venv git openssl`).
+- Ansible installed from `requirements/python.txt` inside the virtualenv.
 - DNS records for the Paperclip, Keycloak and Agentgateway domains.
-- Python 3.12+, `Git`, and Ansible installed from `requirements/python.txt`.
 - DNS/HTTP port 80 reachable for the ACME webroot challenge.
+- The playbook installs pinned `cosign` v3.1.6 (SHA-256 verified) to
+  `/usr/local/bin/cosign` on the target; no manual cosign installation is
+  required. If you install it manually instead, use the official
+  `cosign-linux-amd64` asset from the `sigstore/cosign` `v3.1.6` release and
+  verify its SHA-256 before placing it at `/usr/local/bin/cosign`.
 
 ## Quick start
 
@@ -39,6 +46,13 @@ ansible-vault encrypt vault.yml
 ansible-playbook -i inventory.yml --ask-vault-pass playbooks/install.yml
 ansible-playbook -i inventory.yml --ask-vault-pass playbooks/verify.yml
 ```
+
+The pinned collections install into the default user collection path
+(`~/.ansible/collections`) because `ansible.cfg` does not set a
+project-relative `collections_path`. This keeps them visible to delegated
+`localhost` tasks (for example the nginx role validation running from `/tmp`)
+regardless of the current working directory. Do not relocate collections to a
+project-relative directory.
 
 Edit `inventory.yml` (ignored) with real domains, SSH host/user/key option and
 TLS email. The tracked verification public keys under `release/` are staged
