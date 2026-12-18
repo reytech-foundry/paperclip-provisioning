@@ -64,3 +64,9 @@ All notable changes to this project are documented in this file.
   validation. Existing legacy and pre-bound agents are reused unchanged, and
   host-free regression coverage locks the actual POST body and the rejected
   empty-model failure mode.
+- Makes the `restricted_egress` nftables ruleset install idempotent: the
+  renderer writes the final plan-owned file only when content changed and
+  reports `render_changed=0/1`, so a second `install.yml` run with
+  restricted egress enabled reports `changed=0` without staging-file churn.
+  Adds host-free regression coverage for unchanged/changed render semantics and
+  retains stale temporary-file cleanup for interrupted earlier runs.

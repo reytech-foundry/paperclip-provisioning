@@ -168,7 +168,7 @@
   register: restricted_egress_prepare
   changed_when: "'config_changed=1' in restricted_egress_prepare.stdout"
 
-- name: Render the plan-owned nftables ruleset to a staging file
+- name: Render and install the plan-owned nftables ruleset
   ansible.builtin.command:
     argv:
       - "{{ restricted_egress_token_python }}"
@@ -180,20 +180,19 @@
       - --proxy-user
       - "{{ restricted_egress_proxy_user }}"
       - --output
-      - "{{ restricted_egress_conf_dir }}/.paperclip-sandbox.nft.new"
-  changed_when: false
+      - "{{ restricted_egress_conf_dir }}/paperclip-sandbox.nft"
+  register: restricted_egress_render
+  changed_when: "'render_changed=1' in restricted_egress_render.stdout"
+  notify: Restart restricted egress policy
 
-- name: Install the rendered nftables ruleset
-  ansible.builtin.copy:
-    src: "{{ restricted_egress_conf_dir }}/.paperclip-sandbox.nft.new"
-    dest: "{{ restricted_egress_conf_dir }}/paperclip-sandbox.nft"
-    remote_src: true
+- name: Enforce ownership and mode on the rendered nftables ruleset
+  ansible.builtin.file:
+    path: "{{ restricted_egress_conf_dir }}/paperclip-sandbox.nft"
     owner: root
     group: root
     mode: "0640"
-  notify: Restart restricted egress policy
 
-- name: Remove the temporary rendered ruleset
+- name: Remove any stale temporary rendered ruleset
   ansible.builtin.file:
     path: "{{ restricted_egress_conf_dir }}/.paperclip-sandbox.nft.new"
     state: absent
