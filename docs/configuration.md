@@ -19,7 +19,7 @@ configuration file. SSH private-key contents never enter either file.
 | `egress_allowlist` | no | Empty by default; optional name-based external allowlist entries for restricted egress (`"host"` or `{"purpose":"registry"|"package_sources","hosts":[...],"ports":[443]}`); external ports must be exactly `443` to match the nftables backstop |
 | `restricted_egress_enabled` | no | `false` (default); set `true` together with `podman_network_mode: restricted_egress` |
 | `restricted_egress_*` | restricted_egress only | Provider paths/subnet/gateway/proxy/token settings and operator helper options; see below |
-| `initial_agents` | yes for verification | Entries: `agent_id`, `agent_name`, `target`. The installer accepts an empty list, but `verify.yml` requires at least one declared agent so binding/readiness checks are non-vacuous |
+| `initial_agents` | yes for verification | Entries: `agent_id` (inventory/Keycloak slug), `agent_name`, `target`, optional `paperclip_agent_id` (saved Paperclip UUID; otherwise resolved or created unbound before staging). Per-agent credential trees are staged under the resolved Paperclip UUID. The installer accepts an empty list, but `verify.yml` requires at least one declared agent so binding/readiness checks are non-vacuous |
 | `agent_identity` | no | Single source for client prefix, claim namespace, gateway audience, executor role, service targets/permissions, tool rules |
 | `agentgateway_mcp_targets`, `agentgateway_env_secrets_map` | no | Empty by default |
 | `agentgateway_ui_enabled`, `company_import_enabled`, `dns_acme_enabled`, `restricted_egress_enabled` | no | Disabled by default |

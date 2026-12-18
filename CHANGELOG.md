@@ -47,3 +47,12 @@ All notable changes to this project are documented in this file.
 - Restricts external `egress_allowlist` ports to `443` in `prepare_config.py`
   and fails closed on non-443 external ports in both prepared and loaded proxy
   config, matching the nftables `proxy_output` backstop.
+- Fixes per-agent credential activation binds for saved Paperclip agents:
+  provisioning resolves or creates each declared Paperclip agent before staging,
+  writes a verified inventory-slug-to-UUID `agent-map.json`, and stages
+  `/run/paperclip/agents/<agentUuid>/{config,secrets}` so Paperclip's saved
+  agent UUID passed as the lease `agentId` binds exactly that agent's own
+  config/secrets read-only while unstaged/foreign agents still fail closed.
+  Missing agents are created unbound and bound only after staging, and
+  verification/rollback read the verified UUID map. Adds host-free regression
+  coverage for the create argv binds and idempotent agent resolution.

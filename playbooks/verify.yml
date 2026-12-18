@@ -54,6 +54,7 @@
           --realm {{ keycloak_realm | default('paperclip') }}
           --admin-user {{ keycloak_admin_user }}
           --initial-agents /opt/paperclip-provisioning/{{ components_lock.components.adapter.version }}/initial-agents.json
+          --agent-map /opt/paperclip-provisioning/{{ components_lock.components.adapter.version }}/agent-map.json
           --agents-dir /run/paperclip/agents
           --runtime-dir /run/paperclip
           --staging-ca-file {{ playbook_dir }}/../roles/podman_environment/files/staging-ca-roots.pem
