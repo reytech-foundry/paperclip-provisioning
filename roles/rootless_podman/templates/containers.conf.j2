@@ -1,0 +1,9 @@
+# Managed by paperclip-provisioning (roles/rootless_podman).
+[containers]
+pids_limit = 1024
+log_driver = "journald"
+# Keep rootless networking disabled for default workloads.
+default_network = "none"
+
+[engine]
+events_logger = "journald"

@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""Read-only verification of signed-JWT clients and Profile-A access tokens."""
+import argparse, base64, json, os, pwd, stat, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid, yaml
+
+FORBIDDEN = {
+    "project", "projectid", "task", "taskid", "session", "sessionid",
+    "environment", "environmentid", "openbao", "openbaopath", "openbaopolicy",
+    "vault", "mount", "mountpath", "secret", "secrets", "secretid",
+    "secretref", "secretreference", "policy", "accessor", "namespace",
+}
+
+def b64u_dec(value):
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+def b64u_enc(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+def norm_pem(value):
+    return "".join((value or "").split())
+
+def find_forbidden(value, prefix=""):
+    hits = []
+    if isinstance(value, list):
+        for i, item in enumerate(value):
+            hits += find_forbidden(item, f"{prefix}[{i}].")
+    elif isinstance(value, dict):
+        for key, child in value.items():
+            if key.lower().replace("_", "").replace("-", "") in FORBIDDEN:
+                hits.append(prefix + key)
+            hits += find_forbidden(child, f"{prefix}{key}.")
+    return hits
+
+def validate_payload(payload, exp):
+    errors = []
+    if payload.get("iss") != exp["issuer"]:
+        errors.append("ISS_MISMATCH")
+    if not isinstance(payload.get("sub"), str) or not payload.get("sub"):
+        errors.append("SUB_MISSING")
+    jti = payload.get("jti")
+    if not isinstance(jti, str) or not (16 <= len(jti) <= 128):
+        errors.append("JTI_INVALID")
+    iat, expc = payload.get("iat"), payload.get("exp")
+    if not isinstance(iat, int) or iat < 0:
+        errors.append("IAT_INVALID")
+    if not isinstance(expc, int) or expc < 0:
+        errors.append("EXP_INVALID")
+    if isinstance(iat, int) and isinstance(expc, int):
+        if expc - iat <= 0 or expc - iat > 120:
+            errors.append("LIFETIME_INVALID")
+    if "nbf" in payload:
+        nbf = payload.get("nbf")
+        if not isinstance(nbf, int) or nbf < 0:
+            errors.append("NBF_INVALID")
+        elif isinstance(iat, int) and nbf > iat + 15:
+            errors.append("NBF_AFTER_IAT")
+    aud = payload.get("aud")
+    want_aud = {exp["gateway_audience"], exp["service_audience"]}
+    if not (isinstance(aud, list) and len(aud) == 2 and set(aud) == want_aud):
+        errors.append("AUD_INVALID")
+    if payload.get("azp") != exp["client_id"]:
+        errors.append("AZP_INVALID")
+    if payload.get("scope") != exp["scope"]:
+        errors.append("SCOPE_INVALID")
+    ns = payload.get(exp["claim_namespace"])
+    if not isinstance(ns, dict):
+        errors.append("NAMESPACE_MISSING")
+        ns = {}
+    if ns.get("service") is not None:
+        errors.append("PROFILE_CONFUSION_SERVICE")
+    if ns.get("agent_id") != exp["agent_id"]:
+        errors.append("AGENT_MISMATCH")
+    targets = ns.get("targets")
+    if not isinstance(targets, list) or targets != [exp["target"]]:
+        errors.append("TARGETS_INVALID")
+    if ns.get("permissions") != exp["permissions"]:
+        errors.append("PERMISSIONS_INVALID")
+    roles = (payload.get("realm_access") or {}).get("roles") if isinstance(payload.get("realm_access"), dict) else None
+    if not isinstance(roles, list) or exp["executor_role"] not in roles:
+        errors.append("EXECUTOR_ROLE_MISSING")
+    if find_forbidden(payload):
+        errors.append("FORBIDDEN_CLAIM")
+    return errors
+
+def self_test():
+    now = 1800000000
+    exp = {
+        "issuer": "https://kc.example/realms/paperclip",
+        "agent_id": "alpha1",
+        "client_id": "pc-agent-alpha1",
+        "gateway_audience": "agentgateway",
+        "service_audience": "svc-echo",
+        "scope": "target:echo",
+        "target": "echo",
+        "permissions": ["echo.read"],
+        "executor_role": "executor",
+        "claim_namespace": "paperclip",
+    }
+    base = {
+        "iss": exp["issuer"], "sub": "agent-sub", "aud": ["svc-echo", "agentgateway"],
+        "jti": "a" * 32, "iat": now, "exp": now + 120, "azp": exp["client_id"],
+        "scope": exp["scope"], "realm_access": {"roles": ["executor"]},
+        "paperclip": {"agent_id": "alpha1", "targets": ["echo"], "permissions": ["echo.read"]},
+    }
+    def expect(name, mutate, should_pass=False):
+        payload = json.loads(json.dumps(base))
+        mutate(payload)
+        errs = validate_payload(payload, exp)
+        if (len(errs) == 0) != should_pass:
+            raise SystemExit(f"self-test failed: {name}: {errs}")
+    expect("valid", lambda p: None, should_pass=True)
+    expect("missing_nbf_allowed", lambda p: p.pop("nbf", None), should_pass=True)
+    expect("aud_order_independent", lambda p: p.__setitem__("aud", ["agentgateway", "svc-echo"]), should_pass=True)
+    expect("cross_agent_azp", lambda p: p.__setitem__("azp", "pc-agent-beta"))
+    expect("cross_agent_agent_id", lambda p: p["paperclip"].__setitem__("agent_id", "beta1"))
+    expect("missing_namespace", lambda p: p.pop("paperclip"))
+    expect("missing_targets", lambda p: p["paperclip"].pop("targets"))
+    expect("service_claim", lambda p: p["paperclip"].__setitem__("service", "svc-echo"))
+    expect("forbidden_nested", lambda p: p.__setitem__("ctx", {"environment": "x"}))
+    expect("invalid_nbf", lambda p: p.__setitem__("nbf", "now"))
+    expect("aud_extra", lambda p: p.__setitem__("aud", ["svc-echo", "agentgateway", "extra"]))
+    expect("aud_missing", lambda p: p.__setitem__("aud", ["agentgateway"]))
+    expect("aud_duplicate", lambda p: p.__setitem__("aud", ["svc-echo", "svc-echo"]))
+    expect("scope_extra", lambda p: p.__setitem__("scope", "target:echo extra"))
+    expect("lifetime_121", lambda p: p.__setitem__("exp", now + 121))
+    expect("executor_missing", lambda p: p.__setitem__("realm_access", {"roles": []}))
+    print("profile_a_self_test=pass")
+
+def http(url, method="GET", token=None, data=None):
+    body = urllib.parse.urlencode(data).encode() if data is not None else None
+    req = urllib.request.Request(url, data=body, method=method)
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw = r.read().decode()
+            return r.status, json.loads(raw) if raw else None
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode(errors="replace")
+        try:
+            return e.code, json.loads(raw) if raw else raw
+        except ValueError:
+            return e.code, raw
+
+def build_assertion(key_path, kid, client_id, token_url, now, ttl=60, aud=None, sub=None, iss=None, nbf=True, header_kid=None):
+    header = {"alg": "RS256", "typ": "JWT", "kid": header_kid or kid}
+    claims = {
+        "iss": iss or client_id,
+        "sub": sub or client_id,
+        "aud": aud or token_url,
+        "jti": uuid.uuid4().hex,
+        "iat": now,
+        "exp": now + ttl,
+    }
+    if nbf:
+        claims["nbf"] = now
+    signing_input = b64u_enc(json.dumps(header, separators=(",", ":")).encode()) + "." + b64u_enc(json.dumps(claims, separators=(",", ":")).encode())
+    sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key_path], input=signing_input.encode(), capture_output=True, check=True).stdout
+    return signing_input + "." + b64u_enc(sig)
+
+def token_request(token_url, assertion, scope, staging, ca_file):
+    parsed = urllib.parse.urlparse(token_url)
+    args = [
+        "curl", "-sS", "--max-time", "20",
+        "--resolve", f"{parsed.hostname}:443:127.0.0.1",
+        "-w", "\n%{http_code}", "-X", "POST", token_url,
+        "--data-urlencode", "grant_type=client_credentials",
+        "--data-urlencode", "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+        "--data-urlencode", "client_assertion=" + assertion,
+    ]
+    if scope is not None:
+        args += ["--data-urlencode", "scope=" + scope]
+    if staging:
+        args += ["--cacert", ca_file]
+    out = subprocess.run(args, capture_output=True, text=True)
+    if out.returncode != 0:
+        return None, {"curl_error": out.stderr[:300]}
+    body, _, code = out.stdout.rpartition("\n")
+    try:
+        return int(code), json.loads(body) if body else None
+    except ValueError:
+        return int(code) if code.isdigit() else None, body[:300]
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--self-test", action="store_true")
+    p.add_argument("--lock")
+    p.add_argument("--keycloak-admin-url", default="http://127.0.0.1:8081")
+    p.add_argument("--keycloak-public-url")
+    p.add_argument("--realm", default="paperclip")
+    p.add_argument("--admin-user", default="admin")
+    p.add_argument("--initial-agents")
+    p.add_argument("--agents-dir", default="/run/paperclip/agents")
+    p.add_argument("--runtime-dir", default="/run/paperclip")
+    p.add_argument("--staging-ca-file", default="")
+    p.add_argument("--letsencrypt-environment", default="staging")
+    p.add_argument("--service-user", default="paperclip")
+    p.add_argument("--identity-b64", required=False)
+    p.add_argument("--admin-password-stdin", action="store_true")
+    a = p.parse_args()
+    if a.self_test:
+        self_test()
+        return
+    staging = a.letsencrypt_environment == "staging"
+    identity_blob = json.loads(base64.b64decode(a.identity_b64))
+    agent_identity = identity_blob.get("agent_identity", identity_blob)
+    fail = []
+
+    def check(name, cond):
+        if not cond:
+            fail.append(name)
+
+    svc_uid = pwd.getpwnam(a.service_user).pw_uid
+    def mode_ok(path, mode, uid=None):
+        try:
+            st = os.stat(path)
+            return stat.S_IMODE(st.st_mode) == mode and (uid is None or st.st_uid == uid)
+        except OSError:
+            return False
+
+    check("realm_jwks_mode_0644", mode_ok(os.path.join(a.runtime_dir, "config", "realm-jwks.json"), 0o644))
+    if staging:
+        check("staging_ca_mode_0644", mode_ok(os.path.join(a.runtime_dir, "config", "staging-ca-roots.pem"), 0o644))
+
+    secret_files = []
+    forbidden_text = []
+    for base_dir in (a.runtime_dir, a.agents_dir):
+        for root, dirs, files in os.walk(base_dir):
+            for name in files:
+                full = os.path.join(root, name)
+                low = name.lower()
+                if low.endswith(".secret") or "clientsecret" in low or "client-secret" in low:
+                    secret_files.append(full)
+                if low.endswith(".json"):
+                    try:
+                        text = open(full, encoding="utf-8").read()
+                    except OSError:
+                        continue
+                    for token in ("client_secret", "clientSecretFile", "secretFile", "clientsecret_info"):
+                        if token in text:
+                            forbidden_text.append(full + ":" + token)
+    check("no_secret_files", not secret_files)
+    check("no_secret_config_references", not forbidden_text)
+
+    with open(a.initial_agents, encoding="utf-8") as fh:
+        agents = json.load(fh)
+    admin_password = sys.stdin.readline().rstrip("\n") if a.admin_password_stdin else os.environ.get("KEYCLOAK_ADMIN_PASSWORD", "")
+    if admin_password.endswith("\r"):
+        admin_password = admin_password[:-1]
+    check("kc_admin_password_present", bool(admin_password))
+    kc = a.keycloak_admin_url.rstrip("/")
+    st, tok = http(kc + "/realms/master/protocol/openid-connect/token", "POST", data={
+        "grant_type": "password", "client_id": "admin-cli",
+        "username": a.admin_user, "password": admin_password,
+    })
+    admin = tok.get("access_token") if isinstance(tok, dict) else None
+    check("kc_admin_token", st == 200 and bool(admin))
+    issuer = a.keycloak_public_url.rstrip("/") + "/realms/" + a.realm
+    token_url = issuer + "/protocol/openid-connect/token"
+    executor = agent_identity["executor_role"]
+    prefix = agent_identity["client_id_prefix"]
+
+    for spec in agents:
+        aid = spec["agent_id"]
+        target_name = spec["target"]
+        matches = [t for t in agent_identity["service_targets"] if t["name"] == target_name]
+        check(f"{aid}_target_defined", len(matches) == 1)
+        if not matches:
+            continue
+        tdef = matches[0]
+        client_id = prefix + aid
+        adir = os.path.join(a.agents_dir, aid)
+        key_file = os.path.join(adir, "secrets", "private-key.pem")
+        kid_file = os.path.join(adir, "config", "kid.txt")
+        pub_file = os.path.join(adir, "config", "public-key.pem")
+        check(f"{aid}_private_key_mode_0600", mode_ok(key_file, 0o600, svc_uid))
+        for fname in ("realm-jwks.json", "public-key.pem", "kid.txt", "bridge.json", "opencode.json"):
+            check(f"{aid}_config_{fname}_mode_0644", mode_ok(os.path.join(adir, "config", fname), 0o644))
+        if staging:
+            check(f"{aid}_staging_ca_mode_0644", mode_ok(os.path.join(adir, "config", "staging-ca-roots.pem"), 0o644))
+        kid = open(kid_file, encoding="utf-8").read().strip() if os.path.exists(kid_file) else ""
+        pub = open(pub_file, encoding="utf-8").read() if os.path.exists(pub_file) else ""
+        check(f"{aid}_kid_present", bool(kid))
+        if not admin:
+            continue
+        auth_hdr = {"Authorization": "Bearer " + admin}
+        def kget(path):
+            req = urllib.request.Request(kc + path)
+            req.add_header("Authorization", "Bearer " + admin)
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    return r.status, json.loads(r.read().decode())
+            except urllib.error.HTTPError as e:
+                return e.code, None
+        st, clients = kget(f"/admin/realms/{a.realm}/clients?clientId={urllib.parse.quote(client_id)}")
+        match = [c for c in (clients or []) if c.get("clientId") == client_id]
+        check(f"{aid}_client_present_once", st == 200 and len(match) == 1)
+        if not match:
+            continue
+        c = match[0]
+        attrs = c.get("attributes") or {}
+        check(f"{aid}_client_enabled", c.get("enabled") is True)
+        check(f"{aid}_client_confidential", c.get("publicClient") is False)
+        check(f"{aid}_client_jwt_auth", c.get("clientAuthenticatorType") == "client-jwt")
+        check(f"{aid}_no_interactive_grants", c.get("standardFlowEnabled") is False and c.get("implicitFlowEnabled") is False and c.get("directAccessGrantsEnabled") is False)
+        check(f"{aid}_service_account_only", c.get("serviceAccountsEnabled") is True)
+        check(f"{aid}_full_scope_disabled", c.get("fullScopeAllowed") is False)
+        try:
+            lifespan = int(attrs.get("access.token.lifespan", "0"))
+        except ValueError:
+            lifespan = 0
+        check(f"{aid}_access_token_lifetime_le_120", 0 < lifespan <= 120)
+        check(f"{aid}_jwks_url_disabled", attrs.get("use.jwks.url") == "false")
+        check(f"{aid}_kid_matches", attrs.get("jwt.credential.kid") == kid)
+        check(f"{aid}_public_key_matches", norm_pem(attrs.get("jwt.credential.public.key")) == norm_pem(pub))
+        mappers = c.get("protocolMappers") or []
+        by_name = {m.get("name"): m for m in mappers}
+        check(f"{aid}_only_profile_a_mappers", set(by_name) == {
+            "profile-a-gateway-audience", "profile-a-service-audience",
+            "profile-a-executor-role", "profile-a-namespace"})
+        gw = by_name.get("profile-a-gateway-audience", {})
+        svc = by_name.get("profile-a-service-audience", {})
+        role = by_name.get("profile-a-executor-role", {})
+        ns = by_name.get("profile-a-namespace", {})
+        check(f"{aid}_gateway_audience_mapper", (gw.get("config") or {}).get("included.custom.audience") == agent_identity["gateway_audience"])
+        check(f"{aid}_service_audience_mapper", (svc.get("config") or {}).get("included.custom.audience") == tdef["serviceAudience"])
+        check(f"{aid}_executor_role_mapper", (role.get("config") or {}).get("claim.name") == "realm_access.roles")
+        try:
+            ns_value = json.loads((ns.get("config") or {}).get("claim.value", "{}"))
+        except ValueError:
+            ns_value = {}
+        check(f"{aid}_namespace_mapper", (ns.get("config") or {}).get("claim.name") == agent_identity["claim_namespace"]
+              and (ns.get("config") or {}).get("jsonType.label") == "JSON"
+              and ns_value == {"agent_id": aid, "targets": [target_name], "permissions": tdef.get("permissions", [])})
+        check(f"{aid}_target_scope_optional", tdef["scope"] in (c.get("optionalClientScopes") or []))
+        check(f"{aid}_default_scopes_cleared", set(c.get("defaultClientScopes") or []) <= {"service_account"})
+        # verify target client scope exists
+        st_scopes, scopes = kget(f"/admin/realms/{a.realm}/client-scopes")
+        check(f"{aid}_target_scope_exists", any(s.get("name") == tdef["scope"] and s.get("protocol") == "openid-connect" for s in (scopes or [])))
+        # service account executor role mapping
+        st_sa, sa = kget(f"/admin/realms/{a.realm}/clients/{c['id']}/service-account-user")
+        sa_id = sa.get("id") if isinstance(sa, dict) else None
+        st_rm, rms = kget(f"/admin/realms/{a.realm}/users/{sa_id}/role-mappings/realm") if sa_id else (0, None)
+        check(f"{aid}_service_account_executor_role", st_sa == 200 and any(r.get("name") == executor for r in (rms or [])))
+
+        expected = {
+            "issuer": issuer, "agent_id": aid, "client_id": client_id,
+            "gateway_audience": agent_identity["gateway_audience"],
+            "service_audience": tdef["serviceAudience"], "scope": tdef["scope"],
+            "target": target_name, "permissions": tdef.get("permissions", []),
+            "executor_role": executor, "claim_namespace": agent_identity["claim_namespace"],
+        }
+        now = int(time.time())
+        good = build_assertion(key_file, kid, client_id, token_url, now)
+        code, body = token_request(token_url, good, tdef["scope"], staging, a.staging_ca_file)
+        check(f"{aid}_token_request_ok", code == 200 and isinstance(body, dict) and "access_token" in body)
+        if code == 200 and isinstance(body, dict) and "access_token" in body:
+            payload = json.loads(b64u_dec(body["access_token"].split(".")[1]))
+            errors = validate_payload(payload, expected)
+            check(f"{aid}_profile_a_claims", not errors)
+            if errors:
+                print(f"profile_a_claim_errors[{aid}]=" + ",".join(errors), file=sys.stderr)
+        # replay must fail closed
+        rcode, rbody = token_request(token_url, good, tdef["scope"], staging, a.staging_ca_file)
+        check(f"{aid}_assertion_replay_rejected", rcode in (400, 401))
+        # wrong key must fail closed
+        with tempfile.TemporaryDirectory() as td:
+            wrong_key = os.path.join(td, "wrong.pem")
+            subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", wrong_key], capture_output=True, check=True)
+            wrong = build_assertion(wrong_key, kid, client_id, token_url, int(time.time()))
+        code, _ = token_request(token_url, wrong, tdef["scope"], staging, a.staging_ca_file)
+        check(f"{aid}_wrong_key_rejected", code in (400, 401))
+        # wrong kid must fail closed
+        bad_kid = build_assertion(key_file, kid, client_id, token_url, int(time.time()), header_kid="pc-wrong-kid")
+        code, _ = token_request(token_url, bad_kid, tdef["scope"], staging, a.staging_ca_file)
+        check(f"{aid}_wrong_kid_rejected", code in (400, 401))
+        # wrong audience must fail closed
+        bad_aud = build_assertion(key_file, kid, client_id, token_url, int(time.time()), aud="https://wrong.example/token")
+        code, _ = token_request(token_url, bad_aud, tdef["scope"], staging, a.staging_ca_file)
+        check(f"{aid}_wrong_audience_rejected", code in (400, 401))
+        # scope extras and wrong scope rejected by Keycloak
+        extra = build_assertion(key_file, kid, client_id, token_url, int(time.time()))
+        code, _ = token_request(token_url, extra, tdef["scope"] + " extra:scope", staging, a.staging_ca_file)
+        check(f"{aid}_scope_extra_rejected", code in (400, 401))
+        wrongscope = build_assertion(key_file, kid, client_id, token_url, int(time.time()))
+        code, _ = token_request(token_url, wrongscope, "other-scope", staging, a.staging_ca_file)
+        check(f"{aid}_wrong_scope_rejected", code in (400, 401))
+
+    if fail:
+        print("profile_a=fail", file=sys.stderr)
+        print("failed_checks=" + ",".join(fail), file=sys.stderr)
+        sys.exit(2)
+    print("profile_a=pass")
+    print("profile_a_checks=" + str(len(agents)) + "_agents")
+
+if __name__ == "__main__":
+    main()

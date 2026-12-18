@@ -1,0 +1,78 @@
+---
+- name: Validate TLS environment and challenge inputs
+  ansible.builtin.assert:
+    that:
+      - tls_certificates_environment in ['staging', 'production']
+      - tls_certificates_challenge == 'webroot'
+      - tls_certificates_email | length > 0
+      - (tls_certificates_email | regex_replace('^[^@]+@[^@]+\\.[^@]+$', '')) == ''
+    fail_msg: "Use letsencrypt_environment staging (default) or explicit production, webroot challenge, and a valid email"
+    quiet: true
+
+- name: Record the full certificate domain list
+  ansible.builtin.set_fact:
+    tls_certificates_all_domains: "{{ (tls_certificates_domains + tls_certificates_extra_domains) | select | unique | list }}"
+
+- name: Ensure the ACME webroot exists
+  ansible.builtin.file:
+    path: "{{ tls_certificates_webroot }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Ensure the ACME HTTP server is serving the webroot
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true
+
+- name: Check each domain certificate for validity and reuse
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ item }}/fullchain.pem"
+  loop: "{{ tls_certificates_all_domains }}"
+  register: tls_certificates_cert_stats
+
+- name: Check whether each existing certificate is still valid beyond the renewal window
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -checkend
+      - "{{ (tls_certificates_renew_before_days | int) * 86400 }}"
+      - -noout
+      - -in
+      - "/etc/letsencrypt/live/{{ item.item }}/fullchain.pem"
+  loop: "{{ tls_certificates_cert_stats.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  register: tls_certificates_cert_valid
+  changed_when: false
+  failed_when: false
+
+- name: Issue certificates only for domains without a reusable valid certificate
+  ansible.builtin.command:
+    argv: >-
+      {{ [tls_certificates_certbot_bin, 'certonly', '--non-interactive', '--agree-tos',
+          '--email', tls_certificates_email, '--cert-name', item.item,
+          '--webroot', '--webroot-path', tls_certificates_webroot,
+          '-d', item.item]
+         + (['--staging'] if tls_certificates_environment == 'staging' else []) }}
+  loop: "{{ tls_certificates_cert_stats.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+    index_var: tls_cert_index
+  register: tls_certificates_issue
+  changed_when: true
+  notify: Reload nginx after certificate changes
+  when: >-
+    not (item.stat.exists | default(false)) or
+    (tls_certificates_cert_valid.results[tls_cert_index].rc | default(1)) != 0
+
+- name: Re-enable TLS vhosts after certificates are available
+  ansible.builtin.include_role:
+    name: reverse_proxy
+    tasks_from: enable_vhosts.yml
+
+- name: Flush nginx reload handlers after enabling TLS vhosts
+  ansible.builtin.meta: flush_handlers

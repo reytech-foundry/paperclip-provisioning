@@ -1,0 +1,709 @@
+---
+- name: Validate the reviewed component lock before any download or execution
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/files/validate_lock.py {{ podman_environment_lock_file }}"
+  register: podman_environment_lock_check
+  changed_when: false
+  check_mode: false
+
+- name: Assert the lock validation passed
+  ansible.builtin.assert:
+    that:
+      - "'lock_valid=ok' in podman_environment_lock_check.stdout"
+    fail_msg: "components.lock.yml failed validation"
+    quiet: true
+
+- name: Validate network mode and initial enrollment entries
+  ansible.builtin.assert:
+    that:
+      - podman_environment_network_mode in ['none', 'restricted_egress']
+      - (initial_agents | default([])) | length == 0 or agent_identity.service_targets | default([]) | length > 0
+      - >-
+        (initial_agents | default([])) | map(attribute='agent_id') | list | length ==
+        (initial_agents | default([])) | map(attribute='agent_id') | unique | list | length
+    fail_msg: "Use podman_network_mode none (default) or restricted_egress, unique agent ids, and defined service targets"
+    quiet: true
+
+- name: Create the versioned root-owned staging root
+  ansible.builtin.file:
+    path: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create the staged verification key directory
+  ansible.builtin.file:
+    path: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/keys"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Stage tracked adapter and runtime verification public keys
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../release/{{ item }}"
+    dest: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/keys/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - "{{ podman_environment_adapter_cosign_public_key | basename }}"
+    - "{{ podman_environment_helper_cosign_public_key | basename }}"
+  when:
+    - not podman_environment_adapter_cosign_public_key.startswith('/')
+      or not podman_environment_helper_cosign_public_key.startswith('/')
+  loop_control:
+    label: "{{ item }}"
+
+- name: Stage the adapter release archive with checksum verification
+  ansible.builtin.get_url:
+    url: "{{ podman_environment_adapter_archive_url }}"
+    dest: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/{{ podman_environment_adapter_archive_name }}"
+    checksum: "sha256:{{ podman_environment_adapter_archive_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Stage the adapter provenance bundle
+  ansible.builtin.get_url:
+    url: "{{ podman_environment_adapter_bundle_url }}"
+    dest: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/{{ podman_environment_adapter_bundle_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Stage the helper release archive with checksum verification
+  ansible.builtin.get_url:
+    url: "{{ podman_environment_helper_archive_url }}"
+    dest: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/{{ podman_environment_helper_archive_name }}"
+    checksum: "sha256:{{ podman_environment_helper_archive_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Stage the helper provenance bundle
+  ansible.builtin.get_url:
+    url: "{{ podman_environment_helper_bundle_url }}"
+    dest: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/{{ podman_environment_helper_bundle_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Verify helper provenance bundle with cosign before image use
+  ansible.builtin.command:
+    argv:
+      - "{{ podman_environment_cosign_bin }}"
+      - verify-blob
+      - --key
+      - "{{ podman_environment_helper_cosign_public_key_path }}"
+      - --bundle
+      - "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/{{ podman_environment_helper_bundle_name }}"
+      - --insecure-ignore-tlog=true
+      - "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/{{ podman_environment_helper_archive_name }}"
+  changed_when: false
+
+- name: Require a cosign public key or keyless provenance policy for the release candidate
+  ansible.builtin.assert:
+    that:
+      - podman_environment_cosign_public_key_path | length > 0
+      - podman_environment_helper_cosign_public_key_path | length > 0
+    fail_msg: >-
+      A reviewed cosign public key path is required. Use the tracked release/
+      verification keys, or set component_cosign_public_key_path and
+      component_helper_cosign_public_key_path for an approved mirror.
+    quiet: true
+
+- name: Verify adapter archive provenance with cosign before extraction
+  ansible.builtin.command:
+    argv:
+      - "{{ podman_environment_cosign_bin }}"
+      - verify-blob
+      - --key
+      - "{{ podman_environment_cosign_public_key_path }}"
+      - --bundle
+      - "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/{{ podman_environment_adapter_bundle_name }}"
+      - --insecure-ignore-tlog=true
+      - "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/{{ podman_environment_adapter_archive_name }}"
+  changed_when: false
+
+- name: Verify the runtime image signature and provenance with cosign
+  ansible.builtin.command:
+    argv:
+      - "{{ podman_environment_cosign_bin }}"
+      - verify
+      - --key
+      - "{{ podman_environment_cosign_public_key_path }}"
+      - --insecure-ignore-tlog=true
+      - "{{ podman_environment_image_verify_ref }}"
+  vars:
+    podman_environment_image_verify_ref: >-
+      {{ (podman_environment_registry_mirror ~ '/' ~
+          (podman_environment_runtime_image_repository | regex_replace('^[^/]+/', '')) ~ '@' ~
+          podman_environment_runtime_image_digest)
+         if podman_environment_registry_mirror | length > 0
+         else podman_environment_runtime_image }}
+  changed_when: false
+
+- name: Safely extract the adapter plugin archive into a versioned root-owned directory
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/safe_extract.py
+      --archive {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/{{ podman_environment_adapter_archive_name }}
+      --dest {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/extracted
+      --top environment-plugin
+  register: podman_environment_extract
+  changed_when: false
+  check_mode: false
+
+- name: Assert the archive extraction was accepted
+  ansible.builtin.assert:
+    that:
+      - "'extract_ok=1' in podman_environment_extract.stdout"
+    fail_msg: "adapter archive validation failed"
+    quiet: true
+
+- name: Record the staged adapter archive digest
+  ansible.builtin.copy:
+    dest: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/adapter-archive.sha256"
+    content: "{{ podman_environment_adapter_archive_sha256 }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart paperclip after adapter update
+
+- name: Run the packaged worker-load verifier from the verified extraction
+  ansible.builtin.command:
+    argv:
+      - node
+      - "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/extracted/environment-plugin/scripts/verify-worker-load.mjs"
+      - "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/extracted/environment-plugin"
+  register: podman_environment_worker_load
+  changed_when: false
+
+- name: Require the worker-load verifier result
+  ansible.builtin.assert:
+    that:
+      - "'worker-load:ok' in podman_environment_worker_load.stdout"
+    fail_msg: "plugin worker-load verifier did not report worker-load:ok"
+    quiet: true
+
+- name: Configure a controlled registry mirror when the test inventory declares one
+  ansible.builtin.copy:
+    dest: /etc/containers/registries.conf.d/90-paperclip-test-mirror.conf
+    content: |
+      [[registry]]
+      location = "{{ podman_environment_runtime_image_repository | regex_replace('/[^/]+$', '') }}"
+      [[registry.mirror]]
+      location = "{{ podman_environment_registry_mirror }}"
+      insecure = {{ podman_environment_registry_mirror_insecure | bool | lower }}
+    owner: root
+    group: root
+    mode: "0644"
+  when: podman_environment_registry_mirror | length > 0
+  notify: Refresh rootless Podman mirror state
+
+- name: Resolve the service user identity
+  ansible.builtin.command:
+    argv: [id, -u, "{{ podman_environment_service_user }}"]
+  register: podman_environment_uid
+  changed_when: false
+  check_mode: false
+
+- name: Pull the runtime image by digest into the service user's rootless store
+  ansible.builtin.command:
+    chdir: "/home/{{ podman_environment_service_user }}"
+    argv:
+      - sudo
+      - -u
+      - "{{ podman_environment_service_user }}"
+      - -H
+      - "{{ podman_environment_podman_bin }}"
+      - pull
+      - "{{ podman_environment_runtime_image }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ podman_environment_uid.stdout | trim }}"
+    HOME: "/home/{{ podman_environment_service_user }}"
+  register: podman_environment_pull
+  changed_when: "'Writing manifest' in podman_environment_pull.stdout or 'Copying blob' in podman_environment_pull.stdout"
+
+- name: Inspect the pulled runtime image digest and platform
+  ansible.builtin.command:
+    chdir: "/home/{{ podman_environment_service_user }}"
+    argv:
+      - sudo
+      - -u
+      - "{{ podman_environment_service_user }}"
+      - -H
+      - "{{ podman_environment_podman_bin }}"
+      - image
+      - inspect
+      - "{{ podman_environment_runtime_image }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ podman_environment_uid.stdout | trim }}"
+    HOME: "/home/{{ podman_environment_service_user }}"
+  register: podman_environment_inspect
+  changed_when: false
+
+- name: Assert the inspected image matches the locked digest and platform
+  ansible.builtin.assert:
+    that:
+      - (podman_environment_inspect.stdout | from_json)[0].Digest == podman_environment_runtime_image_digest
+      - (podman_environment_inspect.stdout | from_json)[0].Os == 'linux'
+      - (podman_environment_inspect.stdout | from_json)[0].Architecture == 'amd64'
+    fail_msg: "runtime image digest or platform does not match components.lock.yml"
+    quiet: true
+
+- name: Verify the helper inventory inside the runtime image matches the lock
+  ansible.builtin.command:
+    chdir: "/home/{{ podman_environment_service_user }}"
+    argv:
+      - sudo
+      - -u
+      - "{{ podman_environment_service_user }}"
+      - -H
+      - "{{ podman_environment_podman_bin }}"
+      - run
+      - --rm
+      - --network
+      - none
+      - "{{ podman_environment_runtime_image }}"
+      - sh
+      - -c
+      - "find /opt/keycloak-mcp-helper -type f | LC_ALL=C sort | sha256sum | cut -d' ' -f1"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ podman_environment_uid.stdout | trim }}"
+    HOME: "/home/{{ podman_environment_service_user }}"
+  register: podman_environment_helper_inventory
+  changed_when: false
+
+- name: Record the helper inventory result
+  ansible.builtin.set_fact:
+    podman_environment_helper_inventory_ok: >-
+      {{ (podman_environment_helper_inventory.stdout | trim) == components_lock.components.helper.installed_inventory_sha256 }}
+
+- name: Require the runtime image helper inventory to match the lock
+  ansible.builtin.assert:
+    that:
+      - podman_environment_helper_inventory_ok | bool
+    fail_msg: "helper inventory inside the runtime image does not match components.lock.yml"
+    quiet: true
+
+- name: Create the rootless runtime and per-agent credential directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - path: "{{ podman_environment_runtime_dir }}"
+      owner: "{{ podman_environment_service_user }}"
+      group: "{{ podman_environment_service_group }}"
+      mode: "0700"
+    - path: "{{ podman_environment_agents_dir }}"
+      owner: root
+      group: root
+      mode: "0711"
+    - path: "{{ podman_environment_runtime_dir }}/config"
+      owner: root
+      group: root
+      mode: "0755"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Fetch the realm verification JWKS over the loopback interface
+  ansible.builtin.uri:
+    url: "{{ keycloak_internal_url | default('http://127.0.0.1:8081') }}/realms/{{ keycloak_realm }}/protocol/openid-connect/certs"
+    method: GET
+    return_content: true
+    status_code: 200
+  register: podman_environment_jwks
+  retries: 12
+  delay: 5
+  until: podman_environment_jwks.status == 200
+  changed_when: false
+
+- name: Write the realm verification JWKS file (non-secret, 0644)
+  ansible.builtin.copy:
+    dest: "{{ podman_environment_runtime_dir }}/config/realm-jwks.json"
+    content: "{{ podman_environment_jwks.content }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Write the staging-only public CA roots for sandbox verification
+  ansible.builtin.copy:
+    src: staging-ca-roots.pem
+    dest: "{{ podman_environment_runtime_dir }}/config/staging-ca-roots.pem"
+    owner: root
+    group: root
+    mode: "0644"
+  when: (letsencrypt_environment | default('staging')) == 'staging'
+
+- name: Prepare each declared initial agent certificate directory and RSA keypair
+  when: (initial_agents | default([])) | length > 0
+  block:
+    - name: Ensure per-agent directories exist
+      ansible.builtin.file:
+        path: "{{ podman_environment_agents_dir }}/{{ item.0.agent_id }}/{{ item.1 }}"
+        state: directory
+        owner: "{{ 'root' if item.1 == 'config' else podman_environment_service_user }}"
+        group: "{{ 'root' if item.1 == 'config' else podman_environment_service_group }}"
+        mode: "{{ '0755' if item.1 == 'config' else '0700' }}"
+      loop: "{{ initial_agents | default([]) | product(['config', 'secrets']) | list }}"
+      loop_control:
+        label: "{{ item.0.agent_id }}/{{ item.1 }}"
+
+    - name: Generate a distinct RSA private key per agent when absent
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - genpkey
+          - -algorithm
+          - RSA
+          - -pkeyopt
+          - "rsa_keygen_bits:3072"
+          - -out
+          - "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/secrets/private-key.pem"
+        creates: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/secrets/private-key.pem"
+      loop: "{{ initial_agents | default([]) }}"
+      loop_control:
+        label: "{{ item.agent_id }}"
+
+    - name: Secure the per-agent private key file
+      ansible.builtin.file:
+        path: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/secrets/private-key.pem"
+        owner: "{{ podman_environment_service_user }}"
+        group: "{{ podman_environment_service_group }}"
+        mode: "0600"
+      loop: "{{ initial_agents | default([]) }}"
+      loop_control:
+        label: "{{ item.agent_id }}"
+      no_log: true
+
+    - name: Derive the public key and stable key id per agent
+      ansible.builtin.shell: |
+        set -euo pipefail
+        key="{{ podman_environment_agents_dir }}/{{ item.agent_id }}/secrets/private-key.pem"
+        openssl pkey -in "$key" -pubout -out "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/public-key.pem"
+        kid="pc-$(openssl pkey -in "$key" -pubout -outform DER | sha256sum | cut -c1-24)"
+        chmod 0644 "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/public-key.pem"
+        printf '%s\n' "$kid" > "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/kid.txt"
+        cat "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/public-key.pem"
+      loop: "{{ initial_agents | default([]) }}"
+      loop_control:
+        label: "{{ item.agent_id }}"
+      args:
+        executable: /bin/bash
+      register: podman_environment_agent_keys
+      changed_when: false
+
+    - name: Read derived public keys and kids for enrollment
+      ansible.builtin.slurp:
+        src: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/kid.txt"
+      loop: "{{ initial_agents | default([]) }}"
+      loop_control:
+        label: "{{ item.agent_id }}"
+      register: podman_environment_kid_files
+
+    - name: Read derived public keys for enrollment
+      ansible.builtin.slurp:
+        src: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/public-key.pem"
+      loop: "{{ initial_agents | default([]) }}"
+      loop_control:
+        label: "{{ item.agent_id }}"
+      register: podman_environment_pubkey_files
+
+    - name: Require exactly one declared service target per initial agent
+      ansible.builtin.assert:
+        that:
+          - (agent_identity.service_targets | default([]) | selectattr('name', 'equalto', item.target) | list) | length == 1
+        fail_msg: "initial agent {{ item.agent_id }} must reference exactly one defined service target"
+        quiet: true
+      loop: "{{ initial_agents | default([]) }}"
+      loop_control:
+        label: "{{ item.agent_id }}"
+
+    - name: Build the enrollment model for each declared agent
+      ansible.builtin.set_fact:
+        podman_environment_enrolled_agents: >-
+          {%- set out = [] -%}
+          {%- for spec in (initial_agents | default([])) -%}
+            {%- set kid = (podman_environment_kid_files.results[loop.index0].content | b64decode | trim) -%}
+            {%- set pub = (podman_environment_pubkey_files.results[loop.index0].content | b64decode) -%}
+            {%- set matches = (agent_identity.service_targets | selectattr('name', 'equalto', spec.target) | list) -%}
+            {%- set target = matches[0] -%}
+            {%- set _ = out.append((spec | combine({'kid': kid, 'public_key_pem': pub, 'target_def': target}))) -%}
+          {%- endfor -%}
+          {{ out }}
+
+- name: Create or reconcile the fixed target client scope for each declared agent
+  when: (initial_agents | default([])) | length > 0
+  middleware_automation.keycloak.keycloak_client_scope:
+    auth_keycloak_url: "{{ keycloak_internal_url | default('http://127.0.0.1:8081') }}"
+    auth_realm: "{{ keycloak_admin_realm | default('master') }}"
+    auth_username: "{{ keycloak_admin_user }}"
+    auth_password: "{{ keycloak_admin_password }}"
+    validate_certs: false
+    realm: "{{ keycloak_realm }}"
+    name: "{{ item.target_def.scope }}"
+    protocol: openid-connect
+    attributes:
+      include.in.token.scope: "true"
+      display.on.consent.screen: "false"
+    state: present
+  loop: "{{ podman_environment_enrolled_agents | default([]) }}"
+  loop_control:
+    label: "{{ item.agent_id }}:{{ item.target_def.scope }}"
+  no_log: true
+
+- name: Create or reconcile signed-JWT Keycloak clients for declared agents
+  when: (initial_agents | default([])) | length > 0
+  middleware_automation.keycloak.keycloak_client:
+    auth_keycloak_url: "{{ keycloak_internal_url | default('http://127.0.0.1:8081') }}"
+    auth_realm: "{{ keycloak_admin_realm | default('master') }}"
+    auth_username: "{{ keycloak_admin_user }}"
+    auth_password: "{{ keycloak_admin_password }}"
+    validate_certs: false
+    realm: "{{ keycloak_realm }}"
+    client_id: "{{ agent_identity.client_id_prefix }}{{ item.agent_id }}"
+    name: "Paperclip agent {{ item.agent_name | default(item.agent_id) }}"
+    description: "Profile-A signed-JWT client for declared Paperclip agent {{ item.agent_id }}"
+    enabled: true
+    protocol: openid-connect
+    public_client: false
+    client_authenticator_type: client-jwt
+    standard_flow_enabled: false
+    implicit_flow_enabled: false
+    direct_access_grants_enabled: false
+    service_accounts_enabled: true
+    full_scope_allowed: false
+    consent_required: false
+    client_scopes_behavior: idempotent
+    default_client_scopes: []
+    optional_client_scopes:
+      - "{{ item.target_def.scope }}"
+    attributes:
+      access.token.lifespan: "120"
+      use.jwks.url: "false"
+      jwt.credential.public.key: "{{ item.public_key_pem }}"
+      jwt.credential.kid: "{{ item.kid }}"
+    protocol_mappers:
+      - name: profile-a-gateway-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: "{{ agent_identity.gateway_audience }}"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          lightweight.claim: "false"
+      - name: profile-a-service-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        consentRequired: false
+        config:
+          included.custom.audience: "{{ item.target_def.serviceAudience }}"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          lightweight.claim: "false"
+      - name: profile-a-executor-role
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-realm-role-mapper
+        consentRequired: false
+        config:
+          claim.name: "realm_access.roles"
+          jsonType.label: "String"
+          multivalued: "true"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
+      - name: profile-a-namespace
+        protocol: openid-connect
+        protocolMapper: oidc-hardcoded-claim-mapper
+        consentRequired: false
+        config:
+          claim.name: "{{ agent_identity.claim_namespace }}"
+          claim.value: "{{ {'agent_id': item.agent_id, 'targets': [item.target], 'permissions': (item.target_def.permissions | default([]))} | to_json }}"
+          jsonType.label: JSON
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          lightweight.claim: "false"
+    state: present
+  loop: "{{ podman_environment_enrolled_agents | default([]) }}"
+  loop_control:
+    label: "{{ item.agent_id }}"
+  no_log: true
+
+- name: Allow the executor realm role in each client scope with fullScopeAllowed disabled
+  when: (initial_agents | default([])) | length > 0
+  middleware_automation.keycloak.keycloak_client_rolescope:
+    auth_keycloak_url: "{{ keycloak_internal_url | default('http://127.0.0.1:8081') }}"
+    auth_realm: "{{ keycloak_admin_realm | default('master') }}"
+    auth_username: "{{ keycloak_admin_user }}"
+    auth_password: "{{ keycloak_admin_password }}"
+    validate_certs: false
+    realm: "{{ keycloak_realm }}"
+    target_client_id: "{{ agent_identity.client_id_prefix }}{{ item.agent_id }}"
+    role_names:
+      - "{{ agent_identity.executor_role }}"
+    state: present
+  loop: "{{ podman_environment_enrolled_agents | default([]) }}"
+  loop_control:
+    label: "{{ item.agent_id }}"
+  no_log: true
+
+- name: Assign the Profile-A executor realm role to each service account
+  when: (initial_agents | default([])) | length > 0
+  middleware_automation.keycloak.keycloak_user_rolemapping:
+    auth_keycloak_url: "{{ keycloak_internal_url | default('http://127.0.0.1:8081') }}"
+    auth_realm: "{{ keycloak_admin_realm | default('master') }}"
+    auth_username: "{{ keycloak_admin_user }}"
+    auth_password: "{{ keycloak_admin_password }}"
+    validate_certs: false
+    realm: "{{ keycloak_realm }}"
+    service_account_user_client_id: "{{ agent_identity.client_id_prefix }}{{ item.agent_id }}"
+    roles:
+      - name: "{{ agent_identity.executor_role }}"
+    state: present
+  loop: "{{ podman_environment_enrolled_agents | default([]) }}"
+  loop_control:
+    label: "{{ item.agent_id }}"
+  no_log: true
+
+- name: Render the canonical helper bridge configuration per agent
+  ansible.builtin.template:
+    src: bridge.json.j2
+    dest: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/bridge.json"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ podman_environment_enrolled_agents | default([]) }}"
+  loop_control:
+    label: "{{ item.agent_id }}"
+  when: (initial_agents | default([])) | length > 0
+
+- name: Render the per-agent OpenCode configuration using the image helper only
+  ansible.builtin.template:
+    src: opencode.json.j2
+    dest: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/opencode.json"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ initial_agents | default([]) }}"
+  loop_control:
+    label: "{{ item.agent_id }}"
+  when: (initial_agents | default([])) | length > 0
+
+- name: Stage the realm JWKS and staging CA roots into every agent config tree
+  ansible.builtin.copy:
+    src: "{{ podman_environment_runtime_dir }}/config/{{ item.0 }}"
+    dest: "{{ podman_environment_agents_dir }}/{{ item.1.agent_id }}/config/{{ item.0 }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  loop: >-
+    {{ ['realm-jwks.json'] | product(initial_agents | default([])) | list }}
+  loop_control:
+    label: "{{ item.1.agent_id }}/{{ item.0 }}"
+  when: (initial_agents | default([])) | length > 0
+
+- name: Stage the staging public CA roots into every agent config tree when in staging
+  ansible.builtin.copy:
+    src: "{{ podman_environment_runtime_dir }}/config/staging-ca-roots.pem"
+    dest: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/staging-ca-roots.pem"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ initial_agents | default([]) }}"
+  loop_control:
+    label: "{{ item.agent_id }}"
+  when:
+    - (initial_agents | default([])) | length > 0
+    - (letsencrypt_environment | default('staging')) == 'staging'
+
+- name: Render the Paperclip sandbox environment configuration
+  ansible.builtin.template:
+    src: environment-config.json.j2
+    dest: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/environment-config.json"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Render the initial agent enrollment list for the Paperclip API
+  ansible.builtin.template:
+    src: initial-agents.json.j2
+    dest: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/initial-agents.json"
+    owner: root
+    group: root
+    mode: "0644"
+  no_log: true
+
+- name: Verify no host OpenCode executable or package exists
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if command -v opencode >/dev/null 2>&1; then echo "opencode-present"; exit 1; fi
+    if dpkg-query -W -f='${Status}' opencode 2>/dev/null | grep -q 'install ok installed'; then echo "opencode-pkg-present"; exit 1; fi
+    echo "host_opencode=absent"
+  args:
+    executable: /bin/bash
+  register: podman_environment_host_opencode
+  changed_when: false
+  failed_when: false
+
+- name: Verify no OpenDesign host service, container or config exists
+  ansible.builtin.shell: |
+    set -eu
+    test ! -e /opt/opendesign
+    test ! -e /etc/opendesign
+    test ! -e /home/paperclip/opendesign
+    if command -v docker >/dev/null 2>&1 && [ -n "$(docker ps -aq --filter name=opendesign 2>/dev/null)" ]; then exit 1; fi
+    echo "host_opendesign=absent"
+  register: podman_environment_host_opendesign
+  changed_when: false
+  failed_when: false
+
+- name: Assert host OpenCode and OpenDesign absence
+  ansible.builtin.assert:
+    that:
+      - "'host_opencode=absent' in podman_environment_host_opencode.stdout"
+      - "'host_opendesign=absent' in podman_environment_host_opendesign.stdout"
+    fail_msg: "A host OpenCode installation or OpenDesign service/configuration is present"
+    quiet: true
+
+- name: Flush adapter update handler before API reconciliation
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Paperclip API after adapter update
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ paperclip_port | default(3100) }}"
+    delay: 1
+    timeout: 90
+  changed_when: false
+
+- name: Install, enable, configure, probe and bind the Podman environment in Paperclip
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/provision_paperclip.py
+      --base-url {{ podman_environment_paperclip_api_url }}
+      --token-file {{ podman_environment_paperclip_board_token_file }}
+      --plugin-path {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/extracted/environment-plugin
+      --plugin-id {{ components_lock.components.adapter.plugin_id }}
+      --driver {{ components_lock.components.adapter.driver }}
+      --company-name "{{ podman_environment_company_name }}"
+      --environment-name {{ podman_environment_environment_name }}
+      --environment-config {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/environment-config.json
+      --initial-agents {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/initial-agents.json
+      --install-dir {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  register: podman_environment_provision
+  changed_when: "'changed=0' not in podman_environment_provision.stdout"
+  become: true

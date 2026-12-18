@@ -1,0 +1,10 @@
+/vault.yml
+/inventory.yml
+/password.txt
+/.venv/
+/ssh/
+/hosts/
+/dist/
+*.retry
+__pycache__/
+*.pyc

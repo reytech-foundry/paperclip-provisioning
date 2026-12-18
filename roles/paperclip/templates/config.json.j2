@@ -1,0 +1,58 @@
+{
+  "$meta": {
+    "version": 1,
+    "source": "configure",
+    "updatedAt": "2026-01-01T00:00:00.000Z"
+  },
+  "database": {
+    "mode": "postgres",
+    "connectionString": "postgresql://{{ paperclip_db_user }}:{{ paperclip_db_password | urlencode }}@127.0.0.1:5432/{{ paperclip_db_name }}",
+    "embeddedPostgresDataDir": "{{ paperclip_instance_root }}/db",
+    "embeddedPostgresPort": 54329,
+    "backup": {
+      "enabled": true,
+      "intervalMinutes": 60,
+      "retentionDays": 30,
+      "dir": "{{ paperclip_instance_root }}/data/backups"
+    }
+  },
+  "logging": {
+    "mode": "file",
+    "logDir": "{{ paperclip_instance_root }}/logs"
+  },
+  "server": {
+    "deploymentMode": "authenticated",
+    "exposure": "public",
+    "bind": "loopback",
+    "host": "127.0.0.1",
+    "port": {{ paperclip_port | int }},
+    "allowedHostnames": [
+      "{{ paperclip_domain }}"
+    ],
+    "serveUi": true
+  },
+  "telemetry": {
+    "enabled": false
+  },
+  "updates": {
+    "checkEnabled": false
+  },
+  "auth": {
+    "baseUrlMode": "explicit",
+    "disableSignUp": false,
+    "publicBaseUrl": "https://{{ paperclip_domain }}"
+  },
+  "storage": {
+    "provider": "local_disk",
+    "localDisk": {
+      "baseDir": "{{ paperclip_instance_root }}/data/storage"
+    }
+  },
+  "secrets": {
+    "provider": "local_encrypted",
+    "strictMode": false,
+    "localEncrypted": {
+      "keyFilePath": "{{ paperclip_instance_root }}/secrets/master.key"
+    }
+  }
+}

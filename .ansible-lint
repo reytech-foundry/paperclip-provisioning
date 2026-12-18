@@ -1,0 +1,6 @@
+---
+exclude_paths:
+  - roles/geerlingguy.docker/
+  - roles/geerlingguy.nodejs/
+  - roles/nginxinc.nginx/
+  - collections/

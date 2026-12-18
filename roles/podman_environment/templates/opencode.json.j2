@@ -1,0 +1,17 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "agentgateway": {
+      "type": "local",
+      "command": [
+        "node",
+        "/opt/keycloak-mcp-helper/dist/bin/keycloak-mcp-bridge.js"
+      ],
+      "environment": {
+        "KEYCLOAK_MCP_CONFIG": "/run/paperclip/config/bridge.json"{% if (letsencrypt_environment | default('staging')) == 'staging' %},
+        "NODE_EXTRA_CA_CERTS": "/run/paperclip/config/staging-ca-roots.pem"{% endif %}
+      },
+      "enabled": true
+    }
+  }
+}

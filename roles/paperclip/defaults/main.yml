@@ -1,0 +1,16 @@
+---
+paperclip_version: "{{ components_lock.compatible.paperclip | default('2026.1214.0') }}"
+paperclip_user: "{{ system_users_service_user | default('paperclip') }}"
+paperclip_group: "{{ system_users_service_group | default('paperclip') }}"
+paperclip_home: "/home/{{ paperclip_user }}"
+paperclip_instance_root: "{{ paperclip_home }}/.paperclip/instances/default"
+paperclip_domain: ""
+paperclip_port: 3100
+paperclip_db_user: "{{ paperclip_user }}"
+paperclip_db_name: "paperclip"
+paperclip_db_password: ""
+paperclip_admin_email: ""
+paperclip_admin_password: "{{ service_user_password }}"
+paperclip_board_token_file: "/etc/paperclip-provisioning/board-token.json"
+paperclip_npm_prefix: "/opt/paperclip"
+paperclip_node_version: "{{ components_lock.compatible.node | default('24.24.0') }}"

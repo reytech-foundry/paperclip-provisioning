@@ -1,0 +1,25 @@
+---
+# Copy to vault.yml (ignored) and encrypt with:
+#   ansible-vault encrypt vault.yml
+# Generate required values once:
+#   openssl rand -hex 32   (all passwords/keys)
+#   openssl rand -hex 8    (service_user_password_salt; exactly 16 hex chars)
+# Do not put shell command substitution in this file.
+
+service_user_password: "replace-with-openssl-rand-hex-32"
+service_user_password_salt: "replace-with-16-hex-chars"
+paperclip_db_password: "replace-with-openssl-rand-hex-32"
+keycloak_admin_password: "replace-with-openssl-rand-hex-32"
+keycloak_db_password: "replace-with-openssl-rand-hex-32"
+agentgateway_client_api_key: "replace-with-openssl-rand-hex-32"
+
+# Optional: leave empty unless the matching feature is enabled.
+agentgateway_ui_basic_auth_password: ""
+opencode_deepseek_token: ""
+opencode_moonshot_token: ""
+agentgateway_cloudflare_api_token: ""
+agentgateway_digitalocean_token: ""
+agentgateway_github_token: ""
+agentgateway_context7_api_key: ""
+certbot_cloudflare_api_token: ""
+company_import_github_token: ""

@@ -1,0 +1,94 @@
+# Paperclip Provisioning
+
+Single-installation provisioning for Paperclip with the released rootless
+Podman environment adapter and the released signed-JWT helper. One command
+installs and configures Paperclip, Keycloak, Agentgateway, the adapter plugin,
+the default Podman environment, and optional initial agent enrollment.
+
+## Platform
+
+The first public target is **Ubuntu 24.04 amd64 only**, with cgroup v2, rootless
+Podman + crun, and subuid/subgid ranges managed by the installer. Distribution
+is a Git clone or tagged `tar.gz` with pinned `requirements/collections.yml`,
+`requirements/roles.yml` and `requirements/python.txt`. Fresh public history
+starts at `v1.0.0`. MIT is the only license.
+
+## Prerequisites
+
+- Ubuntu 24.04 amd64 host reachable over SSH with sudo.
+- DNS records for the Paperclip, Keycloak and Agentgateway domains.
+- Python 3.12+, `Git`, and Ansible installed from `requirements/python.txt`.
+- DNS/HTTP port 80 reachable for the ACME webroot challenge.
+
+## Quick start
+
+> **Warning:** the default `letsencrypt_environment: staging` issues Let's
+> Encrypt **staging** certificates that are **not publicly trusted** by
+> browsers or normal clients. Use `letsencrypt_environment: production` for a
+> publicly trusted certificate. Staging certificate authorities are never
+> installed into system trust.
+
+```sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements/python.txt
+ansible-galaxy collection install -r requirements/collections.yml
+ansible-galaxy role install -r requirements/roles.yml
+cp inventory.example.yml inventory.yml
+cp vault.example.yml vault.yml
+ansible-vault encrypt vault.yml
+ansible-playbook -i inventory.yml --ask-vault-pass playbooks/install.yml
+ansible-playbook -i inventory.yml --ask-vault-pass playbooks/verify.yml
+```
+
+Edit `inventory.yml` (ignored) with real domains, SSH host/user/key option and
+TLS email. The tracked verification public keys under `release/` are staged
+automatically; canonical release assets are used by default, or set the
+documented mirror variables to an approved mirror. Generate each required vault
+value once with `openssl rand -hex 32` (and `openssl rand -hex 8` for the
+16-hex salt), then encrypt `vault.yml`. Never put command substitution in YAML.
+Never place an SSH private key in either file. Verification requires at least
+one declared `initial_agents` entry so declared-agent binding is checked
+non-vacuously.
+
+## Required configuration
+
+See `docs/configuration.md` for the complete neutral inventory/vault reference.
+Required inputs include host/SSH details, Paperclip/Keycloak/Agentgateway
+domains, Let's Encrypt email, neutral realm/admin user names, safe ports,
+`podman_network_mode: none`, empty egress allowlist, and empty initial agent
+enrollment by default. Optional feature inputs are required only when enabled.
+
+## Minimal installation
+
+`playbooks/install.yml` is the only installation entry point. It installs
+Paperclip, Keycloak, Agentgateway, the released adapter plugin and the runtime
+image's helper. No follow-up component installer or manual component
+configuration is needed. The helper runs inside the adapter image; there is no
+second host helper installation.
+
+## Podman-only execution and host absence
+
+The company and every declared agent explicitly select the rootless Podman
+environment. The runtime image is verified with cosign, pulled only by digest
+into the service user's rootless Podman store, and used to create and probe the
+default environment. No host OpenCode executable/package/configuration and no
+OpenDesign service/configuration exist.
+
+## Verification
+
+`playbooks/verify.yml` is read-only. It checks all three products, the adapter
+plugin and default environment, explicit Podman defaults, TLS validation
+(test-only client trust in staging, normal public chain in production), and
+the absence of host OpenCode/OpenDesign.
+
+## Idempotence
+
+Re-running `playbooks/install.yml` reuses valid certificates, existing
+versioned directories, keypairs and installed state instead of reissuing or
+recreating them. Drift is reported or corrected rather than hidden.
+
+## Optional features
+
+Company import, Agentgateway UI, DNS ACME, restricted egress, model providers,
+and MCP targets are optional and disabled by default. See
+`docs/configuration.md` and `docs/components.md`.

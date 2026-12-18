@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""Host-free template/assertion tests for disabled optional features."""
+import copy
+import json
+import re
+import sys
+from pathlib import Path
+
+import yaml
+from jinja2 import Environment
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def ansible_bool(value):
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def ansible_to_json(value):
+    return json.dumps(value)
+
+
+def ansible_regex_replace(value, pattern, replacement=""):
+    return re.sub(pattern, replacement, str(value))
+
+
+env = Environment(trim_blocks=False, lstrip_blocks=False)
+env.filters["bool"] = ansible_bool
+env.filters["to_json"] = ansible_to_json
+env.filters["regex_replace"] = ansible_regex_replace
+
+
+def load_yaml(path):
+    with open(path, encoding="utf-8") as fh:
+        return yaml.safe_load(fh)
+
+
+def resolve_strings(values):
+    resolved = dict(values)
+    for _ in range(6):
+        changed = False
+        for key, value in list(resolved.items()):
+            if isinstance(value, str) and ("{{" in value or "{%" in value):
+                try:
+                    rendered = env.from_string(value).render(**resolved)
+                    parsed = yaml.safe_load(rendered)
+                except Exception:
+                    continue
+                if parsed != value:
+                    resolved[key] = parsed
+                    changed = True
+        if not changed:
+            break
+    return resolved
+
+
+def merged_context(role, overrides=None):
+    inventory = load_yaml(ROOT / "inventory.example.yml")
+    lock = load_yaml(ROOT / "components.lock.yml")
+    ctx = {"components_lock": lock}
+    for defaults_path in sorted((ROOT / "roles").glob("*/defaults/main.yml")):
+        if defaults_path.parts[-3].startswith(("geerlingguy.", "nginxinc.")):
+            continue
+        data = load_yaml(defaults_path) or {}
+        for key, value in data.items():
+            ctx.setdefault(key, value)
+    for key, value in inventory["all"]["vars"].items():
+        ctx[key] = value
+    ctx.update(overrides or {})
+    return resolve_strings(ctx)
+
+
+def render(role, template_name, overrides=None):
+    ctx = merged_context(role, overrides)
+    path = ROOT / "roles" / role / "templates" / template_name
+    return env.from_string(path.read_text(encoding="utf-8")).render(**ctx), ctx
+
+
+def find_task(tasks, name):
+    for task in tasks:
+        if isinstance(task, dict) and task.get("name") == name:
+            return task
+    raise AssertionError("task not found: " + name)
+
+
+def when_text(task):
+    when = task.get("when")
+    if isinstance(when, list):
+        return " ".join(str(x) for x in when)
+    if when is None:
+        return ""
+    return str(when)
+
+
+def main():
+    inventory = load_yaml(ROOT / "inventory.example.yml")
+    inv = inventory["all"]["vars"]
+    lock = load_yaml(ROOT / "components.lock.yml")
+
+    # 1. Defaults: optional features disabled and neutral empty maps.
+    assert inv["letsencrypt_environment"] == "staging"
+    assert inv["letsencrypt_challenge"] == "webroot"
+    assert inv["podman_network_mode"] == "none"
+    assert inv["egress_allowlist"] == []
+    assert inv["initial_agents"] == []
+    assert inv["agentgateway_mcp_targets"] == []
+    assert inv["agentgateway_env_secrets_map"] == {}
+    assert inv["opencode_provider_tokens"] == {}
+    assert inv["agent_identity"]["service_targets"] == []
+    assert inv["agent_identity"]["tool_rules"] == []
+    for flag in (
+        "agentgateway_ui_enabled",
+        "company_import_enabled",
+        "dns_acme_enabled",
+        "restricted_egress_enabled",
+    ):
+        assert inv[flag] is False, flag
+    assert inv["component_mirror_base_url"] == ""
+    assert inv["component_cosign_public_key_path"] == "paperclip-podman-adapter-cosign.pub"
+    assert inv["component_helper_cosign_public_key_path"] == "keycloak-mcp-helper-cosign.pub"
+    assert inv["runtime_image_registry_mirror"] == ""
+    assert lock["release"] == "v1.0.0"
+    assert "draft" not in str(lock).lower()
+
+    # 2. Agentgateway with targets/UI/secrets disabled.
+    agw_text, agw_ctx = render("agentgateway", "config.yaml.j2")
+    agw = yaml.safe_load(agw_text)
+    assert agw["mcp"]["targets"] == []
+    assert set(agw["gateways"].keys()) == {"default"}
+    assert "ui-gateway" not in agw_text and "\nui:" not in agw_text
+    policies = agw["mcp"]["policies"]
+    assert policies["jwtAuth"]["mode"] == "strict"
+    assert policies["jwtAuth"]["audiences"] == ["agentgateway"]
+    assert policies["jwtAuth"]["jwks"]["url"].startswith("https://")
+    for forbidden in ("apiKey", "apiKeys", "static", "fallback"):
+        assert forbidden not in policies, forbidden
+    rules = policies["authorization"]["rules"]
+    assert rules == [{"require": "false"}], rules
+    for forbidden in ("backendAuth", "value:", "client_secret", "api_key"):
+        assert forbidden not in agw_text, forbidden
+    env_text, _ = render("agentgateway", "agentgateway.env.j2")
+    assert env_text.strip() == ""
+
+    # No static API-key fallback credential is consumed by any role/playbook.
+    for path in list((ROOT / "roles").rglob("*")) + list((ROOT / "playbooks").rglob("*")):
+        if path.is_file() and path.suffix in (".yml", ".yaml", ".j2", ".py", ".sh"):
+            if any(part.startswith(("geerlingguy.", "nginxinc.")) for part in path.parts):
+                continue
+            assert "agentgateway_client_api_key" not in path.read_text(errors="ignore"), path
+
+    # UI disabled even when a UI domain is supplied renders no UI gateway/config.
+    ui_text, _ = render("agentgateway", "config.yaml.j2", {"agentgateway_ui_domain": "ui.example.com"})
+    ui_cfg = yaml.safe_load(ui_text)
+    assert set(ui_cfg["gateways"].keys()) == {"default"}
+    assert "ui" not in ui_cfg
+
+    # 3. Reverse proxy guards: optional vhosts only installed when enabled/domained.
+    rp_tasks = load_yaml(ROOT / "roles/reverse_proxy/tasks/main.yml")
+    ui_install = find_task(rp_tasks, "Install the optional Agentgateway UI vhost definition")
+    assert "reverse_proxy_agentgateway_ui_enabled | bool" in when_text(ui_install)
+    assert "reverse_proxy_agentgateway_ui_domain | length > 0" in when_text(ui_install)
+    ui_remove = find_task(rp_tasks, "Remove the optional Agentgateway UI vhost definition when disabled")
+    assert "not (reverse_proxy_agentgateway_ui_enabled | bool)" in when_text(ui_remove)
+    gw_install = find_task(rp_tasks, "Install the Agentgateway TLS vhost definition when a domain is set")
+    assert "reverse_proxy_agentgateway_domain | length > 0" in when_text(gw_install)
+    gw_remove = find_task(rp_tasks, "Remove the Agentgateway vhost definition when no domain is set")
+    assert "reverse_proxy_agentgateway_domain | length == 0" in when_text(gw_remove)
+    vhost_text = (ROOT / "roles/reverse_proxy/tasks/enable_vhosts.yml").read_text(encoding="utf-8")
+    assert "reverse_proxy_agentgateway_ui_enabled | bool" in vhost_text
+    assert "reverse_proxy_agentgateway_ui_port" in (
+        ROOT / "roles/reverse_proxy/defaults/main.yml"
+    ).read_text(encoding="utf-8")
+
+    # 4. TLS: staging default, explicit production opt-in, reuse, no DNS/UI extra.
+    tls_ctx = merged_context("tls_certificates")
+    assert tls_ctx["tls_certificates_environment"] == "staging"
+    assert tls_ctx["tls_certificates_extra_domains"] == ["gateway.example.com"]
+    prod_ctx = merged_context("tls_certificates", {"letsencrypt_environment": "production"})
+    assert prod_ctx["tls_certificates_environment"] == "production"
+    ui_enabled_ctx = merged_context(
+        "tls_certificates",
+        {
+            "agentgateway_ui_enabled": True,
+            "agentgateway_ui_domain": "ui.example.com",
+            "agentgateway_domain": "",
+        },
+    )
+    assert ui_enabled_ctx["tls_certificates_extra_domains"] == ["ui.example.com"]
+    ui_no_domain_ctx = merged_context(
+        "tls_certificates",
+        {"agentgateway_ui_enabled": True, "agentgateway_ui_domain": ""},
+    )
+    assert ui_no_domain_ctx["tls_certificates_extra_domains"] == ["gateway.example.com"]
+    tls_tasks_text = (ROOT / "roles/tls_certificates/tasks/main.yml").read_text(encoding="utf-8")
+    assert "--force-renewal" not in tls_tasks_text
+    assert "not (item.stat.exists | default(false)) or" in tls_tasks_text
+    assert "--staging" in tls_tasks_text and "tls_certificates_environment == 'staging'" in tls_tasks_text
+    for path in (ROOT / "roles").rglob("*"):
+        if path.is_file() and not any(p.startswith(("geerlingguy.", "nginxinc.")) for p in path.parts):
+            text = path.read_text(errors="ignore")
+            assert "certbot_cloudflare_api_token" not in text, path
+            assert "dns_cloudflare" not in text, path
+
+    # 5. Podman environment defaults: none network, empty agents, helper-only OpenCode.
+    env_json_text, env_ctx = render("podman_environment", "environment-config.json.j2")
+    env_cfg = json.loads(env_json_text)
+    image = (
+        lock["components"]["adapter"]["runtime_image"]["repository"]
+        + "@"
+        + lock["components"]["adapter"]["runtime_image"]["digest"]
+    )
+    assert env_cfg == {
+        "provider": "paperclip-podman",
+        "image": image,
+        "runtimeDir": "/run/paperclip",
+        "cgroupRoot": inv["podman_cgroup_root"],
+        "podmanBinary": "/usr/bin/podman",
+        "rootless": True,
+        "networkMode": "none",
+        "subuidUser": "paperclip",
+        "remoteCwd": "/workspace",
+        "workspaceSizeMb": 4096,
+    }, env_cfg
+    assert env_ctx["podman_environment_network_mode"] == "none"
+    initial_text, _ = render("podman_environment", "initial-agents.json.j2")
+    assert initial_text.strip() == "[]"
+    assert json.loads(initial_text) == []
+    oc_text, _ = render("podman_environment", "opencode.json.j2")
+    oc = json.loads(oc_text)
+    assert set(oc.keys()) == {"$schema", "mcp"}
+    assert set(oc["mcp"].keys()) == {"agentgateway"}
+    assert "/opt/keycloak-mcp-helper/" in " ".join(oc["mcp"]["agentgateway"]["command"])
+    for forbidden in ("provider", "model", "apiKey", "token"):
+        assert forbidden not in oc_text, forbidden
+
+    pe_tasks = load_yaml(ROOT / "roles/podman_environment/tasks/main.yml")
+    enrollment_tasks = [
+        "Prepare each declared initial agent certificate directory and RSA keypair",
+        "Create or reconcile the fixed target client scope for each declared agent",
+        "Create or reconcile signed-JWT Keycloak clients for declared agents",
+        "Allow the executor realm role in each client scope with fullScopeAllowed disabled",
+        "Assign the Profile-A executor realm role to each service account",
+        "Render the canonical helper bridge configuration per agent",
+        "Render the per-agent OpenCode configuration using the image helper only",
+        "Stage the realm JWKS and staging CA roots into every agent config tree",
+        "Stage the staging public CA roots into every agent config tree when in staging",
+    ]
+    for name in enrollment_tasks:
+        task = find_task(pe_tasks, name)
+        cond = when_text(task)
+        assert "initial_agents" in cond and "length > 0" in cond, (name, cond)
+    pe_tasks_text = (ROOT / "roles/podman_environment/tasks/main.yml").read_text(encoding="utf-8")
+    assert "host_opencode=absent" in pe_tasks_text and "host_opendesign=absent" in pe_tasks_text
+    assert "no host OpenCode" in pe_tasks_text.lower() or "host OpenCode" in pe_tasks_text
+
+    # 6. Company import disabled by default; guard precedes clone.
+    ci_defaults = load_yaml(ROOT / "roles/company_import/defaults/main.yml")
+    assert ci_defaults["company_import_enabled"] is False
+    assert ci_defaults["company_import_repo_url"] == ""
+    ci_tasks = load_yaml(ROOT / "roles/company_import/tasks/main.yml")
+    first = ci_tasks[0]
+    assert first["name"] == "Do nothing when company import is disabled (default)"
+    assert first.get("ansible.builtin.meta") == "end_role" or first.get("meta") == "end_role"
+    assert "not (company_import_enabled | bool)" in when_text(first)
+    assert_idx = next(i for i, t in enumerate(ci_tasks) if t.get("name") == "Require an explicit repository URL when company import is enabled")
+    clone_idx = next(i for i, t in enumerate(ci_tasks) if t.get("name") == "Clone the optional company repository")
+    assert assert_idx < clone_idx
+    assert "git" in str(ci_tasks[clone_idx])
+
+    # 7. No host OpenCode/OpenDesign installation paths in public roles/playbooks.
+    for bad in ("roles/opencode", "roles/opendesign"):
+        assert not (ROOT / bad).exists(), bad
+    install_text = (ROOT / "playbooks/install.yml").read_text(encoding="utf-8")
+    assert "name: opencode" not in install_text and "opendesign" not in install_text.lower()
+    for path in list((ROOT / "roles").rglob("*")) + list((ROOT / "playbooks").rglob("*")):
+        if path.is_file() and not any(p.startswith(("geerlingguy.", "nginxinc.")) for p in path.parts):
+            text = path.read_text(errors="ignore")
+            assert "@opencode/cli" not in text, path
+
+    print("disabled_features=pass")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except AssertionError as exc:
+        print("disabled_features=fail: " + str(exc), file=sys.stderr)
+        raise

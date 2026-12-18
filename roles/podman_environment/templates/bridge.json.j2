@@ -1,0 +1,20 @@
+{
+  "issuer": {{ agentgateway_issuer | to_json }},
+  "tokenEndpoint": {{ (agentgateway_issuer ~ '/protocol/openid-connect/token') | to_json }},
+  "clientId": {{ (agent_identity.client_id_prefix ~ item.agent_id) | to_json }},
+  "agentId": {{ item.agent_id | to_json }},
+  "kid": {{ item.kid | to_json }},
+  "privateKeyPath": "/run/paperclip/secrets/private-key.pem",
+  "jwksFile": "/run/paperclip/config/realm-jwks.json",
+  "gatewayUrl": {{ ('https://' ~ agentgateway_domain ~ '/mcp') | to_json }},
+  "target": {{ item.target | to_json }},
+  "requestTimeoutSeconds": 15,
+  "identity": {
+    "clientIdPrefix": {{ agent_identity.client_id_prefix | to_json }},
+    "claimNamespace": {{ agent_identity.claim_namespace | to_json }},
+    "gatewayAudience": {{ agent_identity.gateway_audience | to_json }},
+    "executorRole": {{ agent_identity.executor_role | to_json }},
+    "serviceTargets": {{ agent_identity.service_targets | to_json }},
+    "toolRules": {{ agent_identity.tool_rules | default([]) | to_json }}
+  }
+}

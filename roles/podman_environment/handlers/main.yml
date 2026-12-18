@@ -1,0 +1,10 @@
+---
+- name: Refresh rootless Podman mirror state
+  ansible.builtin.command:
+    argv: [systemctl, daemon-reload]
+  changed_when: false
+- name: Restart paperclip after adapter update
+  ansible.builtin.systemd_service:
+    name: paperclip
+    state: restarted
+    daemon_reload: true

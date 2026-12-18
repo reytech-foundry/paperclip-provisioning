@@ -1,0 +1,5 @@
+---
+company_import_enabled: false
+company_import_repo_url: ""
+company_import_token: "{{ company_import_github_token | default('') }}"
+company_import_dest: "/home/{{ paperclip_user | default('paperclip') }}/company-import"

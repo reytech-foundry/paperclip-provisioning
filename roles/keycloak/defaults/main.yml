@@ -1,0 +1,22 @@
+---
+keycloak_version: "{{ components_lock.compatible.keycloak | default('26.8.2') }}"
+keycloak_image: "{{ components_lock.compatible.keycloak_image | default('quay.io/keycloak/keycloak:26.8.2') }}"
+keycloak_user: "{{ system_users_keycloak_user | default('keycloak') }}"
+keycloak_group: "{{ system_users_keycloak_group | default('keycloak') }}"
+keycloak_home: "/home/{{ keycloak_user }}"
+keycloak_domain: ""
+keycloak_port: 8081
+keycloak_admin_user: ""
+keycloak_admin_password: ""
+keycloak_db_name: "keycloak"
+keycloak_db_user: "keycloak"
+keycloak_db_password: ""
+keycloak_db_host: "127.0.0.1"
+keycloak_db_port: 5432
+keycloak_realm: "paperclip"
+keycloak_admin_realm: "master"
+keycloak_internal_url: "http://127.0.0.1:{{ keycloak_port | int }}"
+keycloak_public_url: "https://{{ keycloak_domain }}"
+keycloak_executor_role: "{{ agent_identity.executor_role | default('executor') }}"
+keycloak_staging_tls: "{{ (letsencrypt_environment | default('staging')) == 'staging' }}"
+keycloak_staging_ca_file: "{{ role_path }}/files/letsencrypt-staging-roots.pem"

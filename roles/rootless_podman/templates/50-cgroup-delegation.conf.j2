@@ -1,0 +1,12 @@
+# Managed by paperclip-provisioning (roles/rootless_podman).
+[Service]
+Delegate=yes
+DelegateSubgroup=supervisor
+CPUAccounting=yes
+MemoryAccounting=yes
+TasksAccounting=yes
+IOAccounting=yes
+TasksMax={{ rootless_podman_tasks_max }}
+RuntimeDirectory=paperclip
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/paperclip

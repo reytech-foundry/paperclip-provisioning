@@ -1,0 +1,22 @@
+---
+# Qualification-only negative test playbook. It is not part of host-free CI.
+# Run only on the approved remote target with a test inventory and a tampered
+# test mirror; the role must fail before extraction, worker-load, pull or
+# plugin installation. Override podman_environment_service_user with a
+# nonexistent user and podman_environment_stage_root with a temporary path so
+# a regression cannot reach the installed instance.
+- name: Negative qualification - tampered component mirror must fail closed
+  hosts: all
+  become: true
+  gather_facts: true
+  vars_files:
+    - ../vault.yml
+  pre_tasks:
+    - name: Load the reviewed component lock
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../components.lock.yml"
+        name: components_lock
+  tasks:
+    - name: Exercise the podman_environment role against the tampered mirror
+      ansible.builtin.include_role:
+        name: podman_environment

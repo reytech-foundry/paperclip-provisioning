@@ -1,0 +1,12 @@
+{
+  "provider": "paperclip-podman",
+  "image": "{{ podman_environment_runtime_image }}",
+  "runtimeDir": "{{ podman_environment_runtime_dir }}",
+  "cgroupRoot": "{{ podman_environment_cgroup_root }}",
+  "podmanBinary": "{{ podman_environment_podman_bin }}",
+  "rootless": true,
+  "networkMode": "{{ podman_environment_network_mode }}",
+  "subuidUser": "{{ podman_environment_service_user }}",
+  "remoteCwd": "/workspace",
+  "workspaceSizeMb": {{ podman_workspace_size_mb | default(4096) }}
+}

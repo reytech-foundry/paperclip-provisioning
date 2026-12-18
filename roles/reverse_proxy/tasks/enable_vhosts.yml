@@ -1,0 +1,47 @@
+---
+- name: Check whether the Paperclip certificate exists
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ reverse_proxy_paperclip_domain }}/fullchain.pem"
+  register: reverse_proxy_paperclip_cert
+
+- name: Check whether the Keycloak certificate exists
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ reverse_proxy_keycloak_domain }}/fullchain.pem"
+  register: reverse_proxy_keycloak_cert
+
+- name: Check whether the Agentgateway certificate exists
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ reverse_proxy_agentgateway_domain }}/fullchain.pem"
+  register: reverse_proxy_agentgateway_cert
+  when: reverse_proxy_agentgateway_domain | length > 0
+
+- name: Check whether the Agentgateway UI certificate exists
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ reverse_proxy_agentgateway_ui_domain }}/fullchain.pem"
+  register: reverse_proxy_agentgateway_ui_cert
+  when:
+    - reverse_proxy_agentgateway_ui_enabled | bool
+    - reverse_proxy_agentgateway_ui_domain | length > 0
+
+- name: Enable TLS vhosts only when their certificates exist
+  ansible.builtin.file:
+    src: "{{ (reverse_proxy_sites_available ~ '/' ~ item.name) if item.enabled else omit }}"
+    dest: "{{ reverse_proxy_sites_enabled }}/{{ item.name }}"
+    state: "{{ 'link' if item.enabled else 'absent' }}"
+    force: true
+    mode: "0644"
+  loop:
+    - name: paperclip.conf
+      enabled: "{{ reverse_proxy_paperclip_cert.stat.exists | default(false) }}"
+    - name: keycloak.conf
+      enabled: "{{ reverse_proxy_keycloak_cert.stat.exists | default(false) }}"
+    - name: agentgateway.conf
+      enabled: "{{ (reverse_proxy_agentgateway_domain | length > 0) and (reverse_proxy_agentgateway_cert.stat.exists | default(false)) }}"
+    - name: agentgateway-ui.conf
+      enabled: >-
+        {{ (reverse_proxy_agentgateway_ui_enabled | bool) and
+           (reverse_proxy_agentgateway_ui_domain | length > 0) and
+           (reverse_proxy_agentgateway_ui_cert.stat.exists | default(false)) }}
+  loop_control:
+    label: "{{ item.name }}"
+  notify: Reload nginx

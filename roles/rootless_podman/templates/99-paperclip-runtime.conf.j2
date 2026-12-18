@@ -1,0 +1,7 @@
+# Managed by paperclip-provisioning (roles/rootless_podman).
+[engine]
+runtime = "crun"
+
+[engine.runtimes]
+crun = ["{{ rootless_podman_crun_binary_path }}"]
+runc = ["{{ rootless_podman_runc_binary_path }}"]

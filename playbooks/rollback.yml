@@ -1,0 +1,56 @@
+---
+# Side-by-side rollback: restore a previous version's environment binding and
+# remove enrollment clients, private keys and helper configuration created by
+# the current version. Run with:
+#   ansible-playbook -i inventory.yml --ask-vault-pass playbooks/rollback.yml \
+#     -e rollback_previous_version=1.0.0-prev
+- name: Roll back the Paperclip Podman environment
+  hosts: all
+  become: true
+  gather_facts: true
+  vars_files:
+    - ../vault.yml
+  pre_tasks:
+    - name: Load the reviewed component lock
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../components.lock.yml"
+        name: components_lock
+  tasks:
+    - name: Require the prior side-by-side version directory
+      ansible.builtin.assert:
+        that:
+          - rollback_previous_version is defined
+          - rollback_previous_version | length > 0
+          - rollback_previous_version != components_lock.components.adapter.version
+        fail_msg: "Set rollback_previous_version to the retained previous version directory"
+        quiet: true
+
+    - name: Roll back environment binding and remove enrollment material
+      ansible.builtin.script:
+        cmd: >-
+          {{ playbook_dir }}/../roles/podman_environment/files/rollback_paperclip.py
+          --base-url http://127.0.0.1:{{ paperclip_port | default(3100) }}
+          --token-file {{ paperclip_board_token_file | default('/etc/paperclip-provisioning/board-token.json') }}
+          --stage-root /opt/paperclip-provisioning
+          --current-version {{ components_lock.components.adapter.version }}
+          --previous-version {{ rollback_previous_version }}
+          --agents-dir /run/paperclip/agents
+          --runtime-dir /run/paperclip
+          --keycloak-admin-url http://127.0.0.1:{{ keycloak_port | default(8081) }}
+          --keycloak-admin-realm {{ keycloak_admin_realm | default('master') }}
+          --keycloak-admin-user {{ keycloak_admin_user }}
+          --realm {{ keycloak_realm | default('paperclip') }}
+          --identity-b64 {{ agent_identity | to_json | b64encode }}
+        executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+      environment:
+        KEYCLOAK_ADMIN_PASSWORD: "{{ keycloak_admin_password }}"
+      register: rollback_result
+      changed_when: "'changed=1' in rollback_result.stdout"
+      check_mode: false
+
+    - name: Require rollback result
+      ansible.builtin.assert:
+        that:
+          - "'rollback=ok' in rollback_result.stdout"
+        fail_msg: "Rollback did not complete"
+        quiet: true

@@ -1,0 +1,61 @@
+---
+- name: Validate service password salt length (exactly 16 hex characters)
+  ansible.builtin.assert:
+    that:
+      - system_users_service_password_salt is string
+      - system_users_service_password_salt | length == 16
+      - system_users_service_password_salt is match('^[0-9a-f]{16}$')
+    fail_msg: "service_user_password_salt must be exactly 16 lowercase hex characters"
+    quiet: true
+  no_log: true
+
+- name: Create the Paperclip service group
+  ansible.builtin.group:
+    name: "{{ system_users_service_group }}"
+    system: true
+    state: present
+
+- name: Create the Paperclip service account
+  ansible.builtin.user:
+    name: "{{ system_users_service_user }}"
+    group: "{{ system_users_service_group }}"
+    home: "/home/{{ system_users_service_user }}"
+    create_home: true
+    shell: /usr/sbin/nologin
+    system: true
+    password: "{{ system_users_service_password | password_hash('sha512', system_users_service_password_salt) }}"
+    update_password: on_create
+    state: present
+  no_log: true
+
+- name: Create the Keycloak service group and account
+  ansible.builtin.group:
+    name: "{{ system_users_keycloak_group }}"
+    system: true
+    state: present
+
+- name: Create the Keycloak service account
+  ansible.builtin.user:
+    name: "{{ system_users_keycloak_user }}"
+    group: "{{ system_users_keycloak_group }}"
+    home: "/home/{{ system_users_keycloak_user }}"
+    create_home: true
+    shell: /usr/sbin/nologin
+    system: true
+    state: present
+
+- name: Create the Agentgateway service group and account
+  ansible.builtin.group:
+    name: "{{ system_users_agentgateway_group }}"
+    system: true
+    state: present
+
+- name: Create the Agentgateway service account
+  ansible.builtin.user:
+    name: "{{ system_users_agentgateway_user }}"
+    group: "{{ system_users_agentgateway_group }}"
+    home: "/home/{{ system_users_agentgateway_user }}"
+    create_home: true
+    shell: /usr/sbin/nologin
+    system: true
+    state: present

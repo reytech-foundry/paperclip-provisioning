@@ -1,0 +1,119 @@
+---
+- name: Validate Paperclip admin inputs
+  ansible.builtin.assert:
+    that:
+      - paperclip_admin_email is string
+      - paperclip_admin_email | length > 0
+      - paperclip_db_password | length > 0
+      - service_user_password | length > 0
+    fail_msg: "paperclip_admin_email and vault passwords are required"
+    quiet: true
+  no_log: true
+
+- name: Ensure the Paperclip PostgreSQL role exists
+  community.postgresql.postgresql_user:
+    name: "{{ paperclip_db_user }}"
+    password: "{{ paperclip_db_password }}"
+    state: present
+  become: true
+  become_user: postgres
+  no_log: true
+
+- name: Ensure the Paperclip database exists
+  community.postgresql.postgresql_db:
+    name: "{{ paperclip_db_name }}"
+    owner: "{{ paperclip_db_user }}"
+    state: present
+  become: true
+  become_user: postgres
+
+- name: Install the pinned Paperclip CLI and stock host package
+  ansible.builtin.command:
+    argv:
+      - npm
+      - install
+      - --global
+      - --prefix
+      - "{{ paperclip_npm_prefix }}"
+      - --no-audit
+      - --no-fund
+      - "paperclipai@{{ paperclip_version }}"
+  args:
+    creates: "{{ paperclip_npm_prefix }}/bin/paperclipai"
+  environment:
+    NODE_ENV: production
+
+- name: Create Paperclip instance directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ paperclip_user }}"
+    group: "{{ paperclip_group }}"
+    mode: "0700"
+  loop:
+    - "{{ paperclip_home }}/.paperclip/instances/default"
+    - "{{ paperclip_home }}/.paperclip/instances/default/logs"
+    - "{{ paperclip_home }}/.paperclip/instances/default/data"
+    - "{{ paperclip_home }}/.paperclip/instances/default/data/storage"
+    - "{{ paperclip_home }}/.paperclip/instances/default/data/backups"
+    - "{{ paperclip_home }}/.paperclip/instances/default/secrets"
+
+- name: Write the Paperclip configuration
+  ansible.builtin.template:
+    src: config.json.j2
+    dest: "{{ paperclip_instance_root }}/config.json"
+    owner: "{{ paperclip_user }}"
+    group: "{{ paperclip_group }}"
+    mode: "0600"
+  notify: Restart paperclip
+
+- name: Write the Paperclip environment file
+  ansible.builtin.template:
+    src: paperclip.env.j2
+    dest: "{{ paperclip_home }}/paperclip.env"
+    owner: "{{ paperclip_user }}"
+    group: "{{ paperclip_group }}"
+    mode: "0600"
+  no_log: true
+  notify: Restart paperclip
+
+- name: Install the Paperclip systemd unit
+  ansible.builtin.template:
+    src: paperclip.service.j2
+    dest: /etc/systemd/system/paperclip.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart paperclip
+
+- name: Enable and start Paperclip
+  ansible.builtin.systemd_service:
+    name: paperclip
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Wait for the Paperclip API to listen
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ paperclip_port | int }}"
+    timeout: 180
+
+- name: Bootstrap the Paperclip board API credential
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/paperclip_bootstrap.py
+      --config {{ paperclip_instance_root }}/config.json
+      --base-url http://127.0.0.1:{{ paperclip_port }}
+      --public-url https://{{ paperclip_domain }}
+      --token-file {{ paperclip_board_token_file }}
+      --email {{ paperclip_admin_email }}
+      --password-env PAPERCLIP_ADMIN_PASSWORD
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  environment:
+    PAPERCLIP_ADMIN_PASSWORD: "{{ service_user_password }}"
+    PAPERCLIP_CLI: "{{ paperclip_npm_prefix }}/bin/paperclipai"
+  args:
+    creates: "{{ paperclip_board_token_file }}"
+  become: true
+  no_log: true

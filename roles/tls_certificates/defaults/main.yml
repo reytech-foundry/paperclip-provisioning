@@ -1,0 +1,13 @@
+---
+tls_certificates_environment: "{{ letsencrypt_environment | default('staging') }}"
+tls_certificates_challenge: "{{ letsencrypt_challenge | default('webroot') }}"
+tls_certificates_email: "{{ letsencrypt_email }}"
+tls_certificates_webroot: "{{ reverse_proxy_acme_webroot | default('/var/www/certbot') }}"
+tls_certificates_domains:
+  - "{{ paperclip_domain }}"
+  - "{{ keycloak_domain }}"
+tls_certificates_extra_domains: >-
+  {{ ([agentgateway_domain] if (agentgateway_domain | default('')) | length > 0 else []) +
+     ([agentgateway_ui_domain] if ((agentgateway_ui_enabled | default(false)) | bool and (agentgateway_ui_domain | default('')) | length > 0) else []) }}
+tls_certificates_renew_before_days: 30
+tls_certificates_certbot_bin: /usr/bin/certbot

@@ -1,0 +1,8 @@
+{{ rootless_podman_apparmor_marker }}
+abi <abi/4.0>,
+include <tunables/global>
+
+profile {{ rootless_podman_apparmor_profile }} {{ rootless_podman_podman_resolved | default('/usr/bin/podman') }} flags=(unconfined) {
+  userns,
+  include if exists <local/{{ rootless_podman_apparmor_profile }}>
+}

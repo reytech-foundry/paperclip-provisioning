@@ -1,0 +1,8 @@
+---
+- name: Restart keycloak
+  ansible.builtin.command:
+    argv: [docker, compose, -f, "{{ keycloak_home }}/compose.yml", "up", "-d", "--force-recreate"]
+    chdir: "{{ keycloak_home }}"
+  become: true
+  become_user: "{{ keycloak_user }}"
+  changed_when: true

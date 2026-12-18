@@ -1,0 +1,24 @@
+---
+- name: Do nothing when company import is disabled (default)
+  ansible.builtin.meta: end_role
+  when: not (company_import_enabled | bool)
+
+- name: Require an explicit repository URL when company import is enabled
+  ansible.builtin.assert:
+    that:
+      - company_import_repo_url is match('^https://')
+      - company_import_token | length > 0
+    fail_msg: "company_import_enabled requires an HTTPS repository URL and company_import_github_token"
+    quiet: true
+  no_log: true
+
+- name: Clone the optional company repository
+  ansible.builtin.command:
+    argv: [git, clone, --depth, "1", company_import_repo_url, company_import_dest]
+    creates: "{{ company_import_dest }}/.git"
+  environment:
+    GIT_ASKPASS: /bin/true
+    GIT_TERMINAL_PROMPT: "0"
+  become: true
+  become_user: "{{ paperclip_user | default('paperclip') }}"
+  no_log: true

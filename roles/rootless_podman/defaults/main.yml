@@ -1,0 +1,30 @@
+---
+rootless_podman_user: "{{ system_users_service_user | default('paperclip') }}"
+rootless_podman_group: "{{ system_users_service_group | default('paperclip') }}"
+rootless_podman_home: "/home/{{ rootless_podman_user }}"
+rootless_podman_subuid_count: "{{ podman_subuid_count | default(65536) }}"
+rootless_podman_subid_floor: "{{ podman_subid_floor | default(100000) }}"
+rootless_podman_subuid_start: null
+rootless_podman_subgid_start: null
+rootless_podman_enable_socket: false
+rootless_podman_crun_version: "1.14.1-1"
+rootless_podman_crun_binary_version: "1.14.1"
+rootless_podman_crun_deb_filename: "crun_1.14.1-1_amd64.deb"
+rootless_podman_crun_deb_url: "https://archive.ubuntu.com/ubuntu/pool/universe/c/crun/{{ rootless_podman_crun_deb_filename }}"
+rootless_podman_crun_deb_sha256: "2263368dabe3d126189dffd9da7cc31159d8766c9a9a2e3ca8231ad3fcc11109"
+rootless_podman_crun_deb_cache_dir: "/var/cache/paperclip-provisioning"
+rootless_podman_containers_dir: "/etc/containers"
+rootless_podman_containers_dropin_dir: "/etc/containers/containers.conf.d"
+rootless_podman_crun_binary_path: "/usr/bin/crun"
+rootless_podman_runc_binary_path: "/usr/bin/runc"
+rootless_podman_service_unit: "paperclip.service"
+rootless_podman_service_dropin_dir: "/etc/systemd/system/paperclip.service.d"
+rootless_podman_tasks_max: 4096
+rootless_podman_cpu_quota_percent_of_all_cpus: 80
+rootless_podman_memory_max_percent: 70
+rootless_podman_memory_high_percent_of_max: 90
+rootless_podman_memory_floor_mb: 64
+rootless_podman_apparmor_dir: "/etc/apparmor.d"
+rootless_podman_apparmor_profile: "paperclip-podman-userns"
+rootless_podman_apparmor_marker: "# Managed by paperclip-provisioning (roles/rootless_podman)."
+rootless_podman_userns_restrict_sysctl: "/proc/sys/kernel/apparmor_restrict_unprivileged_userns"

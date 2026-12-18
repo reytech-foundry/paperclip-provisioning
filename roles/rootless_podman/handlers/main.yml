@@ -1,0 +1,9 @@
+---
+- name: Reload rootless Podman systemd units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Reload rootless Podman AppArmor profile
+  ansible.builtin.command:
+    argv: [apparmor_parser, -r, "{{ rootless_podman_apparmor_dir }}/{{ rootless_podman_apparmor_profile }}"]
+  changed_when: true

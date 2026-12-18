@@ -1,0 +1,103 @@
+---
+- name: Ensure nginx support directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ reverse_proxy_sites_available }}"
+    - "{{ reverse_proxy_sites_enabled }}"
+    - "{{ reverse_proxy_acme_webroot }}"
+
+- name: Include enabled site definitions in the nginx configuration
+  ansible.builtin.lineinfile:
+    path: "{{ reverse_proxy_nginx_conf_dir }}/nginx.conf"
+    insertbefore: 'include .*conf\.d/\*\.conf;'
+    regexp: '^\s*include /etc/nginx/sites-enabled/\*;'
+    line: "    include {{ reverse_proxy_sites_enabled }}/*;"
+    state: present
+  notify: Reload nginx
+
+- name: Remove the distribution default nginx site
+  ansible.builtin.file:
+    path: "{{ reverse_proxy_sites_enabled }}/default"
+    state: absent
+  notify: Reload nginx
+
+- name: Install the HTTP ACME challenge server
+  ansible.builtin.template:
+    src: acme.conf.j2
+    dest: "{{ reverse_proxy_sites_available }}/00-acme.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Enable the HTTP ACME challenge server
+  ansible.builtin.file:
+    src: "{{ reverse_proxy_sites_available }}/00-acme.conf"
+    dest: "{{ reverse_proxy_sites_enabled }}/00-acme.conf"
+    state: link
+  notify: Reload nginx
+
+- name: Install the Paperclip TLS vhost definition
+  ansible.builtin.template:
+    src: paperclip.conf.j2
+    dest: "{{ reverse_proxy_sites_available }}/paperclip.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Install the Keycloak TLS vhost definition
+  ansible.builtin.template:
+    src: keycloak.conf.j2
+    dest: "{{ reverse_proxy_sites_available }}/keycloak.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Install the Agentgateway TLS vhost definition when a domain is set
+  ansible.builtin.template:
+    src: agentgateway.conf.j2
+    dest: "{{ reverse_proxy_sites_available }}/agentgateway.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  when: reverse_proxy_agentgateway_domain | length > 0
+  notify: Reload nginx
+
+- name: Remove the Agentgateway vhost definition when no domain is set
+  ansible.builtin.file:
+    path: "{{ reverse_proxy_sites_available }}/agentgateway.conf"
+    state: absent
+  when: reverse_proxy_agentgateway_domain | length == 0
+  notify: Reload nginx
+
+- name: Install the optional Agentgateway UI vhost definition
+  ansible.builtin.template:
+    src: agentgateway-ui.conf.j2
+    dest: "{{ reverse_proxy_sites_available }}/agentgateway-ui.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - reverse_proxy_agentgateway_ui_enabled | bool
+    - reverse_proxy_agentgateway_ui_domain | length > 0
+  notify: Reload nginx
+
+- name: Remove the optional Agentgateway UI vhost definition when disabled
+  ansible.builtin.file:
+    path: "{{ reverse_proxy_sites_available }}/agentgateway-ui.conf"
+    state: absent
+  when: not (reverse_proxy_agentgateway_ui_enabled | bool)
+  notify: Reload nginx
+
+- name: Enable or hold TLS vhosts based on certificate presence
+  ansible.builtin.include_tasks: enable_vhosts.yml
+
+- name: Flush nginx handlers
+  ansible.builtin.meta: flush_handlers

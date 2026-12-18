@@ -1,0 +1,14 @@
+---
+reverse_proxy_nginx_conf_dir: /etc/nginx
+reverse_proxy_sites_available: /etc/nginx/sites-available
+reverse_proxy_sites_enabled: /etc/nginx/sites-enabled
+reverse_proxy_acme_webroot: /var/www/certbot
+reverse_proxy_paperclip_domain: "{{ paperclip_domain }}"
+reverse_proxy_keycloak_domain: "{{ keycloak_domain }}"
+reverse_proxy_agentgateway_domain: "{{ agentgateway_domain | default('') }}"
+reverse_proxy_paperclip_port: "{{ paperclip_port | default(3100) }}"
+reverse_proxy_keycloak_port: "{{ keycloak_port | default(8081) }}"
+reverse_proxy_agentgateway_port: "{{ agentgateway_port | default(3000) }}"
+reverse_proxy_agentgateway_ui_enabled: "{{ agentgateway_ui_enabled | default(false) }}"
+reverse_proxy_agentgateway_ui_domain: "{{ agentgateway_ui_domain | default('') }}"
+reverse_proxy_agentgateway_ui_port: 4001

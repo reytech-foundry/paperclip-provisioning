@@ -1,0 +1,89 @@
+---
+# Single installation entry point for Paperclip, the released Podman adapter,
+# and the released helper. Run with:
+#   ansible-playbook -i inventory.yml --ask-vault-pass playbooks/install.yml
+- name: Install Paperclip with rootless Podman environments
+  hosts: all
+  become: true
+  gather_facts: true
+  vars_files:
+    - ../vault.yml
+  pre_tasks:
+    - name: Load the reviewed component lock
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../components.lock.yml"
+        name: components_lock
+
+    - name: Validate the component lock before any host change
+      ansible.builtin.script:
+        cmd: "{{ playbook_dir }}/../roles/podman_environment/files/validate_lock.py {{ playbook_dir }}/../components.lock.yml"
+      register: install_lock_check
+      changed_when: false
+      check_mode: false
+
+    - name: Require a valid lock
+      ansible.builtin.assert:
+        that:
+          - "'lock_valid=ok' in install_lock_check.stdout"
+        fail_msg: "components.lock.yml failed validation"
+        quiet: true
+
+  tasks:
+    - name: Create service users
+      ansible.builtin.include_role:
+        name: system_users
+
+    - name: Install system packages
+      ansible.builtin.include_role:
+        name: system_packages
+
+    - name: Install Docker (pinned external role)
+      ansible.builtin.include_role:
+        name: geerlingguy.docker
+
+    - name: Install Node.js 24 (pinned external role)
+      ansible.builtin.include_role:
+        name: geerlingguy.nodejs
+      vars:
+        nodejs_version: "24.x"
+        nodejs_npm_global_packages: []
+
+    - name: Install NGINX (pinned external role)
+      ansible.builtin.include_role:
+        name: nginxinc.nginx
+
+    - name: Configure rootless Podman and crun
+      ansible.builtin.include_role:
+        name: rootless_podman
+
+    - name: Configure the reverse proxy
+      ansible.builtin.include_role:
+        name: reverse_proxy
+
+    - name: Issue and reuse TLS certificates
+      ansible.builtin.include_role:
+        name: tls_certificates
+
+    - name: Install and start Paperclip
+      ansible.builtin.include_role:
+        name: paperclip
+
+    - name: Install and configure Keycloak
+      ansible.builtin.include_role:
+        name: keycloak
+
+    - name: Install and configure Agentgateway
+      ansible.builtin.include_role:
+        name: agentgateway
+
+    - name: Install verified adapter/helper, environments and enrollment
+      ansible.builtin.include_role:
+        name: podman_environment
+
+    - name: Optional company import (disabled by default)
+      ansible.builtin.include_role:
+        name: company_import
+
+    - name: Report successful installation
+      ansible.builtin.debug:
+        msg: "Paperclip installation complete. Run playbooks/verify.yml to verify."

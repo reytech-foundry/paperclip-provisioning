@@ -1,0 +1,75 @@
+# Components, lock, enrollment and lifecycle
+
+## Release lock
+
+`components.lock.yml` records the final v1.0.0 reviewed versions, canonical
+public repository and asset URLs, exact SHA-256 values, release
+repository/workflow provenance identities, the pinned public verification key
+fingerprints (tracked under `release/`), the adapter OCI repository/digest and
+signature identity, the helper version/digest inside the runtime image, and
+compatible stock Paperclip, Keycloak, Agentgateway, Node, OpenCode and platform
+versions. Dated card or draft-local identities are rejected by the lock
+validator. It rejects
+mutable refs (`main`, `latest`, branch archives, short commits), private URLs,
+controller-local paths, source checkouts and manual bundles.
+
+## Verified consumption
+
+Assets are downloaded over HTTPS (or the approved controlled test mirror),
+checksum-verified, and provenance-verified with cosign before extraction or
+execution. Archives reject traversal, symlinks, hardlinks and unexpected files
+and are staged in versioned root-owned directories not writable by the service
+user. The OCI image is signature/provenance-verified with cosign, pulled only
+by digest into the service user's rootless store, and inspected to match the
+locked digest. The packaged worker-load verifier runs before Paperclip's
+local-path plugin installation API is called. The plugin is enabled, configured
+and health-checked; the default environment is created, probed and bound as the
+instance default and explicit default for every declared agent.
+
+## Runtime image and OpenCode
+
+The runtime image is digest-pinned and contains OpenCode 1.18.34 and the
+released `keycloak-mcp-helper` at `/opt/keycloak-mcp-helper/`. There is no host
+OpenCode executable/package/configuration and no OpenDesign service or
+configuration. The `opencode_local` adapter remains available only for its
+supported remote-sandbox path.
+
+## Signed-JWT and Profile-A enrollment
+
+Each declared agent gets a distinct RSA keypair and stable `kid`. Only the
+public key is registered with a confidential, service-account-only Keycloak
+client using the pinned collection's `client-jwt` authenticator and key
+attributes. Authorization-code, implicit and direct-access grants are disabled
+and `full_scope_allowed: false`. Access-token lifetime is 120 seconds.
+
+Token requests use `grant_type=client_credentials`, fixed target scope,
+JWT-bearer client assertion type, and RS256 `client_assertion` with matching
+`kid`; no `client_secret` is supported. Assertions use `iss = sub = clientId`,
+`aud` equal to the exact HTTPS token endpoint, `iat = nbf`, fresh 16-128 char
+`jti`, and a lifetime of at most 60 seconds.
+
+Profile-A access tokens carry standard `iss`, nonempty `sub`, 16-128 char
+`jti`, `iat`, `exp` (optional `nbf`, strictly validated when present),
+`azp = <clientIdPrefix><agent_id>`, the configured namespace object with
+`agent_id`, nonempty `targets`, optional target-limited `permissions`,
+the exact two-element set `aud = {gatewayAudience, serviceAudience}` (array order not significant), exact target scope, and
+`realm_access.roles` containing the executor role. Forbidden claims (including
+nested occurrences) and `<namespace>.service` are rejected fail closed.
+
+Enrollment, helper configuration and Agentgateway authorization all consume
+the same `agent_identity` block. The helper config contains canonical
+`issuer`, `tokenEndpoint`, `clientId`, `agentId`, `kid`, `privateKeyPath`,
+`jwksFile`, `gatewayUrl` and fixed `target`. Private keys are host-local mode
+`0600` inside the per-agent tree; the realm JWKS is non-secret mode `0644`.
+Staged per-agent config trees live at `/run/paperclip/agents/<agentId>/{config,secrets}`
+and the adapter binds only the calling agent's own trees read-only.
+
+## Network modes, upgrades and rollback
+
+`podman_network_mode: none` is the default. `restricted_egress` is an optional
+feature and requires explicit egress/helper configuration. Upgrades stage a
+new versioned directory side by side and rebind the environment configuration
+to the new locked image/archive; no in-place overwrite is performed. Rollback
+restores the prior environment binding and removes enrolled clients, private
+keys, public JWKS/configuration and helper files without restoring any client
+secret or client-secret fallback.

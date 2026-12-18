@@ -1,0 +1,26 @@
+---
+agentgateway_version: "{{ components_lock.compatible.agentgateway | default('v1.6.0') }}"
+agentgateway_asset: "{{ components_lock.compatible.agentgateway_asset | default('agentgateway-linux-amd64') }}"
+agentgateway_sha256: "{{ components_lock.compatible.agentgateway_sha256 }}"
+agentgateway_download_url: "https://github.com/agentgateway/agentgateway/releases/download/{{ agentgateway_version }}/{{ agentgateway_asset }}"
+agentgateway_bin: /usr/local/bin/agentgateway
+agentgateway_user: "{{ system_users_agentgateway_user | default('agentgateway') }}"
+agentgateway_group: "{{ system_users_agentgateway_group | default('agentgateway') }}"
+agentgateway_home: "/home/{{ agentgateway_user }}"
+agentgateway_conf_dir: /etc/agentgateway
+agentgateway_port: 3000
+agentgateway_admin_addr: "127.0.0.1:15000"
+agentgateway_stats_addr: "127.0.0.1:15020"
+agentgateway_readiness_addr: "127.0.0.1:15021"
+agentgateway_issuer: ""
+agentgateway_audience: "{{ agent_identity.gateway_audience | default('agentgateway') }}"
+agentgateway_jwks_url: ""
+agentgateway_client_id_prefix: "{{ agent_identity.client_id_prefix | default('pc-agent-') }}"
+agentgateway_claim_namespace: "{{ agent_identity.claim_namespace | default('paperclip') }}"
+agentgateway_executor_role: "{{ agent_identity.executor_role | default('executor') }}"
+agentgateway_ui_enabled: false
+agentgateway_ui_port: 4001
+agentgateway_mcp_targets: []
+agentgateway_env_secrets_map: {}
+agentgateway_allowlist:
+  "{{ initial_agents | default([]) | map(attribute='agent_id') | map('regex_replace', '^', agentgateway_client_id_prefix) | list }}"

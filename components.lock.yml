@@ -1,0 +1,65 @@
+---
+schema: paperclip-provisioning-components/v1
+release: v1.0.0
+components:
+  adapter:
+    name: paperclip-podman-environment
+    plugin_id: paperclip.podman-environment
+    driver: paperclip-podman
+    version: "1.0.0"
+    repository: "https://github.com/reytech-foundry/paperclip-podman-adapter"
+    release_tag: "v1.0.0"
+    archive:
+      url: "https://github.com/reytech-foundry/paperclip-podman-adapter/releases/download/v1.0.0/paperclip-podman-environment-1.0.0.tar.gz"
+      filename: "paperclip-podman-environment-1.0.0.tar.gz"
+      sha256: "8c8c13285823595147c049976c7306a4fda0085cc3466ffaf2523e1d354bb144"
+    source:
+      commit: "01df7b4c6845b02d55263a01c173ef17d4a4fe0e"
+      archive_sha256: "81d5a75e0d68d4811e64318b5a3a541266442b11f317e57a86cc27fefbe2631f"
+    provenance:
+      repository: "reytech-foundry/paperclip-podman-adapter"
+      workflow: ".github/workflows/release.yml"
+      identity: "key:release/paperclip-podman-adapter-cosign.pub@sha256:f3213b28e21de784878332cb2f501acf93678e7c8deafde58b87b3d0dd17606e"
+      bundle_filename: "paperclip-podman-environment-1.0.0.sigstore.json"
+    runtime_image:
+      repository: "ghcr.io/reytech-foundry/paperclip-podman-runtime"
+      tag: "v1.0.0"
+      digest: "sha256:1c050e2b4b0ece4e5e5c403795ab7589221512fead14ca629527ddc7fcd392fc"
+      platform: "linux/amd64"
+      provenance_identity: "key:release/paperclip-podman-adapter-cosign.pub@sha256:f3213b28e21de784878332cb2f501acf93678e7c8deafde58b87b3d0dd17606e"
+      helper_inventory_sha256: "321ad91eb09ceb3c14a42813ea6ae64cb106e3b596b4a05fa57dbcf8f3857deb"
+  helper:
+    name: keycloak-mcp-helper
+    version: "1.0.0"
+    repository: "https://github.com/reytech-foundry/keycloak-mcp-helper"
+    release_tag: "v1.0.0"
+    archive:
+      url: "https://github.com/reytech-foundry/keycloak-mcp-helper/releases/download/v1.0.0/keycloak-mcp-helper-1.0.0.tgz"
+      filename: "keycloak-mcp-helper-1.0.0.tgz"
+      sha256: "d0e573ac6af6b1bcfdbce83bc733f04196e81e6312e5d99b965b3ab238e42d10"
+    source:
+      commit: "1aba67d88bee3ed49d1bae3cc58c5b008dbea4f3"
+      archive_sha256: "c7047c820ae55887666dd5592c8f1ae8d8f56170b01706111e572352bc522168"
+    provenance:
+      repository: "reytech-foundry/keycloak-mcp-helper"
+      workflow: ".github/workflows/release.yml"
+      identity: "key:release/cosign.pub@sha256:261b713669885c9664a3002f69b672ed1e14b1f8073c32405698cb768db2d325"
+      bundle_filename: "keycloak-mcp-helper-1.0.0.tgz.sigstore.json"
+    installed_in_image: "/opt/keycloak-mcp-helper"
+    installed_inventory_sha256: "5239d95c57065ddc20a266f6b57fde26ebe17fc550682309b23b4d75c29772db"
+compatible:
+  paperclip: "2026.1214.0"
+  keycloak: "26.8.2"
+  keycloak_image: "quay.io/keycloak/keycloak@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406"
+  agentgateway: "v1.6.0"
+  agentgateway_asset: "agentgateway-linux-amd64"
+  agentgateway_sha256: "496ed27e6a96b55a9ad7cabe5c2be7172511f44a3cb113e533d22bf93a7f079d"
+  node: "24.24.0"
+  opencode: "1.18.34"
+  platform: "ubuntu-24.04-amd64"
+  podman: "4.9.3"
+  crun: "1.14.1"
+  runtime: "rootless Podman with crun, cgroup v2, subuid/subgid"
+  network_profiles:
+    - "none"
+    - "restricted_egress"

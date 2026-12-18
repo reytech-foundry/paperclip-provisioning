@@ -1,0 +1,21 @@
+[Unit]
+Description=Paperclip control plane
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User={{ paperclip_user }}
+Group={{ paperclip_group }}
+UMask=0022
+WorkingDirectory={{ paperclip_home }}
+EnvironmentFile={{ paperclip_home }}/paperclip.env
+Environment=HOME={{ paperclip_home }}
+ExecStart={{ paperclip_npm_prefix }}/bin/paperclipai run -c {{ paperclip_instance_root }}/config.json
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

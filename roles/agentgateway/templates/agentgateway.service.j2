@@ -1,0 +1,25 @@
+[Unit]
+Description=Agentgateway MCP gateway
+After=network.target
+
+[Service]
+Type=simple
+User={{ agentgateway_user }}
+Group={{ agentgateway_group }}
+EnvironmentFile={{ agentgateway_conf_dir }}/agentgateway.env
+{% if (letsencrypt_environment | default("staging")) == "staging" %}
+Environment=SSL_CERT_FILE={{ agentgateway_conf_dir }}/staging-ca-roots.pem
+{% endif %}
+ExecStart={{ agentgateway_bin }} -f {{ agentgateway_conf_dir }}/config.yaml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/etc/agentgateway
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

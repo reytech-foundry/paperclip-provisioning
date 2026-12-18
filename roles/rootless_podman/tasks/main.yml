@@ -1,0 +1,229 @@
+---
+- name: Require Debian-family host for the pinned crun package
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family == "Debian"
+    fail_msg: "rootless_podman pins an Ubuntu crun package"
+    quiet: true
+
+- name: Read the installed crun package version
+  ansible.builtin.command:
+    argv: ["dpkg-query", "-W", "-f=${Version}", "crun"]
+  register: rootless_podman_crun_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install the pinned crun package when the version differs
+  when: rootless_podman_crun_installed.rc != 0 or (rootless_podman_crun_installed.stdout | trim) != rootless_podman_crun_version
+  block:
+    - name: Ensure the package cache directory exists
+      ansible.builtin.file:
+        path: "{{ rootless_podman_crun_deb_cache_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+    - name: Fetch the pinned crun package
+      ansible.builtin.get_url:
+        url: "{{ rootless_podman_crun_deb_url }}"
+        dest: "{{ rootless_podman_crun_deb_cache_dir }}/{{ rootless_podman_crun_deb_filename }}"
+        checksum: "sha256:{{ rootless_podman_crun_deb_sha256 }}"
+        owner: root
+        group: root
+        mode: "0644"
+    - name: Install the pinned crun package
+      ansible.builtin.apt:
+        deb: "{{ rootless_podman_crun_deb_cache_dir }}/{{ rootless_podman_crun_deb_filename }}"
+        state: present
+
+- name: Ensure the containers drop-in directory exists
+  ansible.builtin.file:
+    path: "{{ rootless_podman_containers_dropin_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Select crun explicitly for Podman
+  ansible.builtin.template:
+    src: 99-paperclip-runtime.conf.j2
+    dest: "{{ rootless_podman_containers_dropin_dir }}/99-paperclip-runtime.conf"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Compute the first free subordinate UID block
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/find-free-subid-block.py
+      --file /etc/subuid --name {{ rootless_podman_user }}
+      --count {{ rootless_podman_subuid_count | string }}
+      --floor {{ rootless_podman_subid_floor | string }}
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  register: rootless_podman_subuid_alloc
+  changed_when: false
+  check_mode: false
+
+- name: Compute the first free subordinate GID block
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/find-free-subid-block.py
+      --file /etc/subgid --name {{ rootless_podman_user }}
+      --count {{ rootless_podman_subuid_count | string }}
+      --floor {{ rootless_podman_subid_floor | string }}
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  register: rootless_podman_subgid_alloc
+  changed_when: false
+  check_mode: false
+
+- name: Resolve the subordinate UID/GID starts
+  ansible.builtin.set_fact:
+    rootless_podman_subuid_start_resolved: >-
+      {{ rootless_podman_subuid_start if rootless_podman_subuid_start is not none
+         else (rootless_podman_subuid_alloc.stdout | trim) }}
+    rootless_podman_subgid_start_resolved: >-
+      {{ rootless_podman_subgid_start if rootless_podman_subgid_start is not none
+         else (rootless_podman_subgid_alloc.stdout | trim) }}
+
+- name: Validate the subordinate UID range
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/validate-subid.py --file /etc/subuid
+      --name {{ rootless_podman_user }}
+      --start {{ rootless_podman_subuid_start_resolved | string }}
+      --count {{ rootless_podman_subuid_count | string }} --allow-managed
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Validate the subordinate GID range
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/validate-subid.py --file /etc/subgid
+      --name {{ rootless_podman_user }}
+      --start {{ rootless_podman_subgid_start_resolved | string }}
+      --count {{ rootless_podman_subuid_count | string }} --allow-managed
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Configure the subordinate UID range
+  ansible.builtin.lineinfile:
+    path: /etc/subuid
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+    regexp: "^{{ rootless_podman_user }}:"
+    line: "{{ rootless_podman_user }}:{{ rootless_podman_subuid_start_resolved }}:{{ rootless_podman_subuid_count }}"
+
+- name: Configure the subordinate GID range
+  ansible.builtin.lineinfile:
+    path: /etc/subgid
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+    regexp: "^{{ rootless_podman_user }}:"
+    line: "{{ rootless_podman_user }}:{{ rootless_podman_subgid_start_resolved }}:{{ rootless_podman_subuid_count }}"
+
+- name: Resolve the service account numeric UID
+  ansible.builtin.command:
+    argv: [id, -u, "{{ rootless_podman_user }}"]
+  register: rootless_podman_user_uid
+  changed_when: false
+  check_mode: false
+
+- name: Enable lingering for the service account
+  ansible.builtin.command:
+    cmd: "loginctl enable-linger {{ rootless_podman_user }}"
+  changed_when: false
+  check_mode: false
+
+- name: Create the service containers configuration directory
+  ansible.builtin.file:
+    path: "{{ rootless_podman_home }}/.config/containers"
+    state: directory
+    owner: "{{ rootless_podman_user }}"
+    group: "{{ rootless_podman_group }}"
+    mode: "0755"
+
+- name: Write rootless containers.conf
+  ansible.builtin.template:
+    src: containers.conf.j2
+    dest: "{{ rootless_podman_home }}/.config/containers/containers.conf"
+    owner: "{{ rootless_podman_user }}"
+    group: "{{ rootless_podman_group }}"
+    mode: "0644"
+
+- name: Read the AppArmor unprivileged userns restriction
+  ansible.builtin.slurp:
+    src: "{{ rootless_podman_userns_restrict_sysctl }}"
+  register: rootless_podman_userns_sysctl
+  failed_when: false
+  when: ansible_os_family == "Debian"
+
+- name: Resolve the Podman binary path
+  ansible.builtin.command:
+    argv: [readlink, -f, /usr/bin/podman]
+  register: rootless_podman_bin_resolve
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Write the scoped AppArmor userns profile when needed
+  ansible.builtin.template:
+    src: paperclip-podman-userns.j2
+    dest: "{{ rootless_podman_apparmor_dir }}/{{ rootless_podman_apparmor_profile }}"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    rootless_podman_podman_resolved: "{{ rootless_podman_bin_resolve.stdout | trim | default('/usr/bin/podman', true) }}"
+  when:
+    - (rootless_podman_userns_sysctl.content | default('') | b64decode | trim) == '1'
+  notify: Reload rootless Podman AppArmor profile
+
+- name: Ensure the service drop-in directory exists
+  ansible.builtin.file:
+    path: "{{ rootless_podman_service_dropin_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Delegate the Paperclip cgroup subtree and runtime directory
+  ansible.builtin.template:
+    src: 50-cgroup-delegation.conf.j2
+    dest: "{{ rootless_podman_service_dropin_dir }}/50-cgroup-delegation.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload rootless Podman systemd units
+
+- name: Apply service-wide resource caps
+  ansible.builtin.template:
+    src: 51-resource-caps.conf.j2
+    dest: "{{ rootless_podman_service_dropin_dir }}/51-resource-caps.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload rootless Podman systemd units
+
+- name: Enable the rootless Podman user socket only when requested
+  ansible.builtin.systemd_service:
+    name: podman.socket
+    scope: user
+    enabled: true
+    state: started
+  become: true
+  become_user: "{{ rootless_podman_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ rootless_podman_user_uid.stdout | trim }}"
+  when: rootless_podman_enable_socket | bool
+
+- name: Flush rootless Podman handlers
+  ansible.builtin.meta: flush_handlers

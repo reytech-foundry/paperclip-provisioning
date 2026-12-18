@@ -1,0 +1,99 @@
+---
+- name: Validate Keycloak inputs
+  ansible.builtin.assert:
+    that:
+      - keycloak_domain | length > 0
+      - keycloak_realm | length > 0
+      - keycloak_admin_user | length > 0
+      - keycloak_admin_password | length >= 12
+      - keycloak_db_password | length >= 12
+    fail_msg: "Keycloak domain, realm, admin user and vault passwords are required"
+    quiet: true
+  no_log: true
+
+- name: Create the Keycloak working directory
+  ansible.builtin.file:
+    path: "{{ keycloak_home }}"
+    state: directory
+    owner: "{{ keycloak_user }}"
+    group: "{{ keycloak_group }}"
+    mode: "0700"
+
+- name: Write the Keycloak compose definition
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ keycloak_home }}/compose.yml"
+    owner: "{{ keycloak_user }}"
+    group: "{{ keycloak_group }}"
+    mode: "0600"
+  no_log: true
+  notify: Restart keycloak
+
+- name: Allow the Keycloak service account to access the local Docker daemon
+  ansible.builtin.user:
+    name: "{{ keycloak_user }}"
+    groups: docker
+    append: true
+
+- name: Ensure the Keycloak containers are running
+  ansible.builtin.command:
+    argv: [docker, compose, -f, "{{ keycloak_home }}/compose.yml", "up", "-d", "--pull", "always"]
+    chdir: "{{ keycloak_home }}"
+  become: true
+  become_user: "{{ keycloak_user }}"
+  register: keycloak_compose_up
+  changed_when: >-
+    'Started' in (keycloak_compose_up.stdout ~ keycloak_compose_up.stderr) or
+    'Created' in (keycloak_compose_up.stdout ~ keycloak_compose_up.stderr)
+
+- name: Wait for the Keycloak master realm
+  ansible.builtin.uri:
+    url: "{{ keycloak_internal_url }}/realms/master"
+    method: GET
+    status_code: 200
+  register: keycloak_ready
+  until: keycloak_ready.status == 200
+  retries: 60
+  delay: 5
+  changed_when: false
+
+- name: Create the application realm
+  middleware_automation.keycloak.keycloak_realm:
+    auth_keycloak_url: "{{ keycloak_internal_url }}"
+    auth_realm: "{{ keycloak_admin_realm }}"
+    auth_username: "{{ keycloak_admin_user }}"
+    auth_password: "{{ keycloak_admin_password }}"
+    validate_certs: false
+    realm: "{{ keycloak_realm }}"
+    state: present
+    enabled: true
+  register: keycloak_realm_result
+  until: keycloak_realm_result is succeeded
+  retries: 12
+  delay: 5
+
+- name: Create the Profile-A executor realm role
+  middleware_automation.keycloak.keycloak_role:
+    auth_keycloak_url: "{{ keycloak_internal_url }}"
+    auth_realm: "{{ keycloak_admin_realm }}"
+    auth_username: "{{ keycloak_admin_user }}"
+    auth_password: "{{ keycloak_admin_password }}"
+    validate_certs: false
+    realm: "{{ keycloak_realm }}"
+    name: "{{ keycloak_executor_role }}"
+    description: "Agent executor role validated by the helper and Agentgateway"
+    state: present
+
+- name: Configure realm token lifetimes
+  middleware_automation.keycloak.keycloak_realm:
+    auth_keycloak_url: "{{ keycloak_internal_url }}"
+    auth_realm: "{{ keycloak_admin_realm }}"
+    auth_username: "{{ keycloak_admin_user }}"
+    auth_password: "{{ keycloak_admin_password }}"
+    validate_certs: false
+    realm: "{{ keycloak_realm }}"
+    state: present
+    enabled: true
+    access_token_lifespan: 120
+    sso_session_idle_timeout: 1800
+    sso_session_max_lifespan: 28800

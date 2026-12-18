@@ -1,0 +1,84 @@
+---
+# Copy to inventory.yml (ignored). Never put an SSH private key's contents in
+# this file; reference a key option only.
+all:
+  hosts:
+    paperclip_host:
+      ansible_host: "203.0.113.10"
+      ansible_user: "ubuntu"
+      ansible_ssh_private_key_file: "~/.ssh/id_ed25519"
+      ansible_become: true
+      ansible_python_interpreter: "/usr/bin/python3"
+  vars:
+    # --- Required, non-secret -------------------------------------------
+    paperclip_domain: "paperclip.example.com"
+    keycloak_domain: "keycloak.example.com"
+    agentgateway_domain: "gateway.example.com"
+    letsencrypt_email: "operator@example.com"
+
+    # Neutral realm and administrator names.
+    keycloak_realm: "paperclip"
+    keycloak_admin_user: "admin"
+    paperclip_admin_email: "admin@example.com"
+    paperclip_company_name: "Paperclip"
+
+    # --- TLS (staging is the default; staging certs are not publicly trusted) ---
+    letsencrypt_environment: "staging"
+    letsencrypt_challenge: "webroot"
+
+    # --- Safe ports and loopback bindings ---------------------------------
+    paperclip_port: 3100
+    keycloak_port: 8081
+    agentgateway_port: 3000
+
+    # --- Podman defaults ---------------------------------------------------
+    podman_network_mode: "none"
+    egress_allowlist: []
+    podman_subuid_count: 65536
+    podman_subid_floor: 100000
+    podman_workspace_size_mb: 4096
+
+    # --- Optional features (disabled by default) -------------------------
+    agentgateway_ui_enabled: false
+    agentgateway_ui_domain: ""
+    agentgateway_ui_basic_auth_user: "admin"
+    company_import_enabled: false
+    company_import_repo_url: ""
+    restricted_egress_enabled: false
+    dns_acme_enabled: false
+
+    # Neutral empty maps by default.
+    agentgateway_mcp_targets: []
+    agentgateway_env_secrets_map: {}
+    opencode_provider_tokens: {}
+
+    # Initial agent enrollment defaults to an empty list and leaves component
+    # setup complete. Example entry (agent must exist in Paperclip):
+    # initial_agents:
+    #   - agent_id: "alpha7"
+    #     agent_name: "Alpha Seven"
+    #     target: "example"
+    initial_agents: []
+
+    # Target definitions consumed by enrollment, helper config and gateway.
+    agent_identity:
+      client_id_prefix: "pc-agent-"
+      claim_namespace: "paperclip"
+      gateway_audience: "agentgateway"
+      executor_role: "executor"
+      service_targets: []
+      tool_rules: []
+
+    agentgateway_issuer: "https://{{ keycloak_domain }}/realms/{{ keycloak_realm }}"
+    agentgateway_audience: "agentgateway"
+    agentgateway_jwks_url: "https://{{ keycloak_domain }}/realms/{{ keycloak_realm }}/protocol/openid-connect/certs"
+    agentgateway_ui_url: "https://{{ agentgateway_domain | default(paperclip_domain) }}"
+
+    # Approved controlled test mirror (leave empty for canonical release URLs).
+    component_mirror_base_url: ""
+    # Public verification keys. Filenames are staged from the tracked release/
+    # directory; absolute paths on the target host are also accepted.
+    component_cosign_public_key_path: "paperclip-podman-adapter-cosign.pub"
+    component_helper_cosign_public_key_path: "keycloak-mcp-helper-cosign.pub"
+    runtime_image_registry_mirror: ""
+    podman_cgroup_root: "/sys/fs/cgroup/system.slice/paperclip.service"

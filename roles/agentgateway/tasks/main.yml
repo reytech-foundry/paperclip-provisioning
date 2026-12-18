@@ -1,0 +1,96 @@
+---
+- name: Validate Agentgateway inputs
+  ansible.builtin.assert:
+    that:
+      - agentgateway_issuer | length > 0
+      - agentgateway_audience | length > 0
+      - agentgateway_jwks_url is match('^https://')
+      - agentgateway_sha256 is match('^[0-9a-f]{64}$')
+      - not (agentgateway_ui_enabled | bool) or (agentgateway_ui_domain | default('') | length > 0)
+    fail_msg: "Agentgateway requires issuer, audience, HTTPS JWKS URL and a pinned binary SHA-256"
+    quiet: true
+
+- name: Ensure the Agentgateway config directory exists
+  ansible.builtin.file:
+    path: "{{ agentgateway_conf_dir }}"
+    state: directory
+    owner: root
+    group: "{{ agentgateway_group }}"
+    mode: "0750"
+
+- name: Install the pinned Agentgateway binary
+  ansible.builtin.get_url:
+    url: "{{ agentgateway_download_url }}"
+    dest: "{{ agentgateway_bin }}"
+    checksum: "sha256:{{ agentgateway_sha256 }}"
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart agentgateway
+
+- name: Write the strict-JWT Agentgateway configuration
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ agentgateway_conf_dir }}/config.yaml"
+    owner: root
+    group: "{{ agentgateway_group }}"
+    mode: "0640"
+  notify: Restart agentgateway
+
+- name: Write the optional Agentgateway environment secrets file
+  ansible.builtin.template:
+    src: agentgateway.env.j2
+    dest: "{{ agentgateway_conf_dir }}/agentgateway.env"
+    owner: root
+    group: "{{ agentgateway_group }}"
+    mode: "0640"
+  no_log: true
+  notify: Restart agentgateway
+
+- name: Stage the staging-only CA roots for JWKS and upstream verification
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../roles/podman_environment/files/staging-ca-roots.pem"
+    dest: "{{ agentgateway_conf_dir }}/staging-ca-roots.pem"
+    owner: root
+    group: "{{ agentgateway_group }}"
+    mode: "0640"
+  when: (letsencrypt_environment | default("staging")) == "staging"
+  notify: Restart agentgateway
+
+- name: Install the Agentgateway systemd unit
+  ansible.builtin.template:
+    src: agentgateway.service.j2
+    dest: /etc/systemd/system/agentgateway.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart agentgateway
+
+- name: Enable and start Agentgateway
+  ansible.builtin.systemd_service:
+    name: agentgateway
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Wait for the Agentgateway readiness metric to report synchronized configuration
+  ansible.builtin.uri:
+    url: "http://{{ agentgateway_stats_addr }}/metrics"
+    method: GET
+    return_content: true
+    status_code: [200, 503]
+  register: agentgateway_ready
+  until:
+    - agentgateway_ready.status == 200
+    - "'agentgateway_config_synchronized 1' in agentgateway_ready.content"
+  retries: 30
+  delay: 2
+  changed_when: false
+
+- name: Assert the Agentgateway readiness metric is healthy
+  ansible.builtin.assert:
+    that:
+      - agentgateway_ready.status == 200
+      - "'agentgateway_config_synchronized 1' in agentgateway_ready.content"
+    fail_msg: "Agentgateway did not report synchronized configuration readiness"
+    quiet: true

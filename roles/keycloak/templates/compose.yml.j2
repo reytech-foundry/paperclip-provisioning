@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:16-alpine
+    container_name: keycloak-db
+    command: ["postgres", "-c", "max_connections=200"]
+    environment:
+      POSTGRES_DB: "{{ keycloak_db_name }}"
+      POSTGRES_USER: "{{ keycloak_db_user }}"
+      POSTGRES_PASSWORD: "{{ keycloak_db_password }}"
+    volumes:
+      - keycloak_db_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    networks: [keycloak-internal]
+
+  keycloak:
+    image: "{{ keycloak_image }}"
+    container_name: keycloak
+    command: ["start"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: "{{ keycloak_admin_user }}"
+      KC_BOOTSTRAP_ADMIN_PASSWORD: "{{ keycloak_admin_password }}"
+      KC_DB: postgres
+      KC_DB_URL: "jdbc:postgresql://postgres:5432/{{ keycloak_db_name }}"
+      KC_DB_USERNAME: "{{ keycloak_db_user }}"
+      KC_DB_PASSWORD: "{{ keycloak_db_password }}"
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+      KC_HOSTNAME: "https://{{ keycloak_domain }}"
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_PORT: "8080"
+      KC_PROXY_HEADERS: xforwarded
+    ports:
+      - "127.0.0.1:{{ keycloak_port | int }}:8080"
+    depends_on: [postgres]
+    restart: unless-stopped
+    networks: [keycloak-internal]
+
+volumes:
+  keycloak_db_data:
+
+networks:
+  keycloak-internal:

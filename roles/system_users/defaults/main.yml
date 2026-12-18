@@ -1,0 +1,9 @@
+---
+system_users_service_user: paperclip
+system_users_service_group: paperclip
+system_users_keycloak_user: keycloak
+system_users_keycloak_group: keycloak
+system_users_agentgateway_user: agentgateway
+system_users_agentgateway_group: agentgateway
+system_users_service_password: "{{ service_user_password }}"
+system_users_service_password_salt: "{{ service_user_password_salt }}"

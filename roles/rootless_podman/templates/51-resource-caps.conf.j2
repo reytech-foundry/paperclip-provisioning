@@ -1,0 +1,6 @@
+# Managed by paperclip-provisioning (roles/rootless_podman).
+[Service]
+CPUQuota={{ [ (ansible_processor_vcpus | int) * (rootless_podman_cpu_quota_percent_of_all_cpus | int), 100 ] | max }}%
+MemoryHigh={{ [ (((ansible_memtotal_mb | int) * (rootless_podman_memory_max_percent | int)) // 100 * (rootless_podman_memory_high_percent_of_max | int)) // 100, (rootless_podman_memory_floor_mb | int) ] | max }}M
+MemoryMax={{ [ ((ansible_memtotal_mb | int) * (rootless_podman_memory_max_percent | int)) // 100, (rootless_podman_memory_floor_mb | int) ] | max }}M
+MemorySwapMax=0
