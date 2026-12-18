@@ -199,6 +199,35 @@ bridge_exists() { "$IP_BIN" link show "$1" >/dev/null 2>&1; }
 veth_exists() { "$IP_BIN" link show "$1" >/dev/null 2>&1; }
 netns_exists() { [ -e "$NETNS_DIR/$1" ]; }
 
+# Remove one exact link tolerantly and verify it is gone. A namespace deletion
+# also removes its veth pair, so a delete can race with our existence check:
+# ENODEV after the device vanished is success, not a cleanup failure. Retry a
+# bounded number of times for a transient busy/ENODEV state.
+remove_link() {
+	local name=$1 attempt
+	for attempt in 1 2 3 4 5 6 7 8 9 10; do
+		"$IP_BIN" link show "$name" >/dev/null 2>&1 || return 0
+		"$IP_BIN" link del "$name" >/dev/null 2>&1 || true
+		"$IP_BIN" link show "$name" >/dev/null 2>&1 || return 0
+		sleep 0.1
+	done
+	return 1
+}
+
+# Remove one exact named namespace tolerantly. The namespace can briefly stay
+# reference-busy while a killed workload exits; retry instead of aborting and
+# stranding the bridge.
+remove_netns() {
+	local attempt
+	for attempt in 1 2 3 4 5 6 7 8 9 10; do
+		[ -e "$NETNS_DIR/$BRIDGE" ] || return 0
+		"$IP_BIN" netns del "$BRIDGE" >/dev/null 2>&1 || true
+		[ -e "$NETNS_DIR/$BRIDGE" ] || return 0
+		sleep 0.1
+	done
+	return 1
+}
+
 gateway_in_use_elsewhere() {
 	# Refuse if the fixed gateway address is already assigned to any interface
 	# other than the target bridge. Prevents a second concurrent attempt.
@@ -299,10 +328,12 @@ do_token() {
 }
 
 cleanup_created() {
-	[ "$MODE" = "netns" ] && "$IP_BIN" netns del "$BRIDGE" >/dev/null 2>&1 || true
-	veth_exists "$VETH_HOST" && "$IP_BIN" link del "$VETH_HOST" >/dev/null 2>&1 || true
-	[ "$MODE" = "netns" ] && veth_exists "$VETH_PEER" && "$IP_BIN" link del "$VETH_PEER" >/dev/null 2>&1 || true
-	bridge_exists "$BRIDGE" && "$IP_BIN" link del "$BRIDGE" >/dev/null 2>&1 || true
+	if [ "$MODE" = "netns" ]; then
+		remove_netns || true
+		remove_link "$VETH_HOST" || true
+		remove_link "$VETH_PEER" || true
+	fi
+	remove_link "$BRIDGE" || true
 }
 
 do_create() {
@@ -354,22 +385,28 @@ do_create() {
 
 do_destroy() {
 	[ "$(id -u)" -eq 0 ] || refuse "root_required"
+	"$IP_BIN" link show >/dev/null 2>&1 || fail "ip_unavailable"
 	# Stop the singleton proxy first, then remove only this exact netns/veth/bridge.
+	# Every resource is attempted even if an earlier one is already gone, so a
+	# release/failure cleanup is deterministic and idempotent. A transient
+	# delete/existence race or reference-busy state is retried before failing.
 	"$SYSTEMCTL_BIN" stop "$PROXY_UNIT" >/dev/null 2>&1 || true
+	netns_ok=1
+	veth_host_ok=1
+	veth_peer_ok=1
+	bridge_ok=1
 	if [ "$MODE" = "netns" ]; then
-		if netns_exists "$BRIDGE"; then
-			"$IP_BIN" netns del "$BRIDGE" || fail "destroy_netns_failed"
-		fi
-		if veth_exists "$VETH_HOST"; then
-			"$IP_BIN" link del "$VETH_HOST" || fail "destroy_veth_failed"
-		fi
-		if veth_exists "$VETH_PEER"; then
-			"$IP_BIN" link del "$VETH_PEER" || fail "destroy_veth_failed"
-		fi
+		remove_netns || netns_ok=0
+		remove_link "$VETH_HOST" || veth_host_ok=0
+		remove_link "$VETH_PEER" || veth_peer_ok=0
 	fi
-	if bridge_exists "$BRIDGE"; then
-		"$IP_BIN" link del "$BRIDGE" || fail "destroy_bridge_failed"
+	remove_link "$BRIDGE" || bridge_ok=0
+	if [ "$MODE" = "netns" ]; then
+		[ "$netns_ok" -eq 1 ] || fail "destroy_netns_failed"
+		[ "$veth_host_ok" -eq 1 ] || fail "destroy_veth_failed"
+		[ "$veth_peer_ok" -eq 1 ] || fail "destroy_veth_failed"
 	fi
+	[ "$bridge_ok" -eq 1 ] || fail "destroy_bridge_failed"
 	bridge_exists "$BRIDGE" && fail "destroy_residue"
 	[ "$MODE" = "netns" ] && netns_exists "$BRIDGE" && fail "destroy_netns_residue"
 	[ "$MODE" = "netns" ] && veth_exists "$VETH_HOST" && fail "destroy_veth_residue"
