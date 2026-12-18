@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """Install/configure the environment plugin, default environment and agent bindings."""
-import argparse, json, os, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+from pathlib import Path
+
+ATTEMPT_RE = re.compile(r"^pc-eg-[a-f0-9]{8}$")
+TERMINAL_LEASE_STATUSES = ("released", "destroyed", "expired", "failed")
+SYSFS_NET_DIR = Path("/sys/class/net")
+SYSTEMCTL_BIN = "systemctl"
+
 
 def http(method, url, token=None, body=None, expect=(200, 201)):
     data = json.dumps(body).encode() if body is not None else None
@@ -21,6 +28,210 @@ def http(method, url, token=None, body=None, expect=(200, 201)):
                 return e.code, raw
         raise SystemExit(f"paperclip_api: HTTP {e.code} {method} {url}: {raw[:500]}")
 
+
+def _run(argv, timeout=30):
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+
+
+def _lease_pending_cleanup(lease):
+    return lease.get("status") == "pending_cleanup" or lease.get("cleanupStatus") == "pending_cleanup"
+
+
+def _lease_live(lease):
+    return not _lease_pending_cleanup(lease) and lease.get("status") not in TERMINAL_LEASE_STATUSES
+
+
+def _lease_active(lease):
+    return _lease_pending_cleanup(lease) or _lease_live(lease)
+
+
+def _list_leases(api, token, env_id):
+    _, leases = http("GET", api + f"/api/environments/{urllib.parse.quote(str(env_id), safe='')}/leases", token)
+    llist = leases.get("leases", leases) if isinstance(leases, dict) else leases
+    if not isinstance(llist, list):
+        return []
+    return [lease for lease in llist if isinstance(lease, dict)]
+
+
+def _other_live_leases(api, token, target_env_id):
+    """Best-effort proof that no other environment holds a live attempt lease.
+
+    If the instance cannot be enumerated safely, report live so stale-bridge
+    scanning stays conservative and only explicitly recorded pending attempts
+    are cleaned.
+    """
+    try:
+        _, companies = http("GET", api + "/api/companies", token)
+        comp_list = companies.get("companies", companies) if isinstance(companies, dict) else companies
+        if not isinstance(comp_list, list):
+            return True
+        for company in comp_list:
+            if not isinstance(company, dict) or not company.get("id"):
+                continue
+            cid = company["id"]
+            _, envs = http("GET", api + f"/api/companies/{urllib.parse.quote(str(cid), safe='')}/environments", token)
+            elist = envs.get("environments", envs) if isinstance(envs, dict) else envs
+            if not isinstance(elist, list):
+                return True
+            for other in elist:
+                if not isinstance(other, dict) or not other.get("id"):
+                    continue
+                if str(other["id"]) == str(target_env_id):
+                    continue
+                if any(_lease_live(lease) for lease in _list_leases(api, token, other["id"])):
+                    return True
+        return False
+    except (Exception, SystemExit):
+        return True
+
+
+def _valid_restricted_config(cfg):
+    return (
+        isinstance(cfg, dict)
+        and cfg.get("bridgeOwner") != "external"
+        and isinstance(cfg.get("bridgeHelperPath"), str)
+        and cfg["bridgeHelperPath"].startswith("/")
+        and isinstance(cfg.get("bridgeSubnet"), str)
+        and isinstance(cfg.get("bridgeGateway"), str)
+        and cfg.get("attachMode", "bridge_name") in ("netns", "bridge_name")
+    )
+
+
+def _discover_attempt_bridges():
+    if not SYSFS_NET_DIR.is_dir():
+        return []
+    names = []
+    for entry in SYSFS_NET_DIR.iterdir():
+        if ATTEMPT_RE.fullmatch(entry.name):
+            names.append(entry.name)
+    return sorted(set(names))
+
+
+def _wait_for_api(api, token, timeout):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            req = urllib.request.Request(api + "/api/companies")
+            req.add_header("Authorization", "Bearer " + token)
+            with urllib.request.urlopen(req, timeout=5) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.5)
+    return False
+
+
+def _restart_paperclip(service):
+    if not re.fullmatch(r"[A-Za-z0-9_.@-]+", service or ""):
+        raise SystemExit("paperclip_api: invalid Paperclip service name for cleanup recovery")
+    try:
+        result = _run([SYSTEMCTL_BIN, "restart", service], timeout=60)
+    except Exception as exc:
+        raise SystemExit(f"paperclip_api: could not restart {service} for cleanup recovery: {exc.__class__.__name__}")
+    if result.returncode != 0:
+        raise SystemExit(f"paperclip_api: could not restart {service} for cleanup recovery: rc={result.returncode}")
+
+
+def _cleanup_attempt_egress(cfg, attempt):
+    helper = cfg["bridgeHelperPath"]
+    subnet = cfg["bridgeSubnet"]
+    gateway = cfg["bridgeGateway"]
+    mode = cfg.get("attachMode", "bridge_name")
+    commands = (
+        ("token_revoke", [helper, "token", "--bridge", attempt, "--subnet", subnet, "--gateway", gateway, "--revoke"]),
+        ("bridge_destroy", [helper, "destroy", "--bridge", attempt, "--subnet", subnet, "--gateway", gateway, "--mode", mode]),
+    )
+    failures = []
+    for label, argv in commands:
+        try:
+            result = _run(argv, timeout=30)
+            if result.returncode != 0:
+                failures.append(f"{label}:rc={result.returncode}")
+        except Exception as exc:
+            failures.append(f"{label}:{exc.__class__.__name__}")
+    if failures:
+        raise SystemExit(
+            f"paperclip_api: stale restricted-egress cleanup failed for {attempt}: "
+            + ", ".join(failures)
+        )
+
+
+def recover_restricted_egress(api, token, env, env_cfg, service, recovery_timeout=60):
+    """Clean exact stale attempt resources and retry pending_cleanup leases."""
+    leases = _list_leases(api, token, env["id"])
+    pending = [lease for lease in leases if _lease_pending_cleanup(lease)]
+    live = [lease for lease in leases if _lease_live(lease)]
+    if live:
+        if pending:
+            raise SystemExit(
+                "paperclip_api: cannot recover pending cleanup while live leases exist: "
+                + json.dumps(sorted(str(lease.get("id")) for lease in pending))
+            )
+        return False
+
+    fallback = {}
+    if env_cfg.get("networkMode") == "restricted_egress" and isinstance(env_cfg.get("restrictedEgress"), dict):
+        fallback = env_cfg["restrictedEgress"]
+    attempts = {}
+    pending_configs = []
+    for lease in pending:
+        meta = lease.get("metadata") if isinstance(lease.get("metadata"), dict) else {}
+        cfg = meta.get("restrictedEgress") if isinstance(meta.get("restrictedEgress"), dict) else fallback
+        if _valid_restricted_config(cfg):
+            pending_configs.append(cfg)
+        attempt = meta.get("attemptId")
+        if isinstance(attempt, str) and ATTEMPT_RE.fullmatch(attempt):
+            attempts[attempt] = cfg
+
+    helper_cfg = fallback if _valid_restricted_config(fallback) else next(
+        (cfg for cfg in pending_configs if _valid_restricted_config(cfg)), {}
+    )
+    if _valid_restricted_config(helper_cfg) and not _other_live_leases(api, token, env["id"]):
+        for name in _discover_attempt_bridges():
+            attempts.setdefault(name, helper_cfg)
+
+    changed = False
+    for attempt, cfg in sorted(attempts.items()):
+        if not _valid_restricted_config(cfg):
+            continue
+        _cleanup_attempt_egress(cfg, attempt)
+        changed = True
+
+    if pending:
+        _restart_paperclip(service)
+        if not _wait_for_api(api, token, recovery_timeout):
+            raise SystemExit("paperclip_api: Paperclip API did not return after cleanup recovery restart")
+        deadline = time.time() + recovery_timeout
+        remaining = pending
+        while time.time() < deadline:
+            leases = _list_leases(api, token, env["id"])
+            if any(_lease_live(lease) for lease in leases):
+                raise SystemExit("paperclip_api: live leases appeared during cleanup recovery")
+            remaining = [lease for lease in leases if _lease_pending_cleanup(lease)]
+            if not remaining:
+                break
+            time.sleep(0.5)
+        if remaining:
+            raise SystemExit(
+                "paperclip_api: pending_cleanup leases did not clear after restart: "
+                + json.dumps(sorted(str(lease.get("id")) for lease in remaining))
+            )
+        changed = True
+    return changed
+
+
+def wait_for_clean_leases(api, token, env_id, timeout=30):
+    deadline = time.time() + timeout
+    active = []
+    while time.time() < deadline:
+        leases = _list_leases(api, token, env_id)
+        active = [lease for lease in leases if _lease_active(lease)]
+        if not active:
+            return []
+        time.sleep(0.5)
+    return active
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--base-url", required=True)
@@ -33,6 +244,7 @@ def main():
     p.add_argument("--environment-config", required=True)
     p.add_argument("--initial-agents", required=True)
     p.add_argument("--install-dir", required=True)
+    p.add_argument("--paperclip-service", default="paperclip")
     a = p.parse_args()
     with open(a.token_file, encoding="utf-8") as fh:
         token = json.load(fh)["token"]
@@ -80,6 +292,9 @@ def main():
     _, envs = http("GET", api + f"/api/companies/{company_id}/environments", token)
     elist = envs.get("environments", envs) if isinstance(envs, dict) else envs
     env = next((x for x in elist if x.get("name") == a.environment_name), None)
+    if env is not None:
+        if recover_restricted_egress(api, token, env, env_cfg, a.paperclip_service):
+            mutated = True
     payload = {
         "name": a.environment_name,
         "description": "Rootless Podman sandbox environment installed by paperclip-provisioning",
@@ -106,21 +321,18 @@ def main():
             http("PATCH", api + f"/api/environments/{urllib.parse.quote(str(env['id']), safe='')}", token, payload)
             mutated = True
     env_id = env["id"]
-    _, probe = http("POST", api + f"/api/environments/{urllib.parse.quote(env_id, safe='')}/probe", token, {})
-    if probe.get("ok") is not True:
-        raise SystemExit("paperclip_api: environment probe failed: " + json.dumps(probe)[:600])
-    active = []
-    for _ in range(60):
-        _, leases = http("GET", api + f"/api/environments/{urllib.parse.quote(env_id, safe='')}/leases", token)
-        llist = leases.get("leases", leases) if isinstance(leases, dict) else leases
-        active = [
-            l for l in llist
-            if l.get("cleanupStatus") == "pending_cleanup"
-            or l.get("status") not in ("released", "destroyed", "expired", "failed")
-        ]
-        if not active:
-            break
-        time.sleep(0.5)
+
+    def probe_once():
+        _, probe = http("POST", api + f"/api/environments/{urllib.parse.quote(env_id, safe='')}/probe", token, {})
+        if probe.get("ok") is not True:
+            raise SystemExit("paperclip_api: environment probe failed: " + json.dumps(probe)[:600])
+        return wait_for_clean_leases(api, token, env_id)
+
+    active = probe_once()
+    if active and all(_lease_pending_cleanup(lease) for lease in active):
+        if recover_restricted_egress(api, token, env, env_cfg, a.paperclip_service):
+            mutated = True
+        active = probe_once()
     if active:
         raise SystemExit("paperclip_api: probe left active leases: " + json.dumps([l.get("id") for l in active]))
 
@@ -175,6 +387,7 @@ def main():
             fh.write(rendered)
         mutated = True
     print("paperclip_provisioning=ok changed=%d" % (1 if mutated else 0))
+
 
 if __name__ == "__main__":
     main()

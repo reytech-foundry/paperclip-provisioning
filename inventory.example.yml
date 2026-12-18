@@ -41,6 +41,8 @@ all:
     # Optional external name-based allowlist entries. Each entry is either a
     # host string (port 443, package_sources) or an object:
     #   {"purpose": "registry"|"package_sources", "hosts": ["host.example"], "ports": [443]}
+    # External allowlist ports are validated as exactly [443] because the
+    # nftables proxy_output backstop only permits TCP 443.
     # Control-plane, identity and agentgateway are derived from the three
     # service domains below and pinned by the generated policy.
     egress_allowlist: []

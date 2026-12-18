@@ -55,6 +55,7 @@ podman_environment_paperclip_api_url: "http://127.0.0.1:{{ paperclip_port | defa
 podman_environment_paperclip_board_token_file: "{{ paperclip_board_token_file | default('/etc/paperclip-provisioning/board-token.json') }}"
 podman_environment_company_name: "{{ paperclip_company_name | default('Paperclip') }}"
 podman_environment_environment_name: "paperclip-podman"
+podman_environment_paperclip_service: "paperclip"
 podman_environment_target: >-
   {{ (agent_identity.service_targets | default([]))[0].name | default('') if (agent_identity.service_targets | default([])) | length > 0 else '' }}
 

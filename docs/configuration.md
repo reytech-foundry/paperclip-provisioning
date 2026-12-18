@@ -16,7 +16,7 @@ configuration file. SSH private-key contents never enter either file.
 | `letsencrypt_challenge` | no | `webroot` (default) |
 | `paperclip_port`, `keycloak_port`, `agentgateway_port` | no | Loopback ports |
 | `podman_network_mode` | no | `none` (default) or opt-in `restricted_egress`; must match `restricted_egress_enabled` |
-| `egress_allowlist` | no | Empty by default; optional name-based external allowlist entries for restricted egress (`"host"` or `{"purpose":"registry"|"package_sources","hosts":[...],"ports":[...]}`) |
+| `egress_allowlist` | no | Empty by default; optional name-based external allowlist entries for restricted egress (`"host"` or `{"purpose":"registry"|"package_sources","hosts":[...],"ports":[443]}`); external ports must be exactly `443` to match the nftables backstop |
 | `restricted_egress_enabled` | no | `false` (default); set `true` together with `podman_network_mode: restricted_egress` |
 | `restricted_egress_*` | restricted_egress only | Provider paths/subnet/gateway/proxy/token settings and operator helper options; see below |
 | `initial_agents` | yes for verification | Entries: `agent_id`, `agent_name`, `target`. The installer accepts an empty list, but `verify.yml` requires at least one declared agent so binding/readiness checks are non-vacuous |

@@ -235,6 +235,12 @@ def load_config(path: str) -> Config:
         ports = spec.get("ports", ())
         if not ports or not all(isinstance(p, int) and 1 <= p <= 65535 for p in ports):
             raise ConfigError(f"allowlist.{purpose}.ports must be non-empty and valid")
+        if purpose in NAME_BASED_PURPOSES and any(port != 443 for port in ports):
+            raise ConfigError(
+                f"allowlist.{purpose}.ports must be exactly [443]; external "
+                "allowlist groups may only use TCP 443, matching the nftables "
+                "proxy_output backstop"
+            )
         raw_cidrs = spec.get("cidrs", None)
         if raw_cidrs is None:
             raw_cidrs = ()

@@ -492,6 +492,12 @@ def parse_service_spec(raw: str, label: str, offline: bool) -> Spec:
         if net not in cidrs:
             cidrs.append(net)
     ports = parse_ports(obj["ports"], f"{label}.ports")
+    if ports != [443]:
+        fail(
+            "invalid_port",
+            f"{label}.ports: external allowlist ports must be exactly [443]; "
+            "the nftables proxy_output backstop only permits TCP 443",
+        )
     return Spec(host=host, cidrs=cidrs, ports=ports)
 
 
