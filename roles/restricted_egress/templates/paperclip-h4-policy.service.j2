@@ -1,0 +1,33 @@
+[Unit]
+Description=Paperclip restricted egress sandbox network policy (plan-owned table)
+Documentation=https://github.com/reytech-foundry/paperclip-provisioning
+After=network-pre.target
+Before=podman.service
+Wants=network-pre.target
+ConditionPathExists={{ restricted_egress_conf_dir }}/paperclip-sandbox.nft
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre={{ restricted_egress_lib_dir }}/validate-rendered.sh
+ExecStartPre={{ restricted_egress_lib_dir }}/stage5-policy-prepare.sh
+ExecStart={{ restricted_egress_nft_bin }} -f {{ restricted_egress_conf_dir }}/paperclip-sandbox.nft
+ExecStartPost={{ restricted_egress_lib_dir }}/policy-gate.sh
+ExecStopPost=-{{ restricted_egress_lib_dir }}/stage5-policy-cleanup.sh
+TimeoutStartSec=30
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
+ReadOnlyPaths={{ restricted_egress_conf_dir }}
+ReadOnlyPaths={{ restricted_egress_lib_dir }}
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+# Narrow sudoers entry for the Paperclip restricted egress adapter helpers.
+#
+# Installed as /etc/sudoers.d/paperclip-h4-egress, root:root 0440, validated by
+# visudo. Only the reviewed policy gate and per-attempt bridge helper paths are
+# granted; no general shell, interpreter or wildcard is permitted.
+
+Defaults!{{ restricted_egress_lib_dir }}/attempt-bridge.sh !lecture, !requiretty
+Defaults!{{ restricted_egress_lib_dir }}/policy-gate.sh !lecture, !requiretty
+
+{{ system_users_service_user | default('paperclip') }} ALL=(root) NOPASSWD: {{ restricted_egress_lib_dir }}/policy-gate.sh
+{{ system_users_service_user | default('paperclip') }} ALL=(root) NOPASSWD: {{ restricted_egress_lib_dir }}/attempt-bridge.sh

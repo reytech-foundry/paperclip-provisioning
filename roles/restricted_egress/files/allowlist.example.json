@@ -1,0 +1,72 @@
+{
+  "version": "paperclip-egress-v1",
+  "listen": [
+    "10.88.0.1"
+  ],
+  "port": 3128,
+  "require_auth": true,
+  "require_sni": true,
+  "allow_plain_http": false,
+  "allow_wildcards": false,
+  "log_targets": false,
+  "auth_token_file": "/etc/paperclip-h4/proxy-tokens.json",
+  "resolver": [
+    "127.0.0.53"
+  ],
+  "hard_deny_cidrs": [
+    "192.0.2.0/24",
+    "198.51.100.128/25"
+  ],
+  "deny_cidrs": [],
+  "allowlist": {
+    "control_plane": {
+      "hosts": [
+        "control-plane.invalid"
+      ],
+      "ports": [
+        443
+      ],
+      "cidrs": [
+        "203.0.113.10/32"
+      ],
+      "tls": true,
+      "allow_plain_http": false
+    },
+    "identity": {
+      "hosts": [
+        "keycloak.invalid"
+      ],
+      "ports": [
+        443
+      ],
+      "cidrs": [
+        "203.0.113.11/32"
+      ],
+      "tls": true,
+      "allow_plain_http": false
+    },
+    "agentgateway": {
+      "hosts": [
+        "agentgateway.invalid"
+      ],
+      "ports": [
+        443
+      ],
+      "cidrs": [
+        "203.0.113.14/32"
+      ],
+      "tls": true,
+      "allow_plain_http": false
+    },
+    "package_sources": {
+      "hosts": [
+        "packages.invalid"
+      ],
+      "ports": [
+        443
+      ],
+      "tls": true,
+      "allow_plain_http": false
+    }
+  }
+}
