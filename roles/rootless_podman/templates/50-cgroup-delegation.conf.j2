@@ -1,4 +1,7 @@
 # Managed by paperclip-provisioning (roles/rootless_podman).
+[Unit]
+RequiresMountsFor={{ rootless_podman_runtime_dir }}/agents {{ rootless_podman_runtime_dir }}/config
+
 [Service]
 Delegate=yes
 DelegateSubgroup=supervisor
@@ -7,6 +10,4 @@ MemoryAccounting=yes
 TasksAccounting=yes
 IOAccounting=yes
 TasksMax={{ rootless_podman_tasks_max }}
-RuntimeDirectory=paperclip
-RuntimeDirectoryMode=0700
-Environment=XDG_RUNTIME_DIR=/run/paperclip
+Environment=XDG_RUNTIME_DIR={{ rootless_podman_runtime_dir }}
