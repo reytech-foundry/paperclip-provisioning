@@ -66,6 +66,9 @@
     mode: "0644"
   notify: Restart agentgateway
 
+- name: Flush pending Agentgateway restarts before readiness
+  ansible.builtin.meta: flush_handlers
+
 - name: Enable and start Agentgateway
   ansible.builtin.systemd_service:
     name: agentgateway

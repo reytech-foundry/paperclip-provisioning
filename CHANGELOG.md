@@ -25,3 +25,7 @@ All notable changes to this project are documented in this file.
   `paperclip.service` restarts and reboots via persistent bind mounts from
   `/var/lib/paperclip/runtime/` and a boot-time tmpfiles rule, keeping the
   second `install.yml` run idempotent and eliminating key/client drift.
+- Fixes Agentgateway config rendering for non-empty `agentgateway_mcp_targets`
+  under Ansible's `trim_blocks` template defaults, and flushes pending
+  Agentgateway restarts before the readiness check so changed environment
+  secrets are loaded.
