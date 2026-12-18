@@ -578,12 +578,24 @@ def main(argv: list[str]) -> int:
 
     target = args.output
     assert target is not None
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(target.name + ".tmp")
-    tmp.write_text(out, encoding="utf-8")
-    os.chmod(tmp, 0o640)
-    os.replace(tmp, target)
-    print(f"render_nft=ok output={target} bytes={len(out)}")
+    out_bytes = out.encode("utf-8")
+    unchanged = False
+    try:
+        if target.is_file() and not target.is_symlink():
+            unchanged = target.read_bytes() == out_bytes
+    except OSError:
+        unchanged = False
+    changed = not unchanged
+    if changed:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(target.name + ".tmp")
+        tmp.write_text(out, encoding="utf-8")
+        os.chmod(tmp, 0o640)
+        os.replace(tmp, target)
+    print(
+        f"render_nft=ok output={target} bytes={len(out)} "
+        f"render_changed={1 if changed else 0}"
+    )
     return 0
 
 
