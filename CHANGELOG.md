@@ -56,3 +56,11 @@ All notable changes to this project are documented in this file.
   Missing agents are created unbound and bound only after staging, and
   verification/rollback read the verified UUID map. Adds host-free regression
   coverage for the create argv binds and idempotent agent resolution.
+- Keeps pre-staging initial Paperclip agent creation compatible with stock
+  runner selection: declared agents are created unbound with explicit legacy
+  `opencode_local` selection and a valid provider/model
+  (`openai/gpt-5.2-codex`), so stock `POST /agents` neither routes to the
+  native `paperclip_runner` OpenCode path with an empty model nor relaxes its
+  validation. Existing legacy and pre-bound agents are reused unchanged, and
+  host-free regression coverage locks the actual POST body and the rejected
+  empty-model failure mode.

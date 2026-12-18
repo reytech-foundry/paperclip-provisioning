@@ -4,6 +4,8 @@ import argparse, json, os, re, subprocess, sys, time, urllib.error, urllib.parse
 from pathlib import Path
 
 ATTEMPT_RE = re.compile(r"^pc-eg-[a-f0-9]{8}$")
+DEFAULT_OPENCODE_LOCAL_MODEL = "openai/gpt-5.2-codex"
+OPENCODE_MODEL_RE = re.compile(r"^[^/\s]+/\S+$")
 TERMINAL_LEASE_STATUSES = ("released", "destroyed", "expired", "failed")
 SYSFS_NET_DIR = Path("/sys/class/net")
 SYSTEMCTL_BIN = "systemctl"
@@ -27,6 +29,26 @@ def http(method, url, token=None, body=None, expect=(200, 201)):
             except ValueError:
                 return e.code, raw
         raise SystemExit(f"paperclip_api: HTTP {e.code} {method} {url}: {raw[:500]}")
+
+
+def build_new_agent_body(name, role="engineer", adapter_type="opencode_local",
+                         adapter_config=None, default_environment_id=None):
+    config = dict(adapter_config or {})
+    body = {
+        "name": name,
+        "role": role or "engineer",
+        "adapterType": adapter_type,
+        "adapterConfig": config,
+        "defaultEnvironmentId": default_environment_id,
+    }
+    if adapter_type == "opencode_local":
+        model = config.get("model")
+        if not isinstance(model, str) or not OPENCODE_MODEL_RE.fullmatch(model.strip()):
+            config["model"] = DEFAULT_OPENCODE_LOCAL_MODEL
+        else:
+            config["model"] = model.strip()
+        body["runner"] = "legacy"
+    return body
 
 
 def _run(argv, timeout=30):
@@ -374,13 +396,12 @@ def main():
             else:
                 entry = existing
             if entry is None:
-                body = {
-                    "name": spec.get("agent_name") or aid,
-                    "role": spec.get("role") or "engineer",
-                    "adapterType": spec.get("adapter_type") or "opencode_local",
-                    "adapterConfig": {},
-                    "defaultEnvironmentId": env_id,
-                }
+                body = build_new_agent_body(
+                    spec.get("agent_name") or aid,
+                    role=spec.get("role") or "engineer",
+                    adapter_type=spec.get("adapter_type") or "opencode_local",
+                    default_environment_id=env_id,
+                )
                 _, created_agent = http("POST", api + f"/api/companies/{company_id}/agents", token, body)
                 entry = created_agent.get("agent", created_agent)
                 mutated = True

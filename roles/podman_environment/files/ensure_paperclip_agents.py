@@ -20,10 +20,35 @@ import urllib.parse
 import urllib.request
 
 SCHEMA = "paperclip-provisioning-agent-map/v1"
+DEFAULT_OPENCODE_LOCAL_MODEL = "openai/gpt-5.2-codex"
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
+OPENCODE_MODEL_RE = re.compile(r"^[^/\s]+/\S+$")
+
+
+def build_new_agent_body(name, role="engineer", adapter_type="opencode_local",
+                         adapter_config=None, default_environment_id=None):
+    config = dict(adapter_config or {})
+    body = {
+        "name": name,
+        "role": role or "engineer",
+        "adapterType": adapter_type,
+        "adapterConfig": config,
+        "defaultEnvironmentId": default_environment_id,
+    }
+    if adapter_type == "opencode_local":
+        model = config.get("model")
+        if not isinstance(model, str) or not OPENCODE_MODEL_RE.fullmatch(model.strip()):
+            config["model"] = DEFAULT_OPENCODE_LOCAL_MODEL
+        else:
+            config["model"] = model.strip()
+        # Keep pre-staging creation on the legacy opencode_local runner. Stock
+        # Paperclip otherwise routes an unbound new agent to paperclip_runner,
+        # which validates adapterConfig.model before create defaults apply.
+        body["runner"] = "legacy"
+    return body
 
 
 def http(method, url, token=None, body=None, expect=(200, 201)):
@@ -163,13 +188,7 @@ def main():
             if matches:
                 entry = matches[0]
         if entry is None:
-            body = {
-                "name": spec["name"],
-                "role": "engineer",
-                "adapterType": "opencode_local",
-                "adapterConfig": {},
-                "defaultEnvironmentId": None,
-            }
+            body = build_new_agent_body(spec["name"])
             _, created = http("POST", api + f"/api/companies/{company_path}/agents", token, body)
             entry = created.get("agent", created)
             mutated = True
