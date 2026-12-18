@@ -87,6 +87,26 @@ def volume_args(argv):
     return out
 
 
+# Mirrors stock Paperclip 2026.1214.0 POST /companies/:companyId/agents runner
+# selection for an unbound opencode_local create: without runner=legacy the
+# default paperclip_runner OpenCode path validates adapterConfig.model before
+# adapter create defaults run.
+def stock_accepts_agent_create(body):
+    adapter_type = body.get("adapterType")
+    config = body.get("adapterConfig") if isinstance(body.get("adapterConfig"), dict) else {}
+    if adapter_type not in ("opencode_local", "paperclip_runner"):
+        return True, None
+    if adapter_type == "opencode_local" and body.get("runner") == "legacy":
+        return True, None
+    provider = config.get("provider")
+    harness = "opencode_local" if adapter_type == "opencode_local" or provider in (None, "opencode") else str(provider)
+    if harness == "opencode_local":
+        model = config.get("model")
+        if not isinstance(model, str) or not re.fullmatch(r"[^/\s]+/\S+", model.strip()):
+            return False, "paperclip_runner_opencode_model_invalid"
+    return True, None
+
+
 def test_create_argv_has_exact_own_binds():
     with tempfile.TemporaryDirectory() as td:
         root = os.path.join(td, "runtime")
@@ -184,6 +204,11 @@ def test_ensure_agents_creates_unbound_then_idempotent():
             if method == "GET" and url.endswith("/api/companies/company-uuid/agents"):
                 return 200, {"agents": list(state["agents"])}
             if method == "POST" and url.endswith("/api/companies/company-uuid/agents"):
+                ok, code = stock_accepts_agent_create(body)
+                if not ok:
+                    raise SystemExit(
+                        f'paperclip_id_map: HTTP 422 POST .../agents: {{"code":"{code}"}}'
+                    )
                 state["posts"].append(("agent", body))
                 entry = {"id": next(ids), "name": body["name"]}
                 state["agents"].append(entry)
@@ -216,10 +241,21 @@ def test_ensure_agents_creates_unbound_then_idempotent():
             }, doc
             agent_posts = [body for kind, body in state["posts"] if kind == "agent"]
             assert len(agent_posts) == 2
-            for body in agent_posts:
-                # Created without an environment binding so Paperclip cannot
-                # start lifecycle verification before staging completes.
-                assert body.get("defaultEnvironmentId") is None
+            for body, name in zip(agent_posts, ["Alpha One", "Beta One"]):
+                # Stock-compatible POST body: explicit legacy opencode_local
+                # runner plus a valid provider/model so stock Paperclip can
+                # never reject an empty-model paperclip_runner route, while
+                # remaining unbound until staging completes.
+                assert body == {
+                    "name": name,
+                    "role": "engineer",
+                    "adapterType": "opencode_local",
+                    "adapterConfig": {"model": "openai/gpt-5.2-codex"},
+                    "defaultEnvironmentId": None,
+                    "runner": "legacy",
+                }, body
+                ok, code = stock_accepts_agent_create(body)
+                assert ok, code
             first_map_text = map_file.read_text(encoding="utf-8")
             state["posts"].clear()
             out = io.StringIO()
@@ -229,6 +265,121 @@ def test_ensure_agents_creates_unbound_then_idempotent():
             assert state["posts"] == []
             assert map_file.read_text(encoding="utf-8") == first_map_text
             assert stat.S_IMODE(map_file.stat().st_mode) == 0o600
+        finally:
+            ensure.http = original_http
+            sys.argv = original_argv
+
+
+def test_agent_create_body_matches_stock_model_validation():
+    ensure = load_module("r12_ensure_body", "roles/podman_environment/files/ensure_paperclip_agents.py")
+    provision = load_module("r12_provision_body", "roles/podman_environment/files/provision_paperclip.py")
+    for module in (ensure, provision):
+        body = module.build_new_agent_body("Alpha One")
+        assert body == {
+            "name": "Alpha One",
+            "role": "engineer",
+            "adapterType": "opencode_local",
+            "adapterConfig": {"model": "openai/gpt-5.2-codex"},
+            "defaultEnvironmentId": None,
+            "runner": "legacy",
+        }, body
+        ok, code = stock_accepts_agent_create(body)
+        assert ok, code
+        # Even if a stock version ignored runner, the explicit valid
+        # provider/model still satisfies paperclip_runner OpenCode validation.
+        without_runner = dict(body)
+        without_runner.pop("runner")
+        ok, code = stock_accepts_agent_create(without_runner)
+        assert ok, code
+        empty_model = dict(without_runner)
+        empty_model["adapterConfig"] = {}
+        ok, code = stock_accepts_agent_create(empty_model)
+        assert not ok and code == "paperclip_runner_opencode_model_invalid"
+    provisioned = provision.build_new_agent_body("Alpha One", default_environment_id="env-uuid")
+    assert provisioned["defaultEnvironmentId"] == "env-uuid"
+    assert provisioned["adapterConfig"] == {"model": "openai/gpt-5.2-codex"}
+    assert provisioned["runner"] == "legacy"
+    # The exact R11 pre-fix POST body failed stock validation.
+    r11_body = {
+        "name": "Alpha One",
+        "role": "engineer",
+        "adapterType": "opencode_local",
+        "adapterConfig": {},
+        "defaultEnvironmentId": None,
+    }
+    ok, code = stock_accepts_agent_create(r11_body)
+    assert not ok and code == "paperclip_runner_opencode_model_invalid"
+
+
+def test_ensure_agents_reuses_existing_legacy_and_prebound_agents():
+    ensure = load_module("r12_ensure_existing", "roles/podman_environment/files/ensure_paperclip_agents.py")
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        token_file = tmp / "token.json"
+        token_file.write_text(json.dumps({"token": "test-board-token"}), encoding="utf-8")
+        agents_file = tmp / "initial-agents.json"
+        agents_file.write_text(
+            json.dumps([
+                {"agent_id": "alpha1", "agent_name": "Alpha One", "target": "echo"},
+                {"agent_id": "beta1", "agent_name": "Beta One", "target": "echo"},
+            ]),
+            encoding="utf-8",
+        )
+        map_file = tmp / "agent-map.json"
+        existing_agents = [
+            {
+                "id": UUID_A,
+                "name": "Alpha One",
+                "adapterType": "opencode_local",
+                "adapterConfig": {"model": "openai/gpt-5.2-codex"},
+                "defaultEnvironmentId": "env-existing",
+            },
+            {
+                "id": UUID_B,
+                "name": "Beta One",
+                "adapterType": "opencode_local",
+                "adapterConfig": {"model": "fixture-provider/fixture-model"},
+                "defaultEnvironmentId": None,
+            },
+        ]
+
+        def fake_http(method, url, token=None, body=None, expect=(200, 201)):
+            if method == "GET" and url.endswith("/api/companies"):
+                return 200, {"companies": [{"id": "company-uuid"}]}
+            if method == "GET" and url.endswith("/api/companies/company-uuid/agents"):
+                return 200, {"agents": list(existing_agents)}
+            raise AssertionError((method, url, body))
+
+        original_http = ensure.http
+        original_argv = sys.argv
+        ensure.http = fake_http
+        try:
+            sys.argv = [
+                "ensure_paperclip_agents.py",
+                "--base-url", "http://127.0.0.1:3100",
+                "--token-file", str(token_file),
+                "--initial-agents", str(agents_file),
+                "--map-out", str(map_file),
+            ]
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                ensure.main()
+            assert "paperclip_id_map=ok changed=1" in out.getvalue()
+            doc = json.loads(map_file.read_text(encoding="utf-8"))
+            assert doc == {
+                "schema": "paperclip-provisioning-agent-map/v1",
+                "agents": {
+                    "alpha1": {"agent_name": "Alpha One", "paperclip_agent_id": UUID_A},
+                    "beta1": {"agent_name": "Beta One", "paperclip_agent_id": UUID_B},
+                },
+            }, doc
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                ensure.main()
+            assert "paperclip_id_map=ok changed=0" in out.getvalue()
+            assert len(existing_agents) == 2
+            assert existing_agents[0]["defaultEnvironmentId"] == "env-existing"
+            assert existing_agents[1]["defaultEnvironmentId"] is None
         finally:
             ensure.http = original_http
             sys.argv = original_argv
@@ -282,6 +433,8 @@ def main():
     test_symlinked_staged_tree_fails_closed()
     test_role_stages_only_under_verified_paperclip_uuid()
     test_ensure_agents_creates_unbound_then_idempotent()
+    test_agent_create_body_matches_stock_model_validation()
+    test_ensure_agents_reuses_existing_legacy_and_prebound_agents()
     test_ensure_agents_rejects_missing_explicit_uuid()
     print("activation_bind_tests=pass")
 
