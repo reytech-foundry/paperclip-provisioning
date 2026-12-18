@@ -13,15 +13,29 @@ def get(url, token=None, verify=None):
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             raw = r.read().decode()
-            return r.status, (json.loads(raw) if raw and raw.lstrip()[0] in "{[" else raw)
+            return r.status, (json.loads(raw) if raw and raw.lstrip()[0] in "{[ " else raw)
     except urllib.error.HTTPError as e:
         raw = e.read().decode(errors="replace")
         try:
-            return e.code, (json.loads(raw) if raw and raw.lstrip()[0] in "{[" else raw)
+            return e.code, (json.loads(raw) if raw and raw.lstrip()[0] in "{[ " else raw)
         except ValueError:
             return e.code, raw
     except Exception as e:
         return None, str(e)
+
+def mountinfo_has_mount(text, path):
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) > 4 and fields[4].replace("\\040", " ") == path:
+            return True
+    return False
+
+def mountpoint_present(path):
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8") as fh:
+            return mountinfo_has_mount(fh.read(), path)
+    except OSError:
+        return False
 
 def readiness_ok(status, body):
     return (
@@ -63,6 +77,9 @@ def declared_agent_checks(declared, agents, env_id):
 def self_test():
     if readiness_ok(404, "route not found"):
         raise SystemExit("readiness self-test accepted 404")
+    sample = "1 0 0:1 / /run rw - tmpfs tmpfs rw\n2 1 8:1 /var/lib/paperclip/runtime/agents /run/paperclip/agents rw - ext4 ext4 rw\n"
+    if not mountinfo_has_mount(sample, "/run/paperclip/agents") or mountinfo_has_mount(sample, "/run/paperclip/config"):
+        raise SystemExit("mountinfo self-test failed")
     if readiness_ok(200, "ok") or not readiness_ok(200, "# HELP x\nagentgateway_config_synchronized 1\n"):
         raise SystemExit("readiness self-test metric check failed")
     if load_initial_agents("/nonexistent") is not None:
@@ -185,6 +202,8 @@ def main():
     if not any(k.startswith("declared_agent_") or k == "declared_agents_nonempty" for k in checks):
         checks.update(declared_agent_checks(declared, None, None))
     checks["runtime_dir"] = os.path.isdir(a.runtime_dir)
+    checks["runtime_agents_persistent_mount"] = mountpoint_present(os.path.join(a.runtime_dir, "agents"))
+    checks["runtime_config_persistent_mount"] = mountpoint_present(os.path.join(a.runtime_dir, "config"))
     checks["no_host_opencode"] = subprocess.run(["sh", "-c", "command -v opencode >/dev/null 2>&1"], capture_output=True).returncode != 0
     checks["no_opendesign"] = not any(os.path.exists(x) for x in ("/opt/opendesign", "/etc/opendesign", "/home/paperclip/opendesign"))
     checks["staging_warning_expected"] = True
