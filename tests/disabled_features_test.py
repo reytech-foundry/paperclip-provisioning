@@ -235,6 +235,54 @@ def main():
     for forbidden in ("provider", "model", "apiKey", "token"):
         assert forbidden not in oc_text, forbidden
 
+    # 5b. Persistent runtime credentials survive restarts and reboot.
+    rp_defaults = load_yaml(ROOT / "roles/rootless_podman/defaults/main.yml")
+    assert rp_defaults["rootless_podman_runtime_dir"] == "/run/paperclip"
+    assert rp_defaults["rootless_podman_runtime_state_dir"] == "{{ rootless_podman_runtime_state_root }}/runtime"
+    dropin_text = (ROOT / "roles/rootless_podman/templates/50-cgroup-delegation.conf.j2").read_text(encoding="utf-8")
+    assert "RuntimeDirectory=paperclip" not in dropin_text
+    assert "Environment=XDG_RUNTIME_DIR={{ rootless_podman_runtime_dir }}" in dropin_text
+    assert "RequiresMountsFor={{ rootless_podman_runtime_dir }}/agents {{ rootless_podman_runtime_dir }}/config" in dropin_text
+    mount_tpl = (ROOT / "roles/rootless_podman/templates/paperclip-runtime.mount.j2").read_text(encoding="utf-8")
+    mount_render = env.from_string(mount_tpl).render(
+        mount={
+            "unit": "run-paperclip-agents.mount",
+            "source": "/var/lib/paperclip/runtime/agents",
+            "target": "/run/paperclip/agents",
+            "mode": "0711",
+        }
+    )
+    for expected in (
+        "What=/var/lib/paperclip/runtime/agents",
+        "Where=/run/paperclip/agents",
+        "Options=bind",
+        "Before=local-fs.target paperclip.service",
+        "WantedBy=local-fs.target",
+    ):
+        assert expected in mount_render, expected
+    tmpfiles_text = env.from_string(
+        (ROOT / "roles/rootless_podman/templates/paperclip-runtime.tmpfiles.j2").read_text(encoding="utf-8")
+    ).render(
+        rootless_podman_runtime_dir="/run/paperclip",
+        rootless_podman_user="paperclip",
+        rootless_podman_group="paperclip",
+    )
+    assert "d /run/paperclip 0700 paperclip paperclip -" in tmpfiles_text
+    rp_tasks = load_yaml(ROOT / "roles/rootless_podman/tasks/main.yml")
+    rp_names = [t.get("name") for t in rp_tasks if isinstance(t, dict)]
+    required_tasks = [
+        "Preserve existing runtime credentials before enabling persistent storage",
+        "Install the tmpfiles rule that restores the runtime directory at boot",
+        "Install persistent runtime bind-mount units",
+        "Enable and start persistent runtime mounts",
+        "Delegate the Paperclip cgroup subtree and runtime directory",
+    ]
+    for name in required_tasks:
+        assert name in rp_names, name
+    assert rp_names.index("Enable and start persistent runtime mounts") < rp_names.index(
+        "Delegate the Paperclip cgroup subtree and runtime directory"
+    )
+
     pe_tasks = load_yaml(ROOT / "roles/podman_environment/tasks/main.yml")
     enrollment_tasks = [
         "Prepare each declared initial agent certificate directory and RSA keypair",
