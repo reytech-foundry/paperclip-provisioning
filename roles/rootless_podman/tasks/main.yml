@@ -233,6 +233,113 @@
     - not rootless_podman_stock_apparmor.stat.exists
   notify: Reload rootless Podman AppArmor profile
 
+- name: Check whether the persistent runtime credential mounts are active
+  ansible.builtin.command:
+    argv: [mountpoint, -q, "{{ rootless_podman_runtime_dir }}/agents"]
+  register: rootless_podman_runtime_mount_probe
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Preserve existing runtime credentials before enabling persistent storage
+  ansible.builtin.shell: |
+    set -euo pipefail
+    src="{{ rootless_podman_runtime_dir }}"
+    dst="{{ rootless_podman_runtime_state_dir }}"
+    migrated=0
+    if [ -d "$src" ] && [ ! -L "$src" ]; then
+      for sub in agents config; do
+        if [ -d "$src/$sub" ]; then
+          if mountpoint -q "$src/$sub"; then
+            continue
+          fi
+          if [ ! -d "$dst/$sub" ]; then
+            install -d -m 0711 "$dst"
+            cp -a "$src/$sub" "$dst/$sub"
+            migrated=1
+          elif [ -z "$(ls -A "$dst/$sub")" ]; then
+            cp -a "$src/$sub/." "$dst/$sub/"
+            migrated=1
+          fi
+        fi
+      done
+    fi
+    printf 'migrated=%s\n' "$migrated"
+  args:
+    executable: /bin/bash
+  register: rootless_podman_runtime_migration
+  changed_when: "'migrated=1' in rootless_podman_runtime_migration.stdout"
+  when: rootless_podman_runtime_mount_probe.rc != 0
+
+- name: Create the persistent Paperclip runtime state root
+  ansible.builtin.file:
+    path: "{{ rootless_podman_runtime_state_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create the persistent Paperclip runtime state directory
+  ansible.builtin.file:
+    path: "{{ rootless_podman_runtime_state_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0711"
+
+- name: Create the persistent Paperclip runtime bind-mount source directories
+  ansible.builtin.file:
+    path: "{{ item.source }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop: "{{ rootless_podman_runtime_mounts }}"
+  loop_control:
+    label: "{{ item.source }}"
+
+- name: Ensure the current runtime directory exists for this boot
+  ansible.builtin.file:
+    path: "{{ rootless_podman_runtime_dir }}"
+    state: directory
+    owner: "{{ rootless_podman_user }}"
+    group: "{{ rootless_podman_group }}"
+    mode: "0700"
+
+- name: Install the tmpfiles rule that restores the runtime directory at boot
+  ansible.builtin.template:
+    src: paperclip-runtime.tmpfiles.j2
+    dest: "{{ rootless_podman_runtime_tmpfiles_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install persistent runtime bind-mount units
+  ansible.builtin.template:
+    src: paperclip-runtime.mount.j2
+    dest: "/etc/systemd/system/{{ item.unit }}"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    mount: "{{ item }}"
+  loop: "{{ rootless_podman_runtime_mounts }}"
+  loop_control:
+    label: "{{ item.unit }}"
+  notify: Reload rootless Podman systemd units
+
+- name: Reload systemd before starting persistent runtime mounts
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start persistent runtime mounts
+  ansible.builtin.systemd_service:
+    name: "{{ item.unit }}"
+    enabled: true
+    state: started
+  loop: "{{ rootless_podman_runtime_mounts }}"
+  loop_control:
+    label: "{{ item.unit }}"
+
 - name: Ensure the service drop-in directory exists
   ansible.builtin.file:
     path: "{{ rootless_podman_service_dropin_dir }}"
