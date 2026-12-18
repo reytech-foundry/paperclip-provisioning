@@ -13,11 +13,11 @@ def get(url, token=None, verify=None):
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             raw = r.read().decode()
-            return r.status, (json.loads(raw) if raw and raw.lstrip()[0] in "{[ " else raw)
+            return r.status, (json.loads(raw) if raw and raw.lstrip()[0] in "{[" else raw)
     except urllib.error.HTTPError as e:
         raw = e.read().decode(errors="replace")
         try:
-            return e.code, (json.loads(raw) if raw and raw.lstrip()[0] in "{[ " else raw)
+            return e.code, (json.loads(raw) if raw and raw.lstrip()[0] in "{[" else raw)
         except ValueError:
             return e.code, raw
     except Exception as e:
