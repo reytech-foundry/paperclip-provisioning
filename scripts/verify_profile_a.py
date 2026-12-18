@@ -157,6 +157,59 @@ def build_assertion(key_path, kid, client_id, token_url, now, ttl=60, aud=None, 
     sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key_path], input=signing_input.encode(), capture_output=True, check=True).stdout
     return signing_input + "." + b64u_enc(sig)
 
+def craft_expired_token(fresh_token, key_path, exp):
+    parts = fresh_token.split(".")
+    header = json.loads(b64u_dec(parts[0]))
+    payload = json.loads(b64u_dec(parts[1]))
+    now = int(time.time())
+    payload["iat"] = now - 125
+    payload["exp"] = exp
+    if "nbf" in payload:
+        payload["nbf"] = now - 125
+    signing_input = (
+        b64u_enc(json.dumps(header, separators=(",", ":")).encode())
+        + "."
+        + b64u_enc(json.dumps(payload, separators=(",", ":")).encode())
+    )
+    signature = subprocess.run(
+        ["openssl", "dgst", "-sha256", "-sign", key_path],
+        input=signing_input.encode(),
+        capture_output=True,
+        check=True,
+    ).stdout
+    return signing_input + "." + b64u_enc(signature)
+
+def gateway_mcp_initialize(gateway_url, token, staging, ca_file):
+    parsed = urllib.parse.urlparse(gateway_url)
+    host = parsed.hostname
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "verify-profile-a", "version": "0"},
+        },
+    }
+    args = [
+        "curl", "-sS", "--max-time", "20",
+        "--resolve", f"{host}:{port}:127.0.0.1",
+        "-w", "\n%{http_code}", "-X", "POST", gateway_url,
+        "-H", "content-type: application/json",
+        "-H", "accept: application/json, text/event-stream",
+        "-H", "Authorization: Bearer " + token,
+        "--data-binary", json.dumps(payload, separators=(",", ":")),
+    ]
+    if staging:
+        args += ["--cacert", ca_file]
+    result = subprocess.run(args, capture_output=True, text=True)
+    if result.returncode != 0:
+        return None, result.stderr[:200]
+    body, _, code = result.stdout.rpartition("\n")
+    return (int(code) if code.isdigit() else None), body[:200]
+
 def token_request(token_url, assertion, scope, staging, ca_file):
     parsed = urllib.parse.urlparse(token_url)
     args = [
@@ -359,6 +412,23 @@ def main():
             check(f"{aid}_profile_a_claims", not errors)
             if errors:
                 print(f"profile_a_claim_errors[{aid}]=" + ",".join(errors), file=sys.stderr)
+            bridge_file = os.path.join(adir, "config", "bridge.json")
+            gateway_url = None
+            try:
+                with open(bridge_file, encoding="utf-8") as fh:
+                    gateway_url = json.load(fh).get("gatewayUrl")
+            except Exception:
+                gateway_url = None
+            if gateway_url:
+                code, _ = gateway_mcp_initialize(gateway_url, body["access_token"], staging, a.staging_ca_file)
+                check(f"{aid}_gateway_valid_token_accepted", code not in (401, 403))
+                expired_exp = int(time.time()) - 1
+                expired_token = craft_expired_token(body["access_token"], key_file, expired_exp)
+                wait = expired_exp + 1.05 - time.time()
+                if wait > 0:
+                    time.sleep(wait)
+                code, _ = gateway_mcp_initialize(gateway_url, expired_token, staging, a.staging_ca_file)
+                check(f"{aid}_gateway_expired_token_rejected_exp_plus_1s", code in (401, 403))
         # replay must fail closed
         rcode, rbody = token_request(token_url, good, tdef["scope"], staging, a.staging_ca_file)
         check(f"{aid}_assertion_replay_rejected", rcode in (400, 401))

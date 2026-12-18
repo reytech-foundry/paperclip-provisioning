@@ -1,0 +1,37 @@
+---
+# Operator-owned restricted egress provider defaults. The default network
+# profile remains `none`; these values are only used when both
+# `restricted_egress_enabled` and `podman_network_mode: restricted_egress` are
+# selected explicitly.
+restricted_egress_conf_dir: /etc/paperclip-h4
+restricted_egress_lib_dir: /usr/local/lib/paperclip-h4
+restricted_egress_nft_bin: /usr/sbin/nft
+restricted_egress_policy_gate_path: /usr/local/lib/paperclip-h4/policy-gate.sh
+restricted_egress_vars_path: /etc/paperclip-h4/vars.env
+restricted_egress_proxy_user: paperclip-egress
+restricted_egress_proxy_uid: 61000
+restricted_egress_proxy_port: 3128
+restricted_egress_bridge_subnet: 10.88.0.0/29
+restricted_egress_bridge_gateway: 10.88.0.1
+restricted_egress_bridge_owner: helper
+restricted_egress_bridge_helper_path: /usr/local/lib/paperclip-h4/attempt-bridge.sh
+restricted_egress_attach_mode: netns
+restricted_egress_netns_dir: /run/netns
+restricted_egress_token_python: /usr/bin/python3
+restricted_egress_token_helper_path: /usr/local/lib/paperclip-h4/register_token.py
+restricted_egress_token_ttl_seconds: 900
+restricted_egress_no_proxy: "127.0.0.1,localhost"
+restricted_egress_elevation:
+  - sudo
+  - -n
+restricted_egress_co_located_service: true
+restricted_egress_management_cidrs: []
+restricted_egress_crossenv_cidrs:
+  - 172.17.0.0/16
+  - 172.18.0.0/16
+  - 172.19.0.0/16
+  - 172.20.0.0/16
+restricted_egress_resolver_addresses: []
+restricted_egress_no_other_bridge: true
+restricted_egress_other_bridge_ifaces: []
+restricted_egress_allow_replace: false

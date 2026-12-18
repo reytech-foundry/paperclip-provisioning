@@ -1,0 +1,41 @@
+[Unit]
+Description=Paperclip restricted egress allowlisting proxy
+Documentation=https://github.com/reytech-foundry/paperclip-provisioning
+After=network-online.target paperclip-h4-policy.service
+Wants=network-online.target
+Requires=paperclip-h4-policy.service
+ConditionPathExists={{ restricted_egress_conf_dir }}/proxy.json
+
+[Service]
+Type=simple
+User={{ restricted_egress_proxy_user }}
+Group={{ restricted_egress_proxy_user }}
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart={{ restricted_egress_token_python }} {{ restricted_egress_lib_dir }}/allowlist_proxy.py --config {{ restricted_egress_conf_dir }}/proxy.json
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=10s
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=no
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+ReadOnlyPaths={{ restricted_egress_conf_dir }}
+ReadOnlyPaths={{ restricted_egress_lib_dir }}
+UMask=0077
+
+# The proxy is the only process allowed to egress; nftables enforces the
+# destination sets by UID. Do not grant it write access to host state.
+[Install]
+WantedBy=multi-user.target

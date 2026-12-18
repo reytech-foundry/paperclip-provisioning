@@ -3,7 +3,9 @@
 import copy
 import json
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -139,6 +141,16 @@ def main():
         assert forbidden not in policies, forbidden
     rules = policies["authorization"]["rules"]
     assert rules == [{"require": "false"}], rules
+    expiry_text, _ = render(
+        "agentgateway",
+        "config.yaml.j2",
+        {"initial_agents": [{"agent_id": "alpha1", "agent_name": "Alpha One", "target": "echo"}]},
+    )
+    expiry_cfg = yaml.safe_load(expiry_text)
+    expiry_rules = expiry_cfg["mcp"]["policies"]["authorization"]["rules"]
+    assert expiry_rules == [{
+        "require": 'jwt.azp in ["pc-agent-alpha1"] && request.startTime < timestamp(jwt.exp)'
+    }], expiry_rules
     for forbidden in ("backendAuth", "value:", "client_secret", "api_key"):
         assert forbidden not in agw_text, forbidden
     env_text, _ = render("agentgateway", "agentgateway.env.j2")
@@ -307,6 +319,96 @@ def main():
         "workspaceSizeMb": 4096,
     }, env_cfg
     assert env_ctx["podman_environment_network_mode"] == "none"
+    assert "restrictedEgress" not in env_cfg
+    fixture_identity = {
+        "client_id_prefix": "pc-agent-",
+        "claim_namespace": "paperclip",
+        "gateway_audience": "agentgateway",
+        "executor_role": "executor",
+        "service_targets": [{"name": "echo"}],
+        "tool_rules": [],
+    }
+    restricted_text, restricted_ctx = render(
+        "podman_environment",
+        "environment-config.json.j2",
+        {
+            "podman_network_mode": "restricted_egress",
+            "restricted_egress_enabled": True,
+            "agent_identity": fixture_identity,
+            "egress_allowlist": ["allowed.example"],
+        },
+    )
+    restricted_cfg = json.loads(restricted_text)
+    assert restricted_cfg["networkMode"] == "restricted_egress"
+    assert restricted_cfg["restrictedEgress"] == {
+        "policyGatePath": "/usr/local/lib/paperclip-h4/policy-gate.sh",
+        "varsPath": "/etc/paperclip-h4/vars.env",
+        "proxyUser": "paperclip-egress",
+        "proxyPort": 3128,
+        "bridgeSubnet": "10.88.0.0/29",
+        "bridgeGateway": "10.88.0.1",
+        "bridgeOwner": "helper",
+        "bridgeHelperPath": "/usr/local/lib/paperclip-h4/attempt-bridge.sh",
+        "attachMode": "netns",
+        "netnsDir": "/run/netns",
+        "tokenPython": "/usr/bin/python3",
+        "tokenHelperPath": "/usr/local/lib/paperclip-h4/register_token.py",
+        "tokenTtlSeconds": 900,
+        "noProxy": "127.0.0.1,localhost",
+        "elevation": ["sudo", "-n"],
+    }, restricted_cfg
+    assert restricted_ctx["podman_environment_network_mode"] == "restricted_egress"
+    pe_defaults = load_yaml(ROOT / "roles/podman_environment/defaults/main.yml")
+    assert pe_defaults["podman_environment_restricted_egress_enabled"].startswith("{{")
+    pe_tasks_text = (ROOT / "roles/podman_environment/tasks/main.yml").read_text(encoding="utf-8")
+    assert "validate_environment_config.py" in pe_tasks_text
+    assert "restricted_egress_enabled" in pe_tasks_text
+
+    def run_validator(doc):
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump(doc, fh)
+            path = fh.name
+        try:
+            return subprocess.run(
+                [sys.executable, str(ROOT / "roles/podman_environment/files/validate_environment_config.py"), "--config", path],
+                capture_output=True,
+                text=True,
+            )
+        finally:
+            __import__("os").unlink(path)
+
+    assert run_validator(env_cfg).returncode == 0
+    assert run_validator(restricted_cfg).returncode == 0
+    invalid_cases = []
+    invalid_cases.append(("missing_restrictedEgress", {k: v for k, v in restricted_cfg.items() if k != "restrictedEgress"}))
+    bad = copy.deepcopy(restricted_cfg)
+    bad["restrictedEgress"].pop("policyGatePath")
+    invalid_cases.append(("missing_policyGatePath", bad))
+    bad = copy.deepcopy(restricted_cfg)
+    bad["restrictedEgress"]["proxyPort"] = 0
+    invalid_cases.append(("invalid_proxyPort", bad))
+    bad = copy.deepcopy(restricted_cfg)
+    bad["restrictedEgress"]["bridgeGateway"] = "10.89.0.1"
+    invalid_cases.append(("gateway_outside_subnet", bad))
+    bad = copy.deepcopy(restricted_cfg)
+    bad["restrictedEgress"]["attachMode"] = "netns"
+    bad["restrictedEgress"]["bridgeOwner"] = "adapter"
+    invalid_cases.append(("netns_without_helper", bad))
+    bad = copy.deepcopy(restricted_cfg)
+    bad["restrictedEgress"]["tokenTtlSeconds"] = 10
+    invalid_cases.append(("ttl_out_of_range", bad))
+    bad = copy.deepcopy(restricted_cfg)
+    bad["restrictedEgress"]["unknownOption"] = "x"
+    invalid_cases.append(("unknown_restricted_option", bad))
+    bad = copy.deepcopy(restricted_cfg)
+    bad["privileged"] = True
+    invalid_cases.append(("forbidden_top_level_option", bad))
+    bad = copy.deepcopy(env_cfg)
+    bad["restrictedEgress"] = restricted_cfg["restrictedEgress"]
+    invalid_cases.append(("restricted_block_with_none_mode", bad))
+    for name, doc in invalid_cases:
+        result = run_validator(doc)
+        assert result.returncode != 0, (name, result.stdout, result.stderr)
     initial_text, _ = render("podman_environment", "initial-agents.json.j2")
     assert initial_text.strip() == "[]"
     assert json.loads(initial_text) == []

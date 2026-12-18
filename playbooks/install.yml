@@ -76,6 +76,13 @@
       ansible.builtin.include_role:
         name: agentgateway
 
+    - name: Install and configure optional restricted egress helpers
+      ansible.builtin.include_role:
+        name: restricted_egress
+      when:
+        - podman_network_mode | default('none') == 'restricted_egress'
+        - restricted_egress_enabled | default(false) | bool
+
     - name: Install verified adapter/helper, environments and enrollment
       ansible.builtin.include_role:
         name: podman_environment

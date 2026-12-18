@@ -1,0 +1,268 @@
+---
+- name: No-op when restricted egress is not explicitly enabled
+  ansible.builtin.meta: end_role
+  when: >-
+    not (restricted_egress_enabled | default(false) | bool)
+    or (podman_network_mode | default('none')) != 'restricted_egress'
+
+- name: Validate restricted egress host and helper facts
+  ansible.builtin.assert:
+    that:
+      - restricted_egress_enabled | bool
+      - podman_network_mode == 'restricted_egress'
+      - restricted_egress_proxy_uid | int > 0
+      - restricted_egress_proxy_uid | int < 61184 or restricted_egress_proxy_uid | int > 65519
+      - restricted_egress_proxy_uid | int < 100000 or restricted_egress_proxy_uid | int > 165535
+      - restricted_egress_proxy_port | int >= 1
+      - restricted_egress_proxy_port | int <= 65535
+      - restricted_egress_token_ttl_seconds | int >= 30
+      - restricted_egress_token_ttl_seconds | int <= 86400
+      - restricted_egress_bridge_owner in ['helper', 'adapter', 'external']
+      - restricted_egress_attach_mode in ['bridge_name', 'netns']
+      - restricted_egress_attach_mode != 'netns' or restricted_egress_bridge_owner == 'helper'
+      - restricted_egress_policy_gate_path is match('^/[^\s]+$')
+      - restricted_egress_vars_path is match('^/[^\s]+$')
+      - restricted_egress_token_helper_path is match('^/[^\s]+$')
+      - restricted_egress_bridge_owner != 'helper' or restricted_egress_bridge_helper_path is match('^/[^\s]+$')
+      - restricted_egress_bridge_gateway | default('') | length > 0
+      - (restricted_egress_bridge_subnet | default('')) is match('^[0-9.]+/[0-9]{1,2}$')
+    fail_msg: >-
+      restricted_egress requires explicit enablement, a static proxy UID outside
+      the dynamic-user and rootless-subuid ranges, valid provider paths, bounded
+      token TTL, and helper-owned netns attach settings.
+    quiet: true
+
+- name: Resolve restricted egress host facts when not overridden
+  ansible.builtin.set_fact:
+    restricted_egress_management_cidrs_resolved: >-
+      {{ restricted_egress_management_cidrs
+         if (restricted_egress_management_cidrs | default([]) | length > 0)
+         else ([ansible_facts.default_ipv4.network ~ '/' ~ ansible_facts.default_ipv4.prefix]
+               if (ansible_facts.default_ipv4 is defined
+                   and ansible_facts.default_ipv4.network is defined
+                   and ansible_facts.default_ipv4.prefix is defined)
+               else []) }}
+    restricted_egress_resolver_addresses_resolved: >-
+      {{ restricted_egress_resolver_addresses
+         if (restricted_egress_resolver_addresses | default([]) | length > 0)
+         else (ansible_facts.dns.nameservers | default([])) }}
+
+- name: Require resolved restricted egress host facts
+  ansible.builtin.assert:
+    that:
+      - restricted_egress_management_cidrs_resolved | length > 0
+      - restricted_egress_resolver_addresses_resolved | length > 0
+      - restricted_egress_crossenv_cidrs | default([]) | length > 0
+    fail_msg: >-
+      Supply restricted_egress_management_cidrs, restricted_egress_crossenv_cidrs
+      and restricted_egress_resolver_addresses, or provide a host with a default
+      IPv4 route, DNS nameservers and no overridden management range.
+    quiet: true
+
+- name: Install restricted egress helper packages
+  ansible.builtin.apt:
+    name:
+      - nftables
+      - sudo
+      - iproute2
+      - util-linux
+    state: present
+    update_cache: false
+
+- name: Create the egress proxy group
+  ansible.builtin.group:
+    name: "{{ restricted_egress_proxy_user }}"
+    gid: "{{ restricted_egress_proxy_uid | int }}"
+    system: true
+
+- name: Create the egress proxy user
+  ansible.builtin.user:
+    name: "{{ restricted_egress_proxy_user }}"
+    group: "{{ restricted_egress_proxy_user }}"
+    uid: "{{ restricted_egress_proxy_uid | int }}"
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Create the egress configuration directory
+  ansible.builtin.file:
+    path: "{{ restricted_egress_conf_dir }}"
+    state: directory
+    owner: root
+    group: "{{ restricted_egress_proxy_user }}"
+    mode: "0750"
+
+- name: Create the egress helper directory
+  ansible.builtin.file:
+    path: "{{ restricted_egress_lib_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the reviewed egress helpers
+  ansible.builtin.copy:
+    src: "{{ role_path }}/files/{{ item }}"
+    dest: "{{ restricted_egress_lib_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - allowlist_proxy.py
+    - attempt-bridge.sh
+    - check_policy.py
+    - policy-gate.sh
+    - prepare_config.py
+    - register_token.py
+    - render-nft.sh
+    - render_nft.py
+    - stage5-policy-cleanup.sh
+    - stage5-policy-prepare.sh
+    - stage5_nft_state.py
+    - validate-rendered.sh
+
+- name: Install the nftables template and local allowlist fixture
+  ansible.builtin.copy:
+    src: "{{ role_path }}/files/{{ item }}"
+    dest: "{{ restricted_egress_lib_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - paperclip-sandbox.nft.in
+    - allowlist.example.json
+
+- name: Install the narrow egress sudoers grant
+  ansible.builtin.template:
+    src: paperclip-egress.sudoers.j2
+    dest: /etc/sudoers.d/paperclip-h4-egress
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Derive and install the restricted egress vars and proxy allowlist config
+  ansible.builtin.command:
+    argv: >-
+      {{ [restricted_egress_token_python,
+          restricted_egress_lib_dir ~ '/prepare_config.py',
+          '--apply',
+          '--sandbox-cidr', restricted_egress_bridge_subnet,
+          '--management-cidr', restricted_egress_management_cidrs_resolved | join(','),
+          '--crossenv-cidr', restricted_egress_crossenv_cidrs | join(','),
+          '--control-plane-host', paperclip_domain,
+          '--control-plane-port', '443',
+          '--identity-host', keycloak_domain,
+          '--identity-port', '443',
+          '--agentgateway-host', agentgateway_domain,
+          '--agentgateway-port', '443',
+          '--proxy-uid', restricted_egress_proxy_uid | string,
+          '--proxy-user', restricted_egress_proxy_user,
+          '--proxy-port', restricted_egress_proxy_port | string,
+          '--conf-dir', restricted_egress_conf_dir,
+          '--egress-allowlist-json', egress_allowlist | default([]) | to_json,
+          '--other-bridge-ifaces-json', restricted_egress_other_bridge_ifaces | default([]) | to_json]
+         + (['--co-located-service'] if (restricted_egress_co_located_service | default(false) | bool) else [])
+         + (['--no-other-bridge'] if (restricted_egress_no_other_bridge | default(false) | bool) else [])
+         + (['--replace', '--confirm-replace', 'replace stage5 config'] if (restricted_egress_allow_replace | default(false) | bool) else []) }}
+  register: restricted_egress_prepare
+  changed_when: "'config_changed=1' in restricted_egress_prepare.stdout"
+
+- name: Render the plan-owned nftables ruleset to a staging file
+  ansible.builtin.command:
+    argv:
+      - "{{ restricted_egress_token_python }}"
+      - "{{ restricted_egress_lib_dir }}/render_nft.py"
+      - --template
+      - "{{ restricted_egress_lib_dir }}/paperclip-sandbox.nft.in"
+      - --vars
+      - "{{ restricted_egress_vars_path }}"
+      - --proxy-user
+      - "{{ restricted_egress_proxy_user }}"
+      - --output
+      - "{{ restricted_egress_conf_dir }}/.paperclip-sandbox.nft.new"
+  changed_when: false
+
+- name: Install the rendered nftables ruleset
+  ansible.builtin.copy:
+    src: "{{ restricted_egress_conf_dir }}/.paperclip-sandbox.nft.new"
+    dest: "{{ restricted_egress_conf_dir }}/paperclip-sandbox.nft"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0640"
+  notify: Restart restricted egress policy
+
+- name: Remove the temporary rendered ruleset
+  ansible.builtin.file:
+    path: "{{ restricted_egress_conf_dir }}/.paperclip-sandbox.nft.new"
+    state: absent
+
+- name: Validate the rendered nftables ruleset
+  ansible.builtin.command:
+    argv:
+      - "{{ restricted_egress_lib_dir }}/validate-rendered.sh"
+  changed_when: false
+
+- name: Ensure the per-attempt token store exists without overwriting tokens
+  ansible.builtin.copy:
+    content: "{\"version\": 1, \"tokens\": {}}\n"
+    dest: "{{ restricted_egress_conf_dir }}/proxy-tokens.json"
+    owner: root
+    group: "{{ restricted_egress_proxy_user }}"
+    mode: "0640"
+    force: false
+
+- name: Ensure the named network namespace directory exists
+  ansible.builtin.file:
+    path: "{{ restricted_egress_netns_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: restricted_egress_attach_mode == 'netns'
+
+- name: Persist the named network namespace directory at boot
+  ansible.builtin.copy:
+    content: "d {{ restricted_egress_netns_dir }} 0755 root root -\n"
+    dest: /etc/tmpfiles.d/paperclip-netns.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: restricted_egress_attach_mode == 'netns'
+
+- name: Install the restricted egress policy unit
+  ansible.builtin.template:
+    src: paperclip-h4-policy.service.j2
+    dest: /etc/systemd/system/paperclip-h4-policy.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart restricted egress policy
+
+- name: Install the allowlisting proxy unit
+  ansible.builtin.template:
+    src: allowlist-proxy.service.j2
+    dest: /etc/systemd/system/allowlist-proxy.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Flush restricted egress handlers before starting the policy unit
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and load the plan-owned policy table
+  ansible.builtin.systemd_service:
+    name: paperclip-h4-policy
+    enabled: true
+    state: started
+
+- name: Keep the allowlisting proxy configured but stopped until an attempt bridge exists
+  ansible.builtin.systemd_service:
+    name: allowlist-proxy
+    enabled: false
+    state: stopped
+  changed_when: false

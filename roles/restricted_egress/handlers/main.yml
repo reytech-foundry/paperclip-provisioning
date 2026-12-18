@@ -1,0 +1,11 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Restart restricted egress policy
+  ansible.builtin.systemd_service:
+    name: paperclip-h4-policy
+    state: restarted
+    daemon_reload: true
+  when: restricted_egress_bridge_owner == 'helper'

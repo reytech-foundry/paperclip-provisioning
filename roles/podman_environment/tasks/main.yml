@@ -24,6 +24,17 @@
     fail_msg: "Use podman_network_mode none (default) or restricted_egress, unique agent ids, and defined service targets"
     quiet: true
 
+- name: Validate restricted egress enablement matches the selected network mode
+  ansible.builtin.assert:
+    that:
+      - (podman_environment_network_mode != 'restricted_egress') or (restricted_egress_enabled | default(false) | bool)
+      - (podman_environment_network_mode == 'restricted_egress') or not (restricted_egress_enabled | default(false) | bool)
+    fail_msg: >-
+      Set both podman_network_mode: restricted_egress and
+      restricted_egress_enabled: true to opt in, or leave both at their default
+      none/false values.
+    quiet: true
+
 - name: Create the versioned root-owned staging root
   ansible.builtin.file:
     path: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}"
@@ -636,6 +647,23 @@
     owner: root
     group: root
     mode: "0644"
+
+- name: Validate the rendered Paperclip environment configuration fails closed
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/validate_environment_config.py
+      --config {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/environment-config.json
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  register: podman_environment_config_validation
+  changed_when: false
+  check_mode: false
+
+- name: Require the rendered environment configuration to be valid
+  ansible.builtin.assert:
+    that:
+      - "'environment_config_valid=ok' in podman_environment_config_validation.stdout"
+    fail_msg: "Rendered environment-config.json failed restricted_egress provider validation"
+    quiet: true
 
 - name: Render the initial agent enrollment list for the Paperclip API
   ansible.builtin.template:

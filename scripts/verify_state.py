@@ -112,6 +112,7 @@ def main():
     p.add_argument("--staging-ca-file", required=True)
     p.add_argument("--letsencrypt-environment", default="staging")
     p.add_argument("--runtime-dir", default="/run/paperclip")
+    p.add_argument("--network-mode", default="none")
     p.add_argument("--initial-agents", required=True)
     a = p.parse_args()
     if a.self_test:
@@ -175,7 +176,37 @@ def main():
                 cfg = env.get("config", {})
                 checks["podman_environment_provider"] = cfg.get("provider") == lock["components"]["adapter"]["driver"]
                 checks["podman_environment_image"] = cfg.get("image") == lock["components"]["adapter"]["runtime_image"]["repository"] + "@" + lock["components"]["adapter"]["runtime_image"]["digest"]
-                checks["podman_environment_network_none"] = cfg.get("networkMode") == "none"
+                checks["podman_environment_network_none"] = (
+                    cfg.get("networkMode") == "none" if a.network_mode == "none" else True
+                )
+                checks["podman_environment_network_mode"] = cfg.get("networkMode") == a.network_mode
+                restricted = cfg.get("restrictedEgress")
+                if a.network_mode == "restricted_egress":
+                    checks["podman_environment_restricted_egress_present"] = isinstance(restricted, dict)
+                    if isinstance(restricted, dict):
+                        required_restricted = (
+                            "policyGatePath", "varsPath", "proxyUser", "proxyPort",
+                            "bridgeSubnet", "bridgeGateway", "bridgeOwner",
+                            "attachMode", "netnsDir", "tokenPython", "tokenHelperPath",
+                            "tokenTtlSeconds", "noProxy", "elevation",
+                        )
+                        checks["podman_environment_restricted_egress_fields"] = all(
+                            k in restricted for k in required_restricted
+                        )
+                        checks["podman_environment_restricted_paths"] = all(
+                            isinstance(restricted.get(k), str) and os.path.isfile(restricted[k])
+                            for k in ("policyGatePath", "varsPath", "tokenHelperPath")
+                        )
+                        if restricted.get("bridgeOwner") == "helper":
+                            checks["podman_environment_restricted_bridge_helper"] = (
+                                isinstance(restricted.get("bridgeHelperPath"), str)
+                                and os.path.isfile(restricted["bridgeHelperPath"])
+                            )
+                        checks["podman_environment_restricted_proxy_config"] = os.path.isfile(
+                            "/etc/paperclip-h4/proxy.json"
+                        )
+                elif restricted is not None:
+                    checks["podman_environment_restricted_egress_absent"] = False
                 st, settings = get(a.paperclip_url + "/api/instance/settings", token)
                 checks["instance_default_environment"] = isinstance(settings, dict) and settings.get("defaultEnvironmentId") == env["id"]
                 st, agents = get(a.paperclip_url + f"/api/companies/{cid}/agents", token)

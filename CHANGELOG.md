@@ -29,3 +29,14 @@ All notable changes to this project are documented in this file.
   under Ansible's `trim_blocks` template defaults, and flushes pending
   Agentgateway restarts before the readiness check so changed environment
   secrets are loaded.
+- Enforces the Profile-A token `exp` boundary through the Agentgateway
+  authorization rule (`request.startTime < timestamp(jwt.exp)`) to eliminate
+  the pinned v1.6.0 library's 60-second expiry leeway, adds host-free template
+  assertions and a real-service `exp+1s` rejection check in `verify.yml`.
+- Wires the optional `restricted_egress` provider config from inventory
+  (`restrictedEgress` nested object), installs and documents the operator-owned
+  policy gate, nftables policy, allowlisting proxy, per-attempt bridge/netns and
+  token helpers and narrow sudoers grant, validates the rendered config against
+  the adapter schema, and adds host-free `none`/`restricted_egress` render and
+  invalid-config fail-closed tests while leaving the default `none` path
+  unchanged.

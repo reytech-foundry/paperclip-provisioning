@@ -6,6 +6,25 @@
   "podmanBinary": "{{ podman_environment_podman_bin }}",
   "rootless": true,
   "networkMode": "{{ podman_environment_network_mode }}",
+{% if podman_environment_network_mode == 'restricted_egress' %}
+  "restrictedEgress": {
+    "policyGatePath": {{ podman_environment_restricted_egress_policy_gate_path | to_json }},
+    "varsPath": {{ podman_environment_restricted_egress_vars_path | to_json }},
+    "proxyUser": {{ podman_environment_restricted_egress_proxy_user | to_json }},
+    "proxyPort": {{ podman_environment_restricted_egress_proxy_port | int }},
+    "bridgeSubnet": {{ podman_environment_restricted_egress_bridge_subnet | to_json }},
+    "bridgeGateway": {{ podman_environment_restricted_egress_bridge_gateway | to_json }},
+    "bridgeOwner": {{ podman_environment_restricted_egress_bridge_owner | to_json }},
+    "bridgeHelperPath": {{ podman_environment_restricted_egress_bridge_helper_path | to_json }},
+    "attachMode": {{ podman_environment_restricted_egress_attach_mode | to_json }},
+    "netnsDir": {{ podman_environment_restricted_egress_netns_dir | to_json }},
+    "tokenPython": {{ podman_environment_restricted_egress_token_python | to_json }},
+    "tokenHelperPath": {{ podman_environment_restricted_egress_token_helper_path | to_json }},
+    "tokenTtlSeconds": {{ podman_environment_restricted_egress_token_ttl_seconds | int }},
+    "noProxy": {{ podman_environment_restricted_egress_no_proxy | to_json }},
+    "elevation": {{ podman_environment_restricted_egress_elevation | to_json }}
+  },
+{% endif %}
   "subuidUser": "{{ podman_environment_service_user }}",
   "remoteCwd": "/workspace",
   "workspaceSizeMb": {{ podman_workspace_size_mb | default(4096) }}
