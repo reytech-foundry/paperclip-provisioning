@@ -352,12 +352,68 @@
     mode: "0644"
   when: (letsencrypt_environment | default('staging')) == 'staging'
 
+- name: Render the initial agent enrollment list for the Paperclip API
+  ansible.builtin.template:
+    src: initial-agents.json.j2
+    dest: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/initial-agents.json"
+    owner: root
+    group: root
+    mode: "0644"
+  no_log: true
+
+- name: Resolve or create saved Paperclip agents before staging per-agent credentials
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/ensure_paperclip_agents.py
+      --base-url {{ podman_environment_paperclip_api_url }}
+      --token-file {{ podman_environment_paperclip_board_token_file }}
+      --company-name "{{ podman_environment_company_name }}"
+      --initial-agents {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/initial-agents.json
+      --map-out {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/agent-map.json
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  register: podman_environment_agent_id_map
+  changed_when: "'changed=1' in podman_environment_agent_id_map.stdout"
+  check_mode: false
+
+- name: Enforce the verified agent map ownership and mode
+  ansible.builtin.file:
+    path: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/agent-map.json"
+    owner: root
+    group: root
+    mode: "0600"
+  when: (initial_agents | default([])) | length > 0
+
+- name: Read the verified Paperclip agent map
+  ansible.builtin.slurp:
+    src: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/agent-map.json"
+  register: podman_environment_agent_id_map_raw
+  when: (initial_agents | default([])) | length > 0
+
+- name: Record the verified Paperclip agent map
+  ansible.builtin.set_fact:
+    podman_environment_agent_map: "{{ podman_environment_agent_id_map_raw.content | b64decode | from_json }}"
+  when: (initial_agents | default([])) | length > 0
+
+- name: Require the verified agent map to cover every declared initial agent
+  ansible.builtin.assert:
+    that:
+      - podman_environment_agent_map.schema == 'paperclip-provisioning-agent-map/v1'
+      - >-
+        (podman_environment_agent_map.agents.keys() | list | sort)
+        == (initial_agents | default([]) | map(attribute='agent_id') | list | sort)
+    fail_msg: >-
+      Provisioning did not produce a verified Paperclip agent UUID mapping for
+      every declared initial agent. Refusing to stage unbound or mismatched
+      per-agent credentials.
+    quiet: true
+  when: (initial_agents | default([])) | length > 0
+
 - name: Prepare each declared initial agent certificate directory and RSA keypair
   when: (initial_agents | default([])) | length > 0
   block:
     - name: Ensure per-agent directories exist
       ansible.builtin.file:
-        path: "{{ podman_environment_agents_dir }}/{{ item.0.agent_id }}/{{ item.1 }}"
+        path: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.0.agent_id].paperclip_agent_id }}/{{ item.1 }}"
         state: directory
         owner: "{{ 'root' if item.1 == 'config' else podman_environment_service_user }}"
         group: "{{ 'root' if item.1 == 'config' else podman_environment_service_group }}"
@@ -376,15 +432,15 @@
           - -pkeyopt
           - "rsa_keygen_bits:3072"
           - -out
-          - "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/secrets/private-key.pem"
-        creates: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/secrets/private-key.pem"
+          - "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}/secrets/private-key.pem"
+        creates: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}/secrets/private-key.pem"
       loop: "{{ initial_agents | default([]) }}"
       loop_control:
         label: "{{ item.agent_id }}"
 
     - name: Secure the per-agent private key file
       ansible.builtin.file:
-        path: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/secrets/private-key.pem"
+        path: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}/secrets/private-key.pem"
         owner: "{{ podman_environment_service_user }}"
         group: "{{ podman_environment_service_group }}"
         mode: "0600"
@@ -396,12 +452,13 @@
     - name: Derive the public key and stable key id per agent
       ansible.builtin.shell: |
         set -euo pipefail
-        key="{{ podman_environment_agents_dir }}/{{ item.agent_id }}/secrets/private-key.pem"
-        openssl pkey -in "$key" -pubout -out "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/public-key.pem"
+        stage_dir="{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}"
+        key="$stage_dir/secrets/private-key.pem"
+        openssl pkey -in "$key" -pubout -out "$stage_dir/config/public-key.pem"
         kid="pc-$(openssl pkey -in "$key" -pubout -outform DER | sha256sum | cut -c1-24)"
-        chmod 0644 "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/public-key.pem"
-        printf '%s\n' "$kid" > "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/kid.txt"
-        cat "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/public-key.pem"
+        chmod 0644 "$stage_dir/config/public-key.pem"
+        printf '%s\n' "$kid" > "$stage_dir/config/kid.txt"
+        cat "$stage_dir/config/public-key.pem"
       loop: "{{ initial_agents | default([]) }}"
       loop_control:
         label: "{{ item.agent_id }}"
@@ -412,7 +469,7 @@
 
     - name: Read derived public keys and kids for enrollment
       ansible.builtin.slurp:
-        src: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/kid.txt"
+        src: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}/config/kid.txt"
       loop: "{{ initial_agents | default([]) }}"
       loop_control:
         label: "{{ item.agent_id }}"
@@ -420,7 +477,7 @@
 
     - name: Read derived public keys for enrollment
       ansible.builtin.slurp:
-        src: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/public-key.pem"
+        src: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}/config/public-key.pem"
       loop: "{{ initial_agents | default([]) }}"
       loop_control:
         label: "{{ item.agent_id }}"
@@ -590,7 +647,7 @@
 - name: Render the canonical helper bridge configuration per agent
   ansible.builtin.template:
     src: bridge.json.j2
-    dest: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/bridge.json"
+    dest: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}/config/bridge.json"
     owner: root
     group: root
     mode: "0644"
@@ -602,7 +659,7 @@
 - name: Render the per-agent OpenCode configuration using the image helper only
   ansible.builtin.template:
     src: opencode.json.j2
-    dest: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/opencode.json"
+    dest: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}/config/opencode.json"
     owner: root
     group: root
     mode: "0644"
@@ -614,7 +671,7 @@
 - name: Stage the realm JWKS and staging CA roots into every agent config tree
   ansible.builtin.copy:
     src: "{{ podman_environment_runtime_dir }}/config/{{ item.0 }}"
-    dest: "{{ podman_environment_agents_dir }}/{{ item.1.agent_id }}/config/{{ item.0 }}"
+    dest: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.1.agent_id].paperclip_agent_id }}/config/{{ item.0 }}"
     remote_src: true
     owner: root
     group: root
@@ -628,7 +685,7 @@
 - name: Stage the staging public CA roots into every agent config tree when in staging
   ansible.builtin.copy:
     src: "{{ podman_environment_runtime_dir }}/config/staging-ca-roots.pem"
-    dest: "{{ podman_environment_agents_dir }}/{{ item.agent_id }}/config/staging-ca-roots.pem"
+    dest: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}/config/staging-ca-roots.pem"
     remote_src: true
     owner: root
     group: root
@@ -664,15 +721,6 @@
       - "'environment_config_valid=ok' in podman_environment_config_validation.stdout"
     fail_msg: "Rendered environment-config.json failed restricted_egress provider validation"
     quiet: true
-
-- name: Render the initial agent enrollment list for the Paperclip API
-  ansible.builtin.template:
-    src: initial-agents.json.j2
-    dest: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/initial-agents.json"
-    owner: root
-    group: root
-    mode: "0644"
-  no_log: true
 
 - name: Verify no host OpenCode executable or package exists
   ansible.builtin.shell: |
@@ -730,6 +778,7 @@
       --environment-name {{ podman_environment_environment_name }}
       --environment-config {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/environment-config.json
       --initial-agents {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/initial-agents.json
+      --agent-map {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/agent-map.json
       --install-dir {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}
       --paperclip-service {{ podman_environment_paperclip_service }}
     executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"

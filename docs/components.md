@@ -63,8 +63,12 @@ the same `agent_identity` block. The helper config contains canonical
 `issuer`, `tokenEndpoint`, `clientId`, `agentId`, `kid`, `privateKeyPath`,
 `jwksFile`, `gatewayUrl` and fixed `target`. Private keys are host-local mode
 `0600` inside the per-agent tree; the realm JWKS is non-secret mode `0644`.
-Staged per-agent config trees live at `/run/paperclip/agents/<agentId>/{config,secrets}`
-and the adapter binds only the calling agent's own trees read-only. The
+Staged per-agent config trees live at `/run/paperclip/agents/<agentUuid>/{config,secrets}`,
+where `<agentUuid>` is the saved Paperclip agent UUID recorded in the verified
+`agent-map.json` for the inventory `agent_id` slug used by Keycloak and bridge
+configuration. Paperclip passes that UUID as the lease `agentId`, so the adapter
+resolves and binds only the calling agent's own trees read-only; an unstaged or
+foreign UUID binds nothing (fail closed). The
 `/run/paperclip/agents` and `/run/paperclip/config` runtime paths are backed by
 persistent bind mounts from `/var/lib/paperclip/runtime/{agents,config}`; a
 tmpfiles rule recreates the rootless runtime root at boot and the mount units

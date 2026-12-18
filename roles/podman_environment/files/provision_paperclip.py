@@ -243,6 +243,7 @@ def main():
     p.add_argument("--environment-name", default="paperclip-podman")
     p.add_argument("--environment-config", required=True)
     p.add_argument("--initial-agents", required=True)
+    p.add_argument("--agent-map", default="")
     p.add_argument("--install-dir", required=True)
     p.add_argument("--paperclip-service", default="paperclip")
     a = p.parse_args()
@@ -252,6 +253,13 @@ def main():
         env_cfg = json.load(fh)
     with open(a.initial_agents, encoding="utf-8") as fh:
         initial_agents = json.load(fh)
+    agent_map = {}
+    if a.agent_map:
+        with open(a.agent_map, encoding="utf-8") as fh:
+            mapped = json.load(fh)
+        if not isinstance(mapped, dict) or mapped.get("schema") != "paperclip-provisioning-agent-map/v1" or not isinstance(mapped.get("agents"), dict):
+            raise SystemExit("paperclip_api: verified agent map is missing or malformed")
+        agent_map = mapped["agents"]
     api = a.base_url.rstrip("/")
     mutated = False
 
@@ -349,23 +357,34 @@ def main():
         aid = str(spec.get("agent_id", "")).strip()
         if not aid:
             raise SystemExit("paperclip_api: initial agent entry missing agent_id")
-        existing = by_id.get(aid)
-        if existing is None:
-            entry = next((x for x in agents if x.get("name") == spec.get("agent_name") or x.get("id") == aid), None)
+        mapped = agent_map.get(aid) if agent_map else None
+        if agent_map:
+            if not isinstance(mapped, dict) or not str(mapped.get("paperclip_agent_id", "")).strip():
+                raise SystemExit(f"paperclip_api: verified agent map missing entry for {aid!r}")
+            expected_id = str(mapped["paperclip_agent_id"]).strip()
+            entry = by_id.get(expected_id)
+            if entry is None:
+                raise SystemExit(
+                    f"paperclip_api: mapped saved Paperclip agent {expected_id} for {aid!r} is missing"
+                )
         else:
-            entry = existing
-        if entry is None:
-            body = {
-                "name": spec.get("agent_name") or aid,
-                "role": spec.get("role") or "engineer",
-                "adapterType": spec.get("adapter_type") or "opencode_local",
-                "adapterConfig": {},
-                "defaultEnvironmentId": env_id,
-            }
-            _, created_agent = http("POST", api + f"/api/companies/{company_id}/agents", token, body)
-            entry = created_agent.get("agent", created_agent)
-            mutated = True
-        elif entry.get("defaultEnvironmentId") != env_id:
+            existing = by_id.get(aid)
+            if existing is None:
+                entry = next((x for x in agents if x.get("name") == spec.get("agent_name") or x.get("id") == aid), None)
+            else:
+                entry = existing
+            if entry is None:
+                body = {
+                    "name": spec.get("agent_name") or aid,
+                    "role": spec.get("role") or "engineer",
+                    "adapterType": spec.get("adapter_type") or "opencode_local",
+                    "adapterConfig": {},
+                    "defaultEnvironmentId": env_id,
+                }
+                _, created_agent = http("POST", api + f"/api/companies/{company_id}/agents", token, body)
+                entry = created_agent.get("agent", created_agent)
+                mutated = True
+        if entry.get("defaultEnvironmentId") != env_id:
             http("PATCH", api + f"/api/agents/{urllib.parse.quote(str(entry['id']), safe='')}", token,
                  {"defaultEnvironmentId": env_id})
             mutated = True
