@@ -18,6 +18,15 @@
     name: "{{ system_packages_base }}"
     state: "{{ system_packages_state }}"
 
+- name: Install pinned cosign for component provenance verification
+  ansible.builtin.get_url:
+    url: "https://github.com/sigstore/cosign/releases/download/v{{ system_packages_cosign_version }}/{{ system_packages_cosign_asset }}"
+    dest: "{{ system_packages_cosign_bin }}"
+    checksum: "sha256:{{ system_packages_cosign_sha256 }}"
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Ensure the PostgreSQL service is enabled and running
   ansible.builtin.systemd_service:
     name: postgresql

@@ -96,6 +96,11 @@ if find "$tmp/extract" \( -name vault.yml -o -name inventory.yml -o -name '*.ret
   echo "archive contains forbidden operator files" >&2; exit 1
 fi
 echo "archive_checks=pass"
+if ! (cd /tmp && ansible-galaxy collection list community.general 2>/dev/null | grep -q 'community.general'); then
+  echo "collection_visibility=fail pinned collections are not visible from a delegated cwd" >&2
+  exit 1
+fi
+echo "collection_visibility=pass"
 $PYTHON tests/disabled_features_test.py
 $PYTHON scripts/verify_profile_a.py --self-test
 $PYTHON scripts/verify_state.py --self-test

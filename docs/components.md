@@ -15,8 +15,10 @@ controller-local paths, source checkouts and manual bundles.
 
 ## Verified consumption
 
-Assets are downloaded over HTTPS (or the approved controlled test mirror),
-checksum-verified, and provenance-verified with cosign before extraction or
+The installer provisions a pinned `cosign` v3.1.6 binary at
+`/usr/local/bin/cosign` with SHA-256 verification. Assets are downloaded over
+HTTPS (or the approved controlled test mirror), checksum-verified, and
+provenance-verified with cosign before extraction or
 execution. Archives reject traversal, symlinks, hardlinks and unexpected files
 and are staged in versioned root-owned directories not writable by the service
 user. The OCI image is signature/provenance-verified with cosign, pulled only
