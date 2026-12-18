@@ -40,3 +40,10 @@ All notable changes to this project are documented in this file.
   the adapter schema, and adds host-free `none`/`restricted_egress` render and
   invalid-config fail-closed tests while leaving the default `none` path
   unchanged.
+- Makes `attempt-bridge.sh destroy` deterministic and idempotent across already
+  removed/busy namespace and veth state, so probe release/failure cleanup cannot
+  strand a `pc-eg-*` bridge. Installer reconciliation now safely recovers stale
+  attempt bridges/tokens and recorded `pending_cleanup` leases before probing.
+- Restricts external `egress_allowlist` ports to `443` in `prepare_config.py`
+  and fails closed on non-443 external ports in both prepared and loaded proxy
+  config, matching the nftables `proxy_output` backstop.
