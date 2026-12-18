@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Read-only verification of signed-JWT clients and Profile-A access tokens."""
-import argparse, base64, json, os, pwd, stat, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid, yaml
+import argparse, base64, json, os, pwd, re, stat, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid, yaml
+
+SAFE_AGENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 FORBIDDEN = {
     "project", "projectid", "task", "taskid", "session", "sessionid",
@@ -242,6 +244,7 @@ def main():
     p.add_argument("--realm", default="paperclip")
     p.add_argument("--admin-user", default="admin")
     p.add_argument("--initial-agents")
+    p.add_argument("--agent-map", default="")
     p.add_argument("--agents-dir", default="/run/paperclip/agents")
     p.add_argument("--runtime-dir", default="/run/paperclip")
     p.add_argument("--staging-ca-file", default="")
@@ -296,6 +299,23 @@ def main():
 
     with open(a.initial_agents, encoding="utf-8") as fh:
         agents = json.load(fh)
+    agent_map = {}
+    if a.agent_map:
+        try:
+            with open(a.agent_map, encoding="utf-8") as fh:
+                mapped = json.load(fh)
+            if not isinstance(mapped, dict) or mapped.get("schema") != "paperclip-provisioning-agent-map/v1" or not isinstance(mapped.get("agents"), dict):
+                raise ValueError("malformed agent map")
+            agent_map = mapped["agents"]
+            check("agent_map_valid", True)
+        except (OSError, ValueError):
+            check("agent_map_valid", False)
+            agent_map = {}
+        for spec in agents:
+            aid = str(spec.get("agent_id", ""))
+            entry = agent_map.get(aid)
+            stage_id = entry.get("paperclip_agent_id") if isinstance(entry, dict) else None
+            check(f"{aid}_agent_map_entry", isinstance(stage_id, str) and bool(SAFE_AGENT_ID_RE.fullmatch(stage_id)))
     admin_password = sys.stdin.readline().rstrip("\n") if a.admin_password_stdin else os.environ.get("KEYCLOAK_ADMIN_PASSWORD", "")
     if admin_password.endswith("\r"):
         admin_password = admin_password[:-1]
@@ -321,7 +341,11 @@ def main():
             continue
         tdef = matches[0]
         client_id = prefix + aid
-        adir = os.path.join(a.agents_dir, aid)
+        stage_entry = agent_map.get(aid) if isinstance(agent_map, dict) else None
+        stage_id = str(stage_entry.get("paperclip_agent_id", "")).strip() if isinstance(stage_entry, dict) else ""
+        if not SAFE_AGENT_ID_RE.fullmatch(stage_id):
+            stage_id = aid
+        adir = os.path.join(a.agents_dir, stage_id)
         key_file = os.path.join(adir, "secrets", "private-key.pem")
         kid_file = os.path.join(adir, "config", "kid.txt")
         pub_file = os.path.join(adir, "config", "public-key.pem")
