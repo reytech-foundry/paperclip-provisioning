@@ -97,7 +97,13 @@ narrow sudoers grant, `allowlist-proxy.service` and the plan-owned
 `inet paperclip_restricted_egress` policy unit are installed only for that
 opt-in; `none` remains unchanged and idempotent. Restricted egress uses
 `pc-eg-<8hex>` per-attempt internal bridges with `attachMode: netns` and
-serializes attempts on the fixed reviewed subnet/gateway. Upgrades stage a
+serializes attempts on the fixed reviewed subnet/gateway. External allowlist
+groups are validated as TLS port `443` only, matching the rendered nftables
+`proxy_output` rule, so the proxy config and packet filter cannot disagree.
+Release and failed-create cleanup use an idempotent, retrying exact-resource
+destroy; when the environment is idle, installer reconciliation recovers a
+durable `pending_cleanup` lease and stale `pc-eg-*` attempt bridge by exact
+attempt id before re-probing. Upgrades stage a
 new versioned directory side by side and rebind the environment configuration
 to the new locked image/archive; no in-place overwrite is performed. Rollback
 restores the prior environment binding and removes enrolled clients, private
