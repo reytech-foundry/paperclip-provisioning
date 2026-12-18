@@ -57,3 +57,20 @@ podman_environment_company_name: "{{ paperclip_company_name | default('Paperclip
 podman_environment_environment_name: "paperclip-podman"
 podman_environment_target: >-
   {{ (agent_identity.service_targets | default([]))[0].name | default('') if (agent_identity.service_targets | default([])) | length > 0 else '' }}
+
+podman_environment_restricted_egress_enabled: "{{ restricted_egress_enabled | default(false) }}"
+podman_environment_restricted_egress_policy_gate_path: "{{ restricted_egress_policy_gate_path | default('/usr/local/lib/paperclip-h4/policy-gate.sh') }}"
+podman_environment_restricted_egress_vars_path: "{{ restricted_egress_vars_path | default('/etc/paperclip-h4/vars.env') }}"
+podman_environment_restricted_egress_proxy_user: "{{ restricted_egress_proxy_user | default('paperclip-egress') }}"
+podman_environment_restricted_egress_proxy_port: "{{ restricted_egress_proxy_port | default(3128) }}"
+podman_environment_restricted_egress_bridge_subnet: "{{ restricted_egress_bridge_subnet | default('10.88.0.0/29') }}"
+podman_environment_restricted_egress_bridge_gateway: "{{ restricted_egress_bridge_gateway | default('10.88.0.1') }}"
+podman_environment_restricted_egress_bridge_owner: "{{ restricted_egress_bridge_owner | default('helper') }}"
+podman_environment_restricted_egress_bridge_helper_path: "{{ restricted_egress_bridge_helper_path | default('/usr/local/lib/paperclip-h4/attempt-bridge.sh') }}"
+podman_environment_restricted_egress_attach_mode: "{{ restricted_egress_attach_mode | default('netns') }}"
+podman_environment_restricted_egress_netns_dir: "{{ restricted_egress_netns_dir | default('/run/netns') }}"
+podman_environment_restricted_egress_token_python: "{{ restricted_egress_token_python | default('/usr/bin/python3') }}"
+podman_environment_restricted_egress_token_helper_path: "{{ restricted_egress_token_helper_path | default('/usr/local/lib/paperclip-h4/register_token.py') }}"
+podman_environment_restricted_egress_token_ttl_seconds: "{{ restricted_egress_token_ttl_seconds | default(900) }}"
+podman_environment_restricted_egress_no_proxy: "{{ restricted_egress_no_proxy | default('127.0.0.1,localhost') }}"
+podman_environment_restricted_egress_elevation: "{{ restricted_egress_elevation | default(['sudo', '-n']) }}"

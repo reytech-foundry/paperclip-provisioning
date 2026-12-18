@@ -71,10 +71,33 @@ tmpfiles rule recreates the rootless runtime root at boot and the mount units
 run before `paperclip.service`, so keypairs, JWKS/CA files and helper configs
 survive service restarts and a full reboot without rerunning the installer.
 
+## Agentgateway token expiry
+
+`jwtAuth` in pinned Agentgateway v1.6.0 validates the `exp` claim through the
+underlying JWT library with its default 60-second leeway and exposes no
+configuration knob to disable that grace. The managed config therefore adds a
+strict authorization requirement alongside the client allowlist:
+`request.startTime < timestamp(jwt.exp)`. The authorization policy runs after
+signature/issuer/audience validation and rejects an expired token at the `exp`
+boundary (including `exp+1s`) without changing the component pin. Host-free
+coverage renders and asserts this expression; `playbooks/verify.yml` mints a
+fresh Profile-A token, crafts an otherwise valid expired token for `exp+1s`,
+and asserts the real gateway rejects it.
+
 ## Network modes, upgrades and rollback
 
-`podman_network_mode: none` is the default. `restricted_egress` is an optional
-feature and requires explicit egress/helper configuration. Upgrades stage a
+`podman_network_mode: none` is the default and emits no `restrictedEgress`
+block. `restricted_egress` is an optional explicit opt-in
+(`restricted_egress_enabled: true` plus mode `restricted_egress`): the role
+renders the complete nested provider config, installs the root-owned policy
+gate, nftables table, allowlisting proxy, per-attempt bridge/netns helper and
+token helper under `/usr/local/lib/paperclip-h4/`, and derives
+`/etc/paperclip-h4/{vars.env,proxy.json}` from inventory and host facts. The
+narrow sudoers grant, `allowlist-proxy.service` and the plan-owned
+`inet paperclip_restricted_egress` policy unit are installed only for that
+opt-in; `none` remains unchanged and idempotent. Restricted egress uses
+`pc-eg-<8hex>` per-attempt internal bridges with `attachMode: netns` and
+serializes attempts on the fixed reviewed subnet/gateway. Upgrades stage a
 new versioned directory side by side and rebind the environment configuration
 to the new locked image/archive; no in-place overwrite is performed. Rollback
 restores the prior environment binding and removes enrolled clients, private

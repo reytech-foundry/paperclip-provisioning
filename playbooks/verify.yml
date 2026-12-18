@@ -30,6 +30,7 @@
           --staging-ca-file {{ playbook_dir }}/../roles/podman_environment/files/staging-ca-roots.pem
           --letsencrypt-environment {{ letsencrypt_environment | default('staging') }}
           --runtime-dir /run/paperclip
+          --network-mode {{ podman_network_mode | default('none') }}
           --initial-agents /opt/paperclip-provisioning/{{ components_lock.components.adapter.version }}/initial-agents.json
         executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
       register: verify_state
