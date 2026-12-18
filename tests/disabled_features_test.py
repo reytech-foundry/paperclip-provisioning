@@ -26,7 +26,7 @@ def ansible_regex_replace(value, pattern, replacement=""):
     return re.sub(pattern, replacement, str(value))
 
 
-env = Environment(trim_blocks=False, lstrip_blocks=False)
+env = Environment(trim_blocks=True, lstrip_blocks=False)
 env.filters["bool"] = ansible_bool
 env.filters["to_json"] = ansible_to_json
 env.filters["regex_replace"] = ansible_regex_replace
@@ -128,6 +128,7 @@ def main():
     agw_text, agw_ctx = render("agentgateway", "config.yaml.j2")
     agw = yaml.safe_load(agw_text)
     assert agw["mcp"]["targets"] == []
+    assert "  targets: []" in agw_text
     assert set(agw["gateways"].keys()) == {"default"}
     assert "ui-gateway" not in agw_text and "\nui:" not in agw_text
     policies = agw["mcp"]["policies"]
@@ -142,6 +143,88 @@ def main():
         assert forbidden not in agw_text, forbidden
     env_text, _ = render("agentgateway", "agentgateway.env.j2")
     assert env_text.strip() == ""
+
+    # Non-empty targets render as a valid YAML block sequence under Ansible's
+    # trim_blocks default, and the env map renders one KEY=value line per entry.
+    fixture_targets = [
+        {
+            "name": "echo",
+            "url": "http://127.0.0.1:3901/mcp",
+            "token_env": "AGW_ECHO_TOKEN",
+        },
+        {
+            "name": "echo-header",
+            "url": "https://example.invalid/mcp",
+            "token_env": "AGW_ECHO_HEADER_TOKEN",
+            "header": "X-Api-Key",
+        },
+    ]
+    fixture_secrets = {
+        "AGW_ECHO_TOKEN": "test-fixture-token",
+        "AGW_ECHO_HEADER_TOKEN": "test-fixture-header-token",
+    }
+    targets_text, _ = render(
+        "agentgateway",
+        "config.yaml.j2",
+        {
+            "agentgateway_mcp_targets": fixture_targets,
+            "agentgateway_env_secrets_map": fixture_secrets,
+        },
+    )
+    targets_cfg = yaml.safe_load(targets_text)
+    assert targets_cfg["mcp"]["targets"] == [
+        {
+            "name": "echo",
+            "mcp": {"host": "http://127.0.0.1:3901/mcp"},
+            "policies": {
+                "backendAuth": {"key": {"value": "$AGW_ECHO_TOKEN"}},
+            },
+        },
+        {
+            "name": "echo-header",
+            "mcp": {"host": "https://example.invalid/mcp"},
+            "policies": {
+                "backendAuth": {
+                    "key": {
+                        "value": "$AGW_ECHO_HEADER_TOKEN",
+                        "location": {
+                            "header": {"name": "X-Api-Key", "prefix": ""},
+                        },
+                    },
+                },
+            },
+        },
+    ], targets_cfg["mcp"]["targets"]
+    assert "targets:  - name:" not in targets_text
+    targets_env_text, _ = render(
+        "agentgateway",
+        "agentgateway.env.j2",
+        {"agentgateway_env_secrets_map": fixture_secrets},
+    )
+    assert targets_env_text.splitlines() == [
+        "AGW_ECHO_TOKEN=test-fixture-token",
+        "AGW_ECHO_HEADER_TOKEN=test-fixture-header-token",
+    ], targets_env_text
+
+    # Config/env changes must restart Agentgateway before readiness is checked.
+    agw_tasks = load_yaml(ROOT / "roles/agentgateway/tasks/main.yml")
+    agw_task_names = [t.get("name") for t in agw_tasks if isinstance(t, dict)]
+    flush_name = "Flush pending Agentgateway restarts before readiness"
+    readiness_name = "Wait for the Agentgateway readiness metric to report synchronized configuration"
+    assert flush_name in agw_task_names, flush_name
+    assert readiness_name in agw_task_names, readiness_name
+    assert agw_task_names.index(flush_name) < agw_task_names.index(readiness_name)
+    flush_task = find_task(agw_tasks, flush_name)
+    assert (
+        flush_task.get("ansible.builtin.meta") == "flush_handlers"
+        or flush_task.get("meta") == "flush_handlers"
+    )
+    for notify_name in (
+        "Write the strict-JWT Agentgateway configuration",
+        "Write the optional Agentgateway environment secrets file",
+    ):
+        notify = find_task(agw_tasks, notify_name).get("notify")
+        assert notify == "Restart agentgateway", (notify_name, notify)
 
     # No static API-key fallback credential is consumed by any role/playbook.
     for path in list((ROOT / "roles").rglob("*")) + list((ROOT / "playbooks").rglob("*")):

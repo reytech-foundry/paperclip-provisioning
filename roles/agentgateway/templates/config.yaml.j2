@@ -32,7 +32,10 @@ mcp:
     authorization:
       rules:
         - require: "{% if agentgateway_allowlist | default([]) %}jwt.azp in [{% for client_id in agentgateway_allowlist %}\"{{ client_id }}\"{{ ',' if not loop.last }}{% endfor %}]{% else %}false{% endif %}"
-  targets:{% if (agentgateway_mcp_targets | default([])) | length == 0 %} []{% else %}
+{% if (agentgateway_mcp_targets | default([])) | length == 0 %}
+  targets: []
+{% else %}
+  targets:
 {% for t in agentgateway_mcp_targets %}
   - name: {{ t.name }}
     mcp:
@@ -47,7 +50,8 @@ mcp:
               name: {{ t.header }}
               prefix: ""
 {% endif %}
-{% endfor %}{% endif %}
+{% endfor %}
+{% endif %}
 {% if agentgateway_ui_enabled | bool %}
 ui:
   gateways: [ui-gateway]
