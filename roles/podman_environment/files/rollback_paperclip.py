@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Idempotent rollback of the versioned Podman environment and enrollment."""
-import argparse, base64, json, os, shutil, subprocess, sys, urllib.error, urllib.parse, urllib.request
+import argparse, base64, json, os, re, shutil, subprocess, sys, urllib.error, urllib.parse, urllib.request
+
+SAFE_AGENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 def http(method, url, token=None, body=None, expect=(200, 201, 204)):
     data = json.dumps(body).encode() if body is not None else None
@@ -54,6 +56,20 @@ def main():
     prev_cfg = json.load(open(os.path.join(prev_dir, "environment-config.json"), encoding="utf-8"))
     agents = json.load(open(os.path.join(current_dir, "initial-agents.json"), encoding="utf-8"))
     agent_ids = [str(x.get("agent_id")) for x in agents if x.get("agent_id")]
+    staged_ids = set()
+    agent_map_path = os.path.join(current_dir, "agent-map.json")
+    if os.path.isfile(agent_map_path):
+        try:
+            mapped = json.load(open(agent_map_path, encoding="utf-8"))
+            if isinstance(mapped, dict) and isinstance(mapped.get("agents"), dict):
+                for entry in mapped["agents"].values():
+                    if isinstance(entry, dict) and entry.get("paperclip_agent_id"):
+                        staged_ids.add(str(entry["paperclip_agent_id"]))
+        except (OSError, ValueError):
+            pass
+    for bound_id in state.get("boundAgentIds", []):
+        if bound_id:
+            staged_ids.add(str(bound_id))
     changed = False
 
     # Remove enrolled Keycloak clients and target scopes.
@@ -90,7 +106,11 @@ def main():
                 changed = True
 
     # Remove per-agent private keys, helper/bridge/OpenCode configs and staging files.
-    for aid in agent_ids:
+    # Include the saved Paperclip UUID tree (current staging) and the legacy
+    # inventory-slug tree (older versions) without traversing outside agents_dir.
+    for aid in sorted(set(agent_ids) | staged_ids):
+        if not SAFE_AGENT_ID_RE.fullmatch(aid):
+            raise SystemExit("rollback_api: unsafe staged agent directory name")
         adir = os.path.join(a.agents_dir, aid)
         if os.path.exists(adir):
             shutil.rmtree(adir)
