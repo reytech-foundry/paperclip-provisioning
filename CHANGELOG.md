@@ -17,3 +17,7 @@ All notable changes to this project are documented in this file.
   collections into the default user path instead of project-relative `./collections`.
 - Installs pinned cosign with SHA-256 verification in provisioning and documents
   `python3-venv` and cosign prerequisites for clean Ubuntu 24.04 hosts.
+- Reuses the distribution AppArmor profile for Podman instead of attaching a
+  second profile to the same binary, which left `/usr/bin/podman` unconfined and
+  caused rootless overlay mounts and `podman info` to fail under Ubuntu 24.04
+  unprivileged-userns restrictions; stale managed profiles are unloaded and removed.

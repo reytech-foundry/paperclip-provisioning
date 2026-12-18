@@ -174,7 +174,52 @@
   check_mode: false
   failed_when: false
 
-- name: Write the scoped AppArmor userns profile when needed
+- name: Check for the distribution AppArmor profile covering Podman
+  ansible.builtin.stat:
+    path: "{{ rootless_podman_apparmor_dir }}/podman"
+  register: rootless_podman_stock_apparmor
+
+- name: Read the distribution AppArmor profile covering Podman
+  ansible.builtin.slurp:
+    src: "{{ rootless_podman_apparmor_dir }}/podman"
+  register: rootless_podman_stock_apparmor_content
+  when: rootless_podman_stock_apparmor.stat.exists
+
+- name: Require the distribution Podman AppArmor profile to permit user namespaces
+  ansible.builtin.assert:
+    that:
+      - "'userns,' in (rootless_podman_stock_apparmor_content.content | b64decode)"
+    fail_msg: >-
+      The distribution AppArmor profile for Podman does not grant userns;
+      Paperclip will not attach a second profile to the same binary.
+    quiet: true
+  when:
+    - (rootless_podman_userns_sysctl.content | default('') | b64decode | trim) == '1'
+    - rootless_podman_stock_apparmor.stat.exists
+
+- name: Check for the managed AppArmor userns profile
+  ansible.builtin.stat:
+    path: "{{ rootless_podman_apparmor_dir }}/{{ rootless_podman_apparmor_profile }}"
+  register: rootless_podman_managed_apparmor
+
+- name: Unload the conflicting managed AppArmor profile when the distribution profile exists
+  ansible.builtin.command:
+    argv: [apparmor_parser, -R, "{{ rootless_podman_apparmor_dir }}/{{ rootless_podman_apparmor_profile }}"]
+  when:
+    - rootless_podman_stock_apparmor.stat.exists
+    - rootless_podman_managed_apparmor.stat.exists
+  changed_when: true
+  failed_when: false
+
+- name: Remove the conflicting managed AppArmor profile file when the distribution profile exists
+  ansible.builtin.file:
+    path: "{{ rootless_podman_apparmor_dir }}/{{ rootless_podman_apparmor_profile }}"
+    state: absent
+  when:
+    - rootless_podman_stock_apparmor.stat.exists
+    - rootless_podman_managed_apparmor.stat.exists
+
+- name: Write the scoped AppArmor userns profile only when no distribution profile exists
   ansible.builtin.template:
     src: paperclip-podman-userns.j2
     dest: "{{ rootless_podman_apparmor_dir }}/{{ rootless_podman_apparmor_profile }}"
@@ -185,6 +230,7 @@
     rootless_podman_podman_resolved: "{{ rootless_podman_bin_resolve.stdout | trim | default('/usr/bin/podman', true) }}"
   when:
     - (rootless_podman_userns_sysctl.content | default('') | b64decode | trim) == '1'
+    - not rootless_podman_stock_apparmor.stat.exists
   notify: Reload rootless Podman AppArmor profile
 
 - name: Ensure the service drop-in directory exists
