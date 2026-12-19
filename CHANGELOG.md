@@ -83,3 +83,7 @@ All notable changes to this project are documented in this file.
 - Replaces the tracked adapter/runtime-image release verification key
   (`release/paperclip-podman-adapter-cosign.pub`) and updates both adapter
   provenance identities in `components.lock.yml` to the new key fingerprint.
+- Replaces the tracked helper release verification key
+  (`release/keycloak-mcp-helper-cosign.pub`) with the rotated key and updates
+  the helper archive checksum, source commit, source archive checksum, and
+  provenance identity in `components.lock.yml`.
