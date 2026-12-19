@@ -77,3 +77,6 @@ All notable changes to this project are documented in this file.
   neutral helper filenames) and documents that hosts reused from an earlier
   unreleased candidate must remove those pre-release artifacts before
   running `playbooks/install.yml`.
+- Narrows the host-free secret scan so the standard `private_key_jwt`
+  protocol term in documentation is not treated as a secret, while still
+  flagging an inline JWT-like value assigned to it.
