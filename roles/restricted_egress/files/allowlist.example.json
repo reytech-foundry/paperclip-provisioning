@@ -9,7 +9,7 @@
   "allow_plain_http": false,
   "allow_wildcards": false,
   "log_targets": false,
-  "auth_token_file": "/etc/paperclip-h4/proxy-tokens.json",
+  "auth_token_file": "/etc/paperclip-egress/proxy-tokens.json",
   "resolver": [
     "127.0.0.53"
   ],

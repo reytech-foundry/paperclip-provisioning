@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Pre-load validation for the rendered Stage 5 ruleset. Read-only.
-# Installed at /usr/local/lib/paperclip-h4/validate-rendered.sh.
+# Pre-load validation for the rendered restricted egress ruleset. Read-only.
+# Installed at /usr/local/lib/paperclip-egress/validate-rendered.sh.
 set -euo pipefail
 
-RENDERED="${PC_EGRESS_RENDERED:-/etc/paperclip-h4/paperclip-sandbox.nft}"
+RENDERED="${PC_EGRESS_RENDERED:-/etc/paperclip-egress/paperclip-sandbox.nft}"
 SYSFS_NET="${PC_EGRESS_SYSFS_NET:-/sys/class/net}"
 MODE="${1:---enforce}"
 
-fail() { echo "stage5_rendered_validation=failed reason=$*" >&2; exit 1; }
+fail() { echo "restricted_egress_rendered_validation=failed reason=$*" >&2; exit 1; }
 
 [[ -f "$RENDERED" ]] || fail "missing rendered ruleset"
 [[ "$(stat -c '%U:%G' "$RENDERED")" == "root:root" ]] || fail "owner is not root:root"
@@ -181,7 +181,7 @@ if [[ "$MODE" != "--offline" ]] && command -v nft >/dev/null 2>&1; then
   fi
 fi
 
-echo "stage5_rendered_validation=ok"
+echo "restricted_egress_rendered_validation=ok"
 echo "rendered_owner=root:root"
 echo "rendered_mode=$mode"
 echo "rendered_sha256=$(sha256sum "$RENDERED" | awk '{print $1}')"

@@ -10,10 +10,10 @@ ConditionPathExists={{ restricted_egress_conf_dir }}/paperclip-sandbox.nft
 Type=oneshot
 RemainAfterExit=yes
 ExecStartPre={{ restricted_egress_lib_dir }}/validate-rendered.sh
-ExecStartPre={{ restricted_egress_lib_dir }}/stage5-policy-prepare.sh
+ExecStartPre={{ restricted_egress_lib_dir }}/policy-prepare.sh
 ExecStart={{ restricted_egress_nft_bin }} -f {{ restricted_egress_conf_dir }}/paperclip-sandbox.nft
 ExecStartPost={{ restricted_egress_lib_dir }}/policy-gate.sh
-ExecStopPost=-{{ restricted_egress_lib_dir }}/stage5-policy-cleanup.sh
+ExecStopPost=-{{ restricted_egress_lib_dir }}/policy-cleanup.sh
 TimeoutStartSec=30
 
 NoNewPrivileges=yes

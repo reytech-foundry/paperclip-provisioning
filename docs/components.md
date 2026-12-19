@@ -95,8 +95,8 @@ block. `restricted_egress` is an optional explicit opt-in
 (`restricted_egress_enabled: true` plus mode `restricted_egress`): the role
 renders the complete nested provider config, installs the root-owned policy
 gate, nftables table, allowlisting proxy, per-attempt bridge/netns helper and
-token helper under `/usr/local/lib/paperclip-h4/`, and derives
-`/etc/paperclip-h4/{vars.env,proxy.json}` from inventory and host facts. The
+token helper under `/usr/local/lib/paperclip-egress/`, and derives
+`/etc/paperclip-egress/{vars.env,proxy.json}` from inventory and host facts. The
 narrow sudoers grant, `allowlist-proxy.service` and the plan-owned
 `inet paperclip_restricted_egress` policy unit are installed only for that
 opt-in; `none` remains unchanged and idempotent. Restricted egress uses

@@ -203,7 +203,7 @@ def main():
                                 and os.path.isfile(restricted["bridgeHelperPath"])
                             )
                         checks["podman_environment_restricted_proxy_config"] = os.path.isfile(
-                            "/etc/paperclip-h4/proxy.json"
+                            "/etc/paperclip-egress/proxy.json"
                         )
                 elif restricted is not None:
                     checks["podman_environment_restricted_egress_absent"] = False

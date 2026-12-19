@@ -42,20 +42,20 @@ installer then configures the adapter environment config with the complete
 `proxyPort`, `bridgeSubnet`, `bridgeGateway`, `bridgeOwner`,
 `bridgeHelperPath`, `attachMode`, `netnsDir`, `tokenPython`,
 `tokenHelperPath`, `tokenTtlSeconds`, `noProxy`, `elevation`) and installs the
-reviewed operator-owned helpers under `/usr/local/lib/paperclip-h4/`:
+reviewed operator-owned helpers under `/usr/local/lib/paperclip-egress/`:
 
 - `policy-gate.sh`, `check_policy.py`, `render_nft.py`, `render-nft.sh`,
-  `validate-rendered.sh`, `stage5_nft_state.py` — fail-closed pre-start policy
+  `validate-rendered.sh`, `nft_state.py` — fail-closed pre-start policy
   gate and plan-owned `inet paperclip_restricted_egress` table
   (`paperclip-egress-v1` marker, `pc-eg-*` per-attempt bridges);
 - `attempt-bridge.sh` — root-owned per-attempt `pc-eg-<8hex>` bridge/netns
   helper (`create`, `check`, `destroy`, `podman`, `token`), started/stopped via
-  the narrow sudoers grant at `/etc/sudoers.d/paperclip-h4-egress`;
+  the narrow sudoers grant at `/etc/sudoers.d/paperclip-egress`;
 - `allowlist_proxy.py` + `register_token.py` + the
   `allowlist-proxy.service` unit — allowlisting proxy and per-attempt token
-  store at `/etc/paperclip-h4/proxy-tokens.json`;
-- `prepare_config.py` — derives root-only `/etc/paperclip-h4/vars.env` (0600)
-  and `/etc/paperclip-h4/proxy.json` (0640 root:paperclip-egress) from the
+  store at `/etc/paperclip-egress/proxy-tokens.json`;
+- `prepare_config.py` — derives root-only `/etc/paperclip-egress/vars.env` (0600)
+  and `/etc/paperclip-egress/proxy.json` (0640 root:paperclip-egress) from the
   declared domains, `egress_allowlist`, host management/DNS facts and the
   single-host co-located exception; it self-checks the renderer and proxy as the
   service identity before publishing the pair;
@@ -87,12 +87,12 @@ operator reviews and explicitly enables replacement.
 Required operator commands/checks (run as root on the target after install):
 
 ```sh
-sudo /usr/local/lib/paperclip-h4/policy-gate.sh \
-  --profile restricted_egress --vars /etc/paperclip-h4/vars.env \
+sudo /usr/local/lib/paperclip-egress/policy-gate.sh \
+  --profile restricted_egress --vars /etc/paperclip-egress/vars.env \
   --proxy-user paperclip-egress
-sudo /usr/local/lib/paperclip-h4/attempt-bridge.sh plan \
+sudo /usr/local/lib/paperclip-egress/attempt-bridge.sh plan \
   --bridge pc-eg-12345678 --subnet 10.88.0.0/29 --gateway 10.88.0.1 --mode netns
-sudo systemctl status paperclip-h4-policy allowlist-proxy
+sudo systemctl status paperclip-egress-policy allowlist-proxy
 ```
 
 The policy unit is enabled at boot and loads the reviewed table before Podman.
@@ -105,6 +105,17 @@ to the calling helper and are never logged or persisted in clear text.
 No extra vault secret is required for restricted egress; the repository/vault
 boundary is unchanged, and the generated proxy token store lives only on the
 target host.
+
+### Upgrade note
+
+The v1.0.0 layout is the first public layout for restricted egress: helpers live
+under `/usr/local/lib/paperclip-egress/`, configuration under
+`/etc/paperclip-egress/`, the sudoers grant at
+`/etc/sudoers.d/paperclip-egress`, and the policy unit is
+`paperclip-egress-policy.service`. There is no supported in-place migration from
+unreleased pre-1.0.0 candidate layouts. On a host reused from an earlier
+candidate, stop and remove the earlier helper/config directory, sudoers entry,
+and policy unit before running `playbooks/install.yml` on a clean target.
 
 ## Vault
 

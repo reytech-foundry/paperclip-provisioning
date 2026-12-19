@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fail-closed pre-start gate for the Stage 5 restricted_egress profile.
+# Fail-closed pre-start gate for the restricted_egress profile.
 #
 #   policy-gate.sh --profile restricted_egress
 #   policy-gate.sh --profile none
@@ -8,12 +8,12 @@
 # Exit 0 only when the plan-owned table is present and every invariant holds,
 # or when the profile is `none` (no network, no policy required).
 # Exit 78 for missing/tampered policy. The adapter must abort workload creation
-# on 78 and return `stage5_policy_missing`.
+# on 78 and return `restricted_egress_policy_missing`.
 #
 # The gate also pins host facts: live set elements must equal the root-owned
 # vars file and the `meta skuid` rule must equal the expected proxy UID. A
 # missing/unreadable vars file or unresolvable UID exits 78 (M1 residual).
-#   --vars PATH                 default /etc/paperclip-h4/vars.env
+#   --vars PATH                 default /etc/paperclip-egress/vars.env
 #   --proxy-user NAME           default paperclip-egress
 #   --expected-proxy-uid UID    exact numeric UID (preferred; skips pwd)
 #
@@ -30,7 +30,7 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 TABLE="paperclip_restricted_egress"
 PROFILE="restricted_egress"
 OFFLINE=0
-VARS="${PC_EGRESS_VARS_FILE:-/etc/paperclip-h4/vars.env}"
+VARS="${PC_EGRESS_VARS_FILE:-/etc/paperclip-egress/vars.env}"
 PROXY_USER="paperclip-egress"
 EXPECTED_UID=""
 
@@ -48,7 +48,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 fail() {
-  echo "stage5_policy=missing"
+  echo "restricted_egress_policy=missing"
   echo "reason=$1"
   echo "gate=fail"
   exit 78
@@ -56,7 +56,7 @@ fail() {
 
 case "$PROFILE" in
   none)
-    echo "stage5_policy=not_required"
+    echo "restricted_egress_policy=not_required"
     echo "profile=none"
     echo "gate=pass"
     exit 0
@@ -115,7 +115,7 @@ if nft list table inet "$TABLE" >"$tmp_text" 2>/dev/null; then
   exit $?
 fi
 
-echo "stage5_policy=missing"
+echo "restricted_egress_policy=missing"
 echo "table=inet $TABLE"
 echo "gate=fail"
 exit 78

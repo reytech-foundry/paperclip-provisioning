@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the Stage 5 nftables template from a root-only KEY=VALUE file.
+"""Render the restricted egress nftables template from a root-only KEY=VALUE file.
 
 Design goals:
   * no shell evaluation of the vars file;

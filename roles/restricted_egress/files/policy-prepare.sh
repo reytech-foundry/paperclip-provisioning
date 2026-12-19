@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ExecStartPre reload helper for paperclip-h4-policy.service (security review B3).
+# ExecStartPre reload helper for paperclip-egress-policy.service (security review B3).
 #
 # `nft -f` fails with "File exists" when the plan-owned table is already loaded,
 # and a normal restart leaves it in place (ExecStopPost cleanup is skipped for
@@ -12,7 +12,7 @@ set -euo pipefail
 TABLE="paperclip_restricted_egress"
 VERSION="paperclip-egress-v1"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-STATE_HELPER="$SCRIPT_DIR/stage5_nft_state.py"
+STATE_HELPER="$SCRIPT_DIR/nft_state.py"
 
 command -v nft >/dev/null 2>&1 || {
   echo "policy_table_prepare=failed reason=nft-unavailable" >&2

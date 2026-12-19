@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ExecStopPost cleanup for paperclip-h4-policy.service (L4).
+# ExecStopPost cleanup for paperclip-egress-policy.service (L4).
 # Deletes only the exact plan-owned table when its version comment matches, so a
 # semantic gate failure after load does not leave a partially-enforced table.
 # Never flushes the ruleset and never touches another table.
@@ -8,9 +8,9 @@ set -uo pipefail
 TABLE="paperclip_restricted_egress"
 VERSION="paperclip-egress-v1"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-STATE_HELPER="$SCRIPT_DIR/stage5_nft_state.py"
+STATE_HELPER="$SCRIPT_DIR/nft_state.py"
 
-# A normal `systemctl stop` during rollback is handled by stage5-rollback.sh;
+# A normal `systemctl stop` during rollback is handled by the rollback playbook;
 # only clean up after a failed start/verify so the table does not linger in a
 # partially-enforced state (L4).
 if [[ "${SERVICE_RESULT:-success}" == "success" ]]; then

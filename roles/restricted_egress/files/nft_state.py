@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host-free helpers shared by the Stage 5 check/verify/rollback scripts.
+"""Host-free helpers shared by the restricted egress check/verify/rollback scripts.
 
 The helpers here exist so the shell scripts never pipe ``nft list table`` into
 ``grep -q`` under ``pipefail`` and never parse a neighbouring set by accident.
@@ -7,9 +7,9 @@ Everything is read-only and takes an explicit file or directory; no netlink,
 systemd, or container call is made.
 
 CLI:
-  stage5_nft_state.py sandbox-ifaces --rendered FILE
-  stage5_nft_state.py sandbox-bridges [--sysfs DIR] [--vars FILE] [--count]
-  stage5_nft_state.py table-version --listing FILE --version MARKER
+  nft_state.py sandbox-ifaces --rendered FILE
+  nft_state.py sandbox-bridges [--sysfs DIR] [--vars FILE] [--count]
+  nft_state.py table-version --listing FILE --version MARKER
 
 ``sandbox-ifaces`` returns the declared names from the ``sandbox_ifaces`` set
 only. A set with no ``elements = { ... }`` line (the reviewed empty rendering)
@@ -242,7 +242,7 @@ def main(argv: list[str]) -> int:
         )
         return 0 if owned else 1
     except OSError as exc:
-        print(f"stage5_nft_state=failed reason={exc}", file=sys.stderr)
+        print(f"nft_state=failed reason={exc}", file=sys.stderr)
         return 2
 
 

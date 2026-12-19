@@ -1,9 +1,9 @@
 [Unit]
 Description=Paperclip restricted egress allowlisting proxy
 Documentation=https://github.com/reytech-foundry/paperclip-provisioning
-After=network-online.target paperclip-h4-policy.service
+After=network-online.target paperclip-egress-policy.service
 Wants=network-online.target
-Requires=paperclip-h4-policy.service
+Requires=paperclip-egress-policy.service
 ConditionPathExists={{ restricted_egress_conf_dir }}/proxy.json
 
 [Service]
