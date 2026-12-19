@@ -82,7 +82,9 @@ case("draft_helper_identity", lambda d: d["components"]["helper"]["provenance"].
 print("lock_tamper_tests=pass")
 PY
 # secret and forbidden content scan (split patterns so this script does not self-match)
-if grep -rEn 'clientsecret''_info|clientSecret''File|secret''File|\.sec''ret\b|BEGIN (RSA |EC |OPENSSH )?PRIVATE ''KEY|private_key''_jwt' --include='*.yml' --include='*.j2' --include='*.py' --include='*.md' roles playbooks docs README.md; then
+# `private_key_jwt` is standard protocol vocabulary, so only flag an inline
+# JWT-like value assigned to it rather than the term itself.
+if grep -rEn 'clientsecret''_info|clientSecret''File|secret''File|\.sec''ret\b|BEGIN (RSA |EC |OPENSSH )?PRIVATE ''KEY|private_key''_jwt[^[:alnum:]_]*[:=][^[:alnum:]_]*eyJ' --include='*.yml' --include='*.j2' --include='*.py' --include='*.md' roles playbooks docs README.md; then
   echo "secret-scan: forbidden secret pattern found" >&2; exit 1
 fi
 echo "secret_scan=pass"
