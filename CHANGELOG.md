@@ -80,3 +80,6 @@ All notable changes to this project are documented in this file.
 - Narrows the host-free secret scan so the standard `private_key_jwt`
   protocol term in documentation is not treated as a secret, while still
   flagging an inline JWT-like value assigned to it.
+- Replaces the tracked adapter/runtime-image release verification key
+  (`release/paperclip-podman-adapter-cosign.pub`) and updates both adapter
+  provenance identities in `components.lock.yml` to the new key fingerprint.
