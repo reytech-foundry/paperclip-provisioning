@@ -116,9 +116,9 @@
     - register_token.py
     - render-nft.sh
     - render_nft.py
-    - stage5-policy-cleanup.sh
-    - stage5-policy-prepare.sh
-    - stage5_nft_state.py
+    - policy-cleanup.sh
+    - policy-prepare.sh
+    - nft_state.py
     - validate-rendered.sh
 
 - name: Install the nftables template and local allowlist fixture
@@ -135,7 +135,7 @@
 - name: Install the narrow egress sudoers grant
   ansible.builtin.template:
     src: paperclip-egress.sudoers.j2
-    dest: /etc/sudoers.d/paperclip-h4-egress
+    dest: /etc/sudoers.d/paperclip-egress
     owner: root
     group: root
     mode: "0440"
@@ -164,7 +164,7 @@
           '--other-bridge-ifaces-json', restricted_egress_other_bridge_ifaces | default([]) | to_json]
          + (['--co-located-service'] if (restricted_egress_co_located_service | default(false) | bool) else [])
          + (['--no-other-bridge'] if (restricted_egress_no_other_bridge | default(false) | bool) else [])
-         + (['--replace', '--confirm-replace', 'replace stage5 config'] if (restricted_egress_allow_replace | default(false) | bool) else []) }}
+         + (['--replace', '--confirm-replace', 'replace restricted egress config'] if (restricted_egress_allow_replace | default(false) | bool) else []) }}
   register: restricted_egress_prepare
   changed_when: "'config_changed=1' in restricted_egress_prepare.stdout"
 
@@ -232,8 +232,8 @@
 
 - name: Install the restricted egress policy unit
   ansible.builtin.template:
-    src: paperclip-h4-policy.service.j2
-    dest: /etc/systemd/system/paperclip-h4-policy.service
+    src: paperclip-egress-policy.service.j2
+    dest: /etc/systemd/system/paperclip-egress-policy.service
     owner: root
     group: root
     mode: "0644"
@@ -255,7 +255,7 @@
 
 - name: Enable and load the plan-owned policy table
   ansible.builtin.systemd_service:
-    name: paperclip-h4-policy
+    name: paperclip-egress-policy
     enabled: true
     state: started
 

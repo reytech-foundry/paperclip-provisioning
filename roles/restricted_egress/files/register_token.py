@@ -34,7 +34,7 @@ import sys
 import time
 from pathlib import Path
 
-DEFAULT_FILE = "/etc/paperclip-h4/proxy-tokens.json"
+DEFAULT_FILE = "/etc/paperclip-egress/proxy-tokens.json"
 ATTEMPT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 MIN_TTL = 30

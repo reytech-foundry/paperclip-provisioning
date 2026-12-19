@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Render the Stage 5 nftables template. No netfilter access.
+# Render the restricted egress nftables template. No netfilter access.
 #
 #   render-nft.sh --check [--vars FILE] [--template FILE]
 #   sudo render-nft.sh --apply [--vars FILE] [--template FILE]
 #
 # --check prints the rendered ruleset to stdout and its sha256.
-# --apply writes /etc/paperclip-h4/paperclip-sandbox.nft as root:root 0640.
-# PC_EGRESS_CONF_DIR overrides /etc/paperclip-h4 (offline test tree only).
+# --apply writes /etc/paperclip-egress/paperclip-sandbox.nft as root:root 0640.
+# PC_EGRESS_CONF_DIR overrides /etc/paperclip-egress (offline test tree only).
 set -euo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 TEMPLATE="$SCRIPT_DIR/paperclip-sandbox.nft.in"
-CONF="${PC_EGRESS_CONF_DIR:-/etc/paperclip-h4}"
+CONF="${PC_EGRESS_CONF_DIR:-/etc/paperclip-egress}"
 VARS_FILE="$CONF/vars.env"
 OUTPUT="$CONF/paperclip-sandbox.nft"
 MODE=""

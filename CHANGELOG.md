@@ -70,3 +70,10 @@ All notable changes to this project are documented in this file.
   restricted egress enabled reports `changed=0` without staging-file churn.
   Adds host-free regression coverage for unchanged/changed render semantics and
   retains stale temporary-file cleanup for interrupted earlier runs.
+- Neutralizes the restricted egress helper layout, status tokens and
+  documentation to stable public names (helpers under
+  `/usr/local/lib/paperclip-egress/`, config under `/etc/paperclip-egress/`,
+  `/etc/sudoers.d/paperclip-egress`, `paperclip-egress-policy.service`, and
+  neutral helper filenames) and documents that hosts reused from an earlier
+  unreleased candidate must remove those pre-release artifacts before
+  running `playbooks/install.yml`.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT-0
 #
-# REYA-275 - per-attempt host-netns bridge helper for the Stage 5
+# Per-attempt host-netns bridge helper for the restricted egress
 # `restricted_egress` profile.
 #
 # The unprivileged Paperclip adapter invokes this exact command through its
@@ -27,7 +27,7 @@
 # the namespace. The container must then be created and started with
 # `--network=host` through the `podman` subcommand, which runs
 # `nsenter --net=/run/netns/<bridge> setpriv --reuid <service-user> podman ...`.
-# That is the Stage 6 mechanism: the workload shares the disposable namespace,
+# That is the netns attach mechanism: the workload shares the disposable namespace,
 # not the real host network namespace.
 #
 # `--mode bridge_name` keeps the pre-amendment behavior (bridge only, container
@@ -64,8 +64,8 @@ SETPRIV_BIN="${ATTEMPT_BRIDGE_SETPRIV:-setpriv}"
 PODMAN_BIN="${ATTEMPT_BRIDGE_PODMAN:-/usr/bin/podman}"
 SERVICE_USER="${ATTEMPT_BRIDGE_SERVICE_USER:-paperclip}"
 NETNS_DIR="${ATTEMPT_BRIDGE_NETNS_DIR:-/run/netns}"
-TOKEN_HELPER="${ATTEMPT_BRIDGE_TOKEN_HELPER:-/usr/local/lib/paperclip-h4/register_token.py}"
-TOKEN_FILE="${ATTEMPT_BRIDGE_TOKEN_FILE:-/etc/paperclip-h4/proxy-tokens.json}"
+TOKEN_HELPER="${ATTEMPT_BRIDGE_TOKEN_HELPER:-/usr/local/lib/paperclip-egress/register_token.py}"
+TOKEN_FILE="${ATTEMPT_BRIDGE_TOKEN_FILE:-/etc/paperclip-egress/proxy-tokens.json}"
 PROXY_UNIT="allowlist-proxy.service"
 BRIDGE_RE='^pc-eg-[a-f0-9]{8}$'
 NETNS_RE='^pc-eg-[A-Fa-f0-9]{8}$'

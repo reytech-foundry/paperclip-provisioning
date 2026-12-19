@@ -2,7 +2,7 @@
 #
 # RENDER_REQUIRED=1  -- do not load this template directly.
 #
-# Stage 5 / H4 plan-owned nftables backstop. This file uses at-sign delimited placeholders
+# Plan-owned nftables backstop for restricted egress. This file uses at-sign delimited placeholders
 # and documentation ranges only. Render it with nftables/render-nft.sh from a
 # root-only vars file during an approved apply window. Unrendered placeholder
 # text makes nft fail, which is the intended fail-closed behavior.
@@ -329,20 +329,20 @@ table inet paperclip_restricted_egress {
 		ip daddr @agw_v4 tcp dport @agw_ports counter name pc_eg_allow_agentgateway accept comment "paperclip-egress-v1 allow-agentgateway-v4"
 		ip6 daddr @agw_v6 tcp dport @agw_ports counter name pc_eg_allow_agentgateway accept comment "paperclip-egress-v1 allow-agentgateway-v6"
 
-		# H4: established/related return traffic from the proxy to a sandbox
+		# Restricted egress: established/related return traffic from the proxy to a sandbox
 		# client CIDR is permitted before the non-global deny. This is return-only:
 		# a proxy-originated new connection into a sandbox is not matched here and
 		# still hits the non-global drop below.
 		ip daddr @sandbox_v4 ct state established,related counter name pc_eg_proxy_return accept comment "paperclip-egress-v1 proxy-return-sandbox-v4"
 		ip6 daddr @sandbox_v6 ct state established,related counter name pc_eg_proxy_return accept comment "paperclip-egress-v1 proxy-return-sandbox-v6"
 
-		# H4: the exact co-located pins and the sandbox return accepts above are
+		# Restricted egress: the exact co-located pins and the sandbox return accepts above are
 		# the only non-global destinations the proxy may reach. Every other
 		# non-global destination is dropped before the reviewed external accept.
 		ip daddr @non_global_v4 counter name pc_eg_proxy_deny drop comment "paperclip-egress-v1 proxy-non-global-v4"
 		ip6 daddr @non_global_v6 counter name pc_eg_proxy_deny drop comment "paperclip-egress-v1 proxy-non-global-v6"
 
-		# H4: one reviewed external rule for the proxy UID. The chain already
+		# Restricted egress: one reviewed external rule for the proxy UID. The chain already
 		# returned for every non-proxy socket. TLS/SNI, the name allowlist, and
 		# the non-global deny above are the external containment; there is
 		# deliberately no port-80 rule.

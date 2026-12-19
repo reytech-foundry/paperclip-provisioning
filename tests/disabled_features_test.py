@@ -341,18 +341,18 @@ def main():
     restricted_cfg = json.loads(restricted_text)
     assert restricted_cfg["networkMode"] == "restricted_egress"
     assert restricted_cfg["restrictedEgress"] == {
-        "policyGatePath": "/usr/local/lib/paperclip-h4/policy-gate.sh",
-        "varsPath": "/etc/paperclip-h4/vars.env",
+        "policyGatePath": "/usr/local/lib/paperclip-egress/policy-gate.sh",
+        "varsPath": "/etc/paperclip-egress/vars.env",
         "proxyUser": "paperclip-egress",
         "proxyPort": 3128,
         "bridgeSubnet": "10.88.0.0/29",
         "bridgeGateway": "10.88.0.1",
         "bridgeOwner": "helper",
-        "bridgeHelperPath": "/usr/local/lib/paperclip-h4/attempt-bridge.sh",
+        "bridgeHelperPath": "/usr/local/lib/paperclip-egress/attempt-bridge.sh",
         "attachMode": "netns",
         "netnsDir": "/run/netns",
         "tokenPython": "/usr/bin/python3",
-        "tokenHelperPath": "/usr/local/lib/paperclip-h4/register_token.py",
+        "tokenHelperPath": "/usr/local/lib/paperclip-egress/register_token.py",
         "tokenTtlSeconds": 900,
         "noProxy": "127.0.0.1,localhost",
         "elevation": ["sudo", "-n"],

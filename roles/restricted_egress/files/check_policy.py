@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the loaded Stage 5 policy table (text or nft JSON).
+"""Validate the loaded restricted egress policy table (text or nft JSON).
 
 Exit 0 only when the plan-owned table is present and its normalized content is
 *exactly* the reviewed policy: the same sets *and their element contents*, the
@@ -9,7 +9,7 @@ counters, sets, or rules are rejected, so appending an `accept`,
 comment-spoofing a drop, widening a proxy allow set, or dropping a base-chain
 hook fails closed.
 
-Exit 78 on any mismatch. The adapter maps 78 to `stage5_policy_missing` and
+Exit 78 on any mismatch. The adapter maps 78 to `restricted_egress_policy_missing` and
 must not start a `restricted_egress` workload.
 
 Input:
@@ -957,11 +957,11 @@ def main(argv: list[str]) -> int:
         else:
             checks = check_text(raw, expected_sets, expected_uid)
     except (OSError, json.JSONDecodeError, Invalid) as exc:
-        print(f"stage5_policy=failed reason={exc}")
+        print(f"restricted_egress_policy=failed reason={exc}")
         print("gate=fail")
         return 78
 
-    print("stage5_policy=present")
+    print("restricted_egress_policy=present")
     print(f"table=inet {TABLE}")
     print(f"version={VERSION}")
     for check in checks:

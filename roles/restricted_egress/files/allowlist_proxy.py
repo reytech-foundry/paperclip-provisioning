@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Allowlisting egress proxy for the Stage 5 `restricted_egress` profile.
+"""Allowlisting egress proxy for the restricted egress (`restricted_egress`) profile.
 
 This is a reference implementation of the contract in `design.md`. It is
 deliberately small and stdlib-only so its deny/pin behavior is auditable. A
@@ -25,7 +25,7 @@ Invariants implemented here:
   * every new destination is re-authorized, so there is no per-attempt bypass.
 
 Usage:
-  allowlist_proxy.py --config /etc/paperclip-h4/proxy.json
+  allowlist_proxy.py --config /etc/paperclip-egress/proxy.json
 """
 
 from __future__ import annotations
@@ -166,7 +166,7 @@ class Config:
     require_auth: bool = True
     allow_wildcards: bool = False
     log_targets: bool = False
-    auth_token_file: str = "/etc/paperclip-h4/proxy-tokens.json"
+    auth_token_file: str = "/etc/paperclip-egress/proxy-tokens.json"
     resolver: tuple[str, ...] = ()
     hard_deny: tuple[ipaddress._BaseNetwork, ...] = ()
     deny: tuple[ipaddress._BaseNetwork, ...] = ()
@@ -281,7 +281,7 @@ def load_config(path: str) -> Config:
             )
         )
 
-    token_file = str(raw.get("auth_token_file", "/etc/paperclip-h4/proxy-tokens.json"))
+    token_file = str(raw.get("auth_token_file", "/etc/paperclip-egress/proxy-tokens.json"))
     if not token_file.startswith("/"):
         raise ConfigError("auth_token_file must be an absolute path")
 
@@ -1021,7 +1021,7 @@ async def serve(config: Config, policy: Policy) -> None:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="/etc/paperclip-h4/proxy.json")
+    parser.add_argument("--config", default="/etc/paperclip-egress/proxy.json")
     parser.add_argument("--log-level", default="INFO")
     parser.add_argument(
         "--check-config",
