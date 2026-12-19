@@ -36,14 +36,14 @@ components:
     archive:
       url: "https://github.com/reytech-foundry/keycloak-mcp-helper/releases/download/v1.0.0/keycloak-mcp-helper-1.0.0.tgz"
       filename: "keycloak-mcp-helper-1.0.0.tgz"
-      sha256: "d0e573ac6af6b1bcfdbce83bc733f04196e81e6312e5d99b965b3ab238e42d10"
+      sha256: "55fa968e997289161ce9ff5af11bc0e6a63ebc5945a5485de5b96313850e3f91"
     source:
-      commit: "1aba67d88bee3ed49d1bae3cc58c5b008dbea4f3"
-      archive_sha256: "c7047c820ae55887666dd5592c8f1ae8d8f56170b01706111e572352bc522168"
+      commit: "d8e1c921962b1996d999c32d4d309689f27b03ef"
+      archive_sha256: "c1c6810064fd5a1176b3abff3c09ae7faed7cbe292cb1e692a3a136a388033c9"
     provenance:
       repository: "reytech-foundry/keycloak-mcp-helper"
       workflow: ".github/workflows/release.yml"
-      identity: "key:release/cosign.pub@sha256:261b713669885c9664a3002f69b672ed1e14b1f8073c32405698cb768db2d325"
+      identity: "key:release/cosign.pub@sha256:37f13c9dc614ae278201fe89850254f4c295742ee926daf022ea38be0bbb1cf2"
       bundle_filename: "keycloak-mcp-helper-1.0.0.tgz.sigstore.json"
     installed_in_image: "/opt/keycloak-mcp-helper"
     installed_inventory_sha256: "5239d95c57065ddc20a266f6b57fde26ebe17fc550682309b23b4d75c29772db"
