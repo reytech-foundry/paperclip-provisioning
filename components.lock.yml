@@ -8,66 +8,66 @@ components:
     name: paperclip-podman-environment
     plugin_id: paperclip.podman-environment
     driver: paperclip-podman
-    version: "1.0.0"
+    version: "1.0.4"
     repository: "https://github.com/reytech-foundry/paperclip-podman-adapter"
-    release_tag: "v1.0.0"
+    release_tag: "v1.0.4"
     archive:
-      url: "https://github.com/reytech-foundry/paperclip-podman-adapter/releases/download/v1.0.0/paperclip-podman-environment-1.0.0.tar.gz"
-      filename: "paperclip-podman-environment-1.0.0.tar.gz"
-      sha256: "d2ee2abc3941122ea9257aa592f88f426bb06ce8c5496c10c80d56406536bda8"
+      url: "https://github.com/reytech-foundry/paperclip-podman-adapter/releases/download/v1.0.4/paperclip-podman-environment-1.0.4.tar.gz"
+      filename: "paperclip-podman-environment-1.0.4.tar.gz"
+      sha256: "c103d7f85189b09ba404a0ee8dfe0220f057f2dc8b9ebccd201e5313e47bf844"
     source:
-      commit: "c7c9c06e9a32a511fc6af2cd68953820510e3aab"
-      archive_filename: "paperclip-podman-adapter-source-c7c9c06e9a32.tar.gz"
-      archive_sha256: "f4d9aa570896904f0846a2853202943b0f80df764256f320049127050a4cbd64"
+      commit: "315ad39fa09b70358a36ac43b4752ba81a85e5e4"
+      archive_filename: "paperclip-podman-adapter-source-315ad39fa09b.tar.gz"
+      archive_sha256: "0d0ffab76427566997830373da9f6e11bd78e7403205c23d278f3028930f4f4d"
     provenance:
       repository: "reytech-foundry/paperclip-podman-adapter"
       workflow: ".github/workflows/release.yml"
       identity: "key:release/paperclip-podman-adapter-cosign.pub@sha256:5ea25bf3571479ae087df7b56c63fbc896121f4b710ffc8957123baf91602008"
-      bundle_filename: "paperclip-podman-environment-1.0.0.sigstore.json"
-      bundle_sha256: "f85baf71f012ec31fd61f908863011622701c8efface031da7b04685eb33e683"
-      attestation_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/84231903"
-      release_workflow_run_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/actions/runs/50649134393"
+      bundle_filename: "paperclip-podman-environment-1.0.4.sigstore.json"
+      bundle_sha256: "69e8bf68bf282190f00c3ac665a70a27ca6c91beba5b59206419d243c19870f0"
+      attestation_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/84305256"
+      release_workflow_run_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/actions/runs/50686097007"
     release_files:
       release_manifest:
         filename: "release-manifest.json"
-        sha256: "b78bda1ddf99e2e26cce884de5fd27838440d1e4608e75bd2c7b935829d2238d"
+        sha256: "671aeaa472b083519da155c70f879dc80d1f59a8291ce17ab60f10593f4c1499"
       versions:
         filename: "versions.txt"
-        sha256: "c6362e15c49b4947bc0cfd1a4773c4e7e36184d3a087e19a386a7c8ca650ded9"
+        sha256: "8b88626ed4b41798939cdedf4c74d42cca39e4c5da8e58410f97baca25a2ca57"
       checksums:
         filename: "SHA256SUMS"
-        sha256: "14b50b51262193fd44a0914f8c35b06bc78a2cb190353e8c250510044959206f"
+        sha256: "230d79de5c3fba305f2b6661ad33e5b3ac0f15e6e275c2a009291a5d9a0bc41c"
       public_key:
         filename: "paperclip-podman-adapter-cosign.pub"
         sha256: "5ea25bf3571479ae087df7b56c63fbc896121f4b710ffc8957123baf91602008"
     runtime_image:
       repository: "ghcr.io/reytech-foundry/paperclip-podman-runtime"
-      tag: "v1.0.0"
-      digest: "sha256:304ccf2b318c1611c32e4eb732ee08d00ed55ad2e901169e5886d6df0d32fa8f"
+      tag: "v1.0.4"
+      digest: "sha256:f2c4614cab0eb27b1e86ce736bbd003896a7ba1171991bdb5dc90a354f83468e"
       platform: "linux/amd64"
       provenance_identity: "key:release/paperclip-podman-adapter-cosign.pub@sha256:5ea25bf3571479ae087df7b56c63fbc896121f4b710ffc8957123baf91602008"
       sbom_format: "cyclonedx-json"
-      sbom_sha256: "a05f9aa45b6f77f85ad149667973739b0630d3f2cf90049e788ff5057544938a"
-      provenance_attestation_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/84231681"
+      sbom_sha256: "ba35346c81de954cfd388a98bd32a3b0f9f49bcb98e35a3be457c448ba523da7"
+      provenance_attestation_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/84305037"
       helper_inventory_sha256: "5239d95c57065ddc20a266f6b57fde26ebe17fc550682309b23b4d75c29772db"
       installed_inventory_sha256: "321ad91eb09ceb3c14a42813ea6ae64cb106e3b596b4a05fa57dbcf8f3857deb"
   helper:
     name: keycloak-mcp-helper
-    version: "1.0.0"
+    version: "1.0.1"
     repository: "https://github.com/reytech-foundry/keycloak-mcp-helper"
-    release_tag: "v1.0.0"
+    release_tag: "v1.0.1"
     archive:
-      url: "https://github.com/reytech-foundry/keycloak-mcp-helper/releases/download/v1.0.0/keycloak-mcp-helper-1.0.0.tgz"
-      filename: "keycloak-mcp-helper-1.0.0.tgz"
-      sha256: "916d248f5e14924f246302982a697b77b212eeba935ac2b45f60d10e0bd230f0"
+      url: "https://github.com/reytech-foundry/keycloak-mcp-helper/releases/download/v1.0.1/keycloak-mcp-helper-1.0.1.tgz"
+      filename: "keycloak-mcp-helper-1.0.1.tgz"
+      sha256: "2f2120d7bb0ac9873864696bff5db004bd34fbb5499074fffaf3e2d6d35029d4"
     source:
-      commit: "4e574ae3f6f5c275a5d50d90bf7c575b1e91aaa5"
+      commit: "51e94ef0d2f0f1c1ef545b2e8e08f04f73190c49"
     provenance:
       repository: "reytech-foundry/keycloak-mcp-helper"
       workflow: ".github/workflows/release.yml"
       identity: "key:release/cosign.pub@sha256:37f13c9dc614ae278201fe89850254f4c295742ee926daf022ea38be0bbb1cf2"
-      bundle_filename: "keycloak-mcp-helper-1.0.0.tgz.sigstore.json"
-      bundle_sha256: "fd6f6479f7a6df5ffb50bb110af7d3a65817d178fd0115542e2a6ffd151d022a"
+      bundle_filename: "keycloak-mcp-helper-1.0.1.tgz.sigstore.json"
+      bundle_sha256: "63210d9aa8f1879f160e897dc0612f9782fdf6b050ae739b997f440fb5a45a01"
     installed_in_image: "/opt/keycloak-mcp-helper"
     installed_inventory_sha256: "5239d95c57065ddc20a266f6b57fde26ebe17fc550682309b23b4d75c29772db"
 compatible:
