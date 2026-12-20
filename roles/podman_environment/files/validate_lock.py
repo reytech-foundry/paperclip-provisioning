@@ -54,6 +54,14 @@ def main():
             fail(f"adapter provenance.{k} missing")
     if any(t in (prov["identity"] + prov["bundle_filename"]).lower() for t in ("draft", "local-draft", "local_key")):
         fail("adapter provenance records a draft-local identity")
+    if not SHA.match(str(prov.get("bundle_sha256", ""))):
+        fail("adapter provenance.bundle_sha256 missing or malformed")
+    for key in ("release_manifest", "versions", "checksums", "public_key"):
+        item = adapter.get("release_files", {}).get(key, {})
+        if not item.get("filename") or not SHA.match(str(item.get("sha256", ""))):
+            fail(f"adapter release_files.{key} is missing or malformed")
+    if adapter["release_files"]["public_key"]["sha256"] != prov["identity"].rsplit("sha256:", 1)[-1]:
+        fail("adapter public key digest does not match provenance identity")
     img = adapter.get("runtime_image", {})
     check_url("https://" + str(img.get("repository", "")), "adapter.runtime_image.repository")
     if not DIGEST.match(str(img.get("digest", ""))):
@@ -62,6 +70,14 @@ def main():
         fail("runtime image platform must be linux/amd64")
     if not SHA.match(str(img.get("helper_inventory_sha256", ""))):
         fail("runtime image helper_inventory_sha256 missing")
+    if not SHA.match(str(img.get("installed_inventory_sha256", ""))):
+        fail("runtime image installed_inventory_sha256 missing")
+    if not SHA.match(str(img.get("sbom_sha256", ""))):
+        fail("runtime image sbom_sha256 missing")
+    if img.get("sbom_format") != "cyclonedx-json":
+        fail("runtime image sbom_format must be cyclonedx-json")
+    if not str(img.get("provenance_attestation_url", "")).startswith("https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/"):
+        fail("runtime image provenance_attestation_url is missing or not canonical")
     if not isinstance(img.get("provenance_identity"), str) or not img["provenance_identity"]:
         fail("runtime image provenance_identity missing")
     if any(t in img["provenance_identity"].lower() for t in ("draft", "local-draft", "local_key")):
@@ -81,8 +97,12 @@ def main():
             fail(f"helper provenance.{k} missing")
     if any(t in (hprov["identity"] + hprov["bundle_filename"]).lower() for t in ("draft", "local-draft", "local_key")):
         fail("helper provenance records a draft-local identity")
+    if not SHA.match(str(hprov.get("bundle_sha256", ""))):
+        fail("helper provenance.bundle_sha256 missing or malformed")
     if not SHA.match(str(helper.get("installed_inventory_sha256", ""))):
         fail("helper installed_inventory_sha256 missing")
+    if helper["installed_inventory_sha256"] != img.get("helper_inventory_sha256"):
+        fail("helper installed inventory does not match runtime image helper inventory")
     compat = lock.get("compatible")
     if not isinstance(compat, dict):
         fail("compatible block missing")
