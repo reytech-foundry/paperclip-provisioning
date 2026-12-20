@@ -1,0 +1,90 @@
+name: Policy
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: policy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conventional-pr-title:
+    name: Conventional PR title
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Validate pull request title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+          pattern='^(feat|fix|chore|docs|refactor|test|ci|build|perf|revert)(\([a-z0-9._/-]+\))?!?: .+'
+          if ! [[ "$PR_TITLE" =~ $pattern ]]; then
+            echo "::error::PR title must be a Conventional Commit title, for example: fix(deps): ... or feat(helper): ..."
+            printf 'Got: %s\n' "$PR_TITLE"
+            exit 1
+          fi
+          if [[ ${#PR_TITLE} -gt 120 ]]; then
+            echo "::error::PR title is longer than 120 characters"
+            exit 1
+          fi
+          echo "Conventional PR title: ok"
+
+  pinned-actions-and-no-overwrite:
+    name: Pinned actions and no-overwrite
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Enforce workflow pinning and no-overwrite conventions
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          root = pathlib.Path(".github/workflows")
+          files = sorted(list(root.glob("*.yml")) + list(root.glob("*.yaml")))
+          if not files:
+              print("no workflow files found")
+              sys.exit(0)
+
+          uses_re = re.compile(r'^\s*(?:-\s+)?uses:\s*([^\s#]+)')
+          pin_re = re.compile(r'^(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@]+)?)@[0-9a-f]{40}$')
+          overwrite_flag = "-" * 2 + "clobber"
+          overwrite_re = re.compile(re.escape(overwrite_flag) + r'\b')
+          failures = []
+
+          for path in files:
+              for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                  match = uses_re.match(line)
+                  if match:
+                      ref = match.group(1).strip().strip("\"'")
+                      if ref.startswith("./"):
+                          pass
+                      elif ref.startswith("docker://"):
+                          if "@sha256:" not in ref:
+                              failures.append(f"{path}:{lineno}: container action is not digest-pinned: {ref}")
+                      elif not pin_re.match(ref):
+                          failures.append(f"{path}:{lineno}: action is not pinned to a full commit SHA: {ref}")
+                  if overwrite_re.search(line):
+                      failures.append(f"{path}:{lineno}: forbidden overwrite flag {overwrite_flag}")
+
+          if failures:
+              for failure in failures:
+                  print(f"::error::{failure}")
+              sys.exit(1)
+
+          print(f"checked {len(files)} workflow files: pinned actions and no-overwrite conventions hold")
+          PY
