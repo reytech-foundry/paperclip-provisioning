@@ -210,7 +210,7 @@ jobs:
             "$ASSETS_DIR/versions.txt"; do
             gh attestation verify "$subject" \
               --repo reytech-foundry/paperclip-podman-adapter \
-              --signer-workflow "https://github.com/reytech-foundry/paperclip-podman-adapter/.github/workflows/release.yml"
+              --signer-workflow "reytech-foundry/paperclip-podman-adapter/.github/workflows/release.yml"
           done
           image_ref="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["adapter"]["runtime_image"]["repository"] + "@" + json.load(open(sys.argv[1]))["adapter"]["runtime_image"]["digest"])' "$WORK/verified.json")"
           if [ -n "${GHCR_READ_TOKEN:-}" ]; then
