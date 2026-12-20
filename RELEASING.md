@@ -112,14 +112,16 @@ with cancellation disabled, it:
 A new helper is never promoted directly into provisioning by itself; it arrives
 only with the adapter/runtime image release whose lock and installed inventory
 contain that exact helper. For initial coordinated staging only, the verified
-unpublished adapter draft and a read-only GHCR credential may be used (set the
-optional `GHCR_READ_TOKEN` secret; the lock still records only the final
+unpublished adapter draft may be used (the lock still records only the final
 canonical public URLs and exact digests). Mirrors are never recorded in the
 lock. The receiver token requests `contents: write`, `pull-requests: write` and
 `attestations: read` for the scoped `reytech-release-automation` App; the
 App installation must grant **Attestations: Read** (the adapter receiver needs
-the same permission). If the GHCR package is private during staging, supply the
-read-only credential; later releases use the public package.
+the same permission). While the GHCR package is private during staging, the
+promotion job reads the immutable image with its own `GITHUB_TOKEN`
+(`packages: read`); add `paperclip-provisioning` with **Read** under the
+package's **Manage Actions access** (no PAT or extra secret is needed). Later
+releases use the public package.
 
 ## Required checks for dependency pull requests
 
