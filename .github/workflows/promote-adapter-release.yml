@@ -32,6 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      packages: read
     steps:
       - name: Validate dispatch payload and determine source tag
         id: select
@@ -194,8 +195,8 @@ jobs:
       - name: Verify adapter file provenance and runtime image signature, SBOM and SLSA provenance
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
-          GHCR_READ_USER: ${{ vars.GHCR_READ_USER }}
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_USER: ${{ github.actor }}
           WORK: ${{ steps.release.outputs.WORK }}
           ASSETS_DIR: ${{ steps.release.outputs.ASSETS_DIR }}
           VERSION: ${{ steps.release.outputs.VERSION }}
@@ -213,9 +214,16 @@ jobs:
               --signer-workflow "reytech-foundry/paperclip-podman-adapter/.github/workflows/release.yml"
           done
           image_ref="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["adapter"]["runtime_image"]["repository"] + "@" + json.load(open(sys.argv[1]))["adapter"]["runtime_image"]["digest"])' "$WORK/verified.json")"
-          if [ -n "${GHCR_READ_TOKEN:-}" ]; then
-            printf '%s' "$GHCR_READ_TOKEN" | "$COSIGN_BIN" login ghcr.io -u "${GHCR_READ_USER:-x-access-token}" --password-stdin
+          if [ -z "${GHCR_TOKEN:-}" ]; then
+            echo "::error::workflow token is unavailable for GHCR image verification"
+            exit 1
           fi
+          docker_config_dir="$RUNNER_TEMP/ghcr-docker-config"
+          mkdir -p "$docker_config_dir"
+          chmod 700 "$docker_config_dir"
+          export DOCKER_CONFIG="$docker_config_dir"
+          trap 'rm -rf "$docker_config_dir"' EXIT
+          printf '%s' "$GHCR_TOKEN" | "$COSIGN_BIN" login ghcr.io -u "$GHCR_USER" --password-stdin
           "$COSIGN_BIN" verify --key release/paperclip-podman-adapter-cosign.pub \
             --insecure-ignore-tlog=true "$image_ref"
           cosign_log="$WORK/image-sbom-attestation.log"
