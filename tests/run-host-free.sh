@@ -71,7 +71,7 @@ def case(name, mutate):
 case("archive_sha_missing", lambda d: d["components"]["adapter"]["archive"].pop("sha256"))
 case("archive_sha_malformed", lambda d: d["components"]["adapter"]["archive"].update(sha256="sha256:" + "0"*64))
 case("runtime_digest_missing", lambda d: d["components"]["adapter"]["runtime_image"].pop("digest"))
-case("mutable_url", lambda d: d["components"]["adapter"]["archive"].update(url=d["components"]["adapter"]["archive"]["url"].replace("v1.0.0", "main")))
+case("mutable_url", lambda d: d["components"]["adapter"]["archive"].update(url=d["components"]["adapter"]["archive"]["url"].replace(d["components"]["adapter"]["release_tag"], "main")))
 case("short_commit", lambda d: d["components"]["adapter"]["source"].update(commit="a16d4b2"))
 case("local_scheme", lambda d: d["components"]["helper"]["archive"].update(url="local-draft://keycloak-mcp-helper-1.0.0.tgz"))
 case("wrong_platform", lambda d: d["components"]["adapter"]["runtime_image"].update(platform="linux/arm64"))

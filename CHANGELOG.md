@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.0.1](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.0...v1.0.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **release:** use host-relative adapter signer workflow ([e94f526](https://github.com/reytech-foundry/paperclip-provisioning/commit/e94f5267abe82685b790a3df297eeb4e9cd27069))
+* **release:** use host-relative attestation signer workflow ([5ef1d39](https://github.com/reytech-foundry/paperclip-provisioning/commit/5ef1d39439b0771a0faefb0ce3fe9f5558911817))
+* **release:** use host-relative attestation signer workflows ([57d5afb](https://github.com/reytech-foundry/paperclip-provisioning/commit/57d5afb88f50e6d8e900249190c373dccbd9ba55))
+* **release:** use host-relative attestation signer workflows ([9668f74](https://github.com/reytech-foundry/paperclip-provisioning/commit/9668f74f560671a82bc56bf8c082a8d55327ce2a))
+
 ## 1.0.0 (2026-12-20)
 
 

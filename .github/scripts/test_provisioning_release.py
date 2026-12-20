@@ -102,7 +102,7 @@ class LockTests(unittest.TestCase):
     def test_lock_roundtrip_and_valid(self):
         lock = pr.load_lock(ROOT)
         self.assertEqual(pr.render_lock(lock), (ROOT / "components.lock.yml").read_text(encoding="utf-8"))
-        pr.verify_lock_content(ROOT, lock, "v1.0.0")
+        pr.verify_lock_content(ROOT, lock, lock["release"])
 
     def test_lock_tamper_cases(self):
         base = pr.load_lock(ROOT)
@@ -117,7 +117,23 @@ class LockTests(unittest.TestCase):
             doc = copy.deepcopy(base)
             mutate(doc)
             with self.assertRaises(pr.ToolError):
-                pr.verify_lock_content(ROOT, doc, "v1.0.0")
+                pr.verify_lock_content(ROOT, doc, base["release"])
+
+
+class ChangelogTests(unittest.TestCase):
+    def test_accepts_linked_and_plain_headings(self):
+        with tempfile.TemporaryDirectory() as td:
+            changelog = Path(td) / "CHANGELOG.md"
+            for heading in (
+                "## [1.0.1](https://example.com/compare/v1.0.0...v1.0.1)",
+                "## [v1.0.1](https://example.com/compare/v1.0.0...v1.0.1)",
+                "## 1.0.1 (2026-12-20)",
+            ):
+                changelog.write_text(f"# Changelog\n\n{heading}\n\n### Fixes\n", encoding="utf-8")
+                pr.assert_changelog(changelog, "v1.0.1")
+            changelog.write_text("## 1.0.0 (2026-12-20)\n", encoding="utf-8")
+            with self.assertRaises(pr.ToolError):
+                pr.assert_changelog(changelog, "v1.0.1")
 
 
 class ArchiveTests(unittest.TestCase):
@@ -126,6 +142,8 @@ class ArchiveTests(unittest.TestCase):
             tmp = Path(td)
             repo = make_mini_repo(tmp)
             lock = pr.load_lock(repo)
+            tag = lock["release"]
+            version = tag.lstrip("v")
             out = tmp / "out"
             archive1, listing = pr.build_archive_bytes(repo)
             archive2, _ = pr.build_archive_bytes(repo)
@@ -134,34 +152,34 @@ class ArchiveTests(unittest.TestCase):
             self.assertIn("provisioning/components.lock.yml", listing)
             self.assertIn("provisioning/release/paperclip-podman-adapter-cosign.pub", listing)
             source = "d" * 40
-            pr.command_package(type("A", (), {"repo_root": str(repo), "out": str(out), "version": "1.0.0", "tag": "v1.0.0", "source_sha": source, "short_sha": source[:12]})())
-            self.assertEqual(sorted(p.name for p in out.iterdir()), sorted(pr.expected_asset_names("1.0.0")))
+            pr.command_package(type("A", (), {"repo_root": str(repo), "out": str(out), "version": version, "tag": tag, "source_sha": source, "short_sha": source[:12]})())
+            self.assertEqual(sorted(p.name for p in out.iterdir()), sorted(pr.expected_asset_names(version)))
             checks = (out / "SHA256SUMS").read_text().splitlines()
             self.assertEqual(len(checks), 2)
-            self.assertTrue(checks[0].endswith("  paperclip-provisioning-1.0.0.tar.gz"))
+            self.assertTrue(checks[0].endswith(f"  paperclip-provisioning-{version}.tar.gz"))
             self.assertTrue(checks[1].endswith("  release-manifest.json"))
-            archive = out / "paperclip-provisioning-1.0.0.tar.gz"
+            archive = out / f"paperclip-provisioning-{version}.tar.gz"
             manifest = json.loads((out / "release-manifest.json").read_text())
             self.assertEqual(manifest["componentsLock"]["sha256"], hashlib.sha256((repo / "components.lock.yml").read_bytes()).hexdigest())
             self.assertEqual(manifest["components"]["adapter"]["runtimeImage"]["digest"], lock["components"]["adapter"]["runtime_image"]["digest"])
             self.assertEqual(manifest["components"]["adapter"]["sourceCommit"], lock["components"]["adapter"]["source"]["commit"])
-            pr.verify_assets_dir(out, "1.0.0", "v1.0.0", repo)
+            pr.verify_assets_dir(out, version, tag, repo)
             # tamper archive
             original = archive.read_bytes()
             archive.write_bytes(original + b"x")
             with self.assertRaises(pr.ToolError):
-                pr.verify_assets_dir(out, "1.0.0", "v1.0.0", repo)
+                pr.verify_assets_dir(out, version, tag, repo)
             archive.write_bytes(original)
             # extra file fails exact inventory
             (out / "extra.txt").write_text("x")
             with self.assertRaises(pr.ToolError):
-                pr.verify_assets_dir(out, "1.0.0", "v1.0.0", repo)
+                pr.verify_assets_dir(out, version, tag, repo)
             (out / "extra.txt").unlink()
             # swapped checksum order fails
             lines = (out / "SHA256SUMS").read_text().splitlines()
             (out / "SHA256SUMS").write_text("\n".join(reversed(lines)) + "\n")
             with self.assertRaises(pr.ToolError):
-                pr.verify_assets_dir(out, "1.0.0", "v1.0.0", repo)
+                pr.verify_assets_dir(out, version, tag, repo)
 
     def test_archive_audit_rejects_forbidden_links_and_traversal(self):
         def make_tar(entries):
