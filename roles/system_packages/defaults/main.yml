@@ -25,7 +25,7 @@ system_packages_base:
   - slirp4netns
   - uidmap
 system_packages_state: present
-system_packages_cosign_version: "3.1.6"
+system_packages_cosign_version: "2.5.2"
 system_packages_cosign_asset: "cosign-linux-amd64"
-system_packages_cosign_sha256: "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
+system_packages_cosign_sha256: "bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734"
 system_packages_cosign_bin: /usr/local/bin/cosign

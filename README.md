@@ -21,11 +21,14 @@ starts at `v1.0.0`. MIT is the only license.
 - Ansible installed from `requirements/python.txt` inside the virtualenv.
 - DNS records for the Paperclip, Keycloak and Agentgateway domains.
 - DNS/HTTP port 80 reachable for the ACME webroot challenge.
-- The playbook installs pinned `cosign` v3.1.6 (SHA-256 verified) to
-  `/usr/local/bin/cosign` on the target; no manual cosign installation is
-  required. If you install it manually instead, use the official
-  `cosign-linux-amd64` asset from the `sigstore/cosign` `v3.1.6` release and
-  verify its SHA-256 before placing it at `/usr/local/bin/cosign`.
+- The playbook installs pinned `cosign` v2.5.2 (SHA-256
+  `bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734`
+  verified) to `/usr/local/bin/cosign` on the target; no manual cosign
+  installation is required. This pin matches the legacy `.sig`/`.att` runtime
+  image signature format produced by the adapter release pipeline. If you
+  install it manually instead, use the official `cosign-linux-amd64` asset from
+  the `sigstore/cosign` `v2.5.2` release and verify its SHA-256 before placing
+  it at `/usr/local/bin/cosign`.
 
 ## Quick start
 

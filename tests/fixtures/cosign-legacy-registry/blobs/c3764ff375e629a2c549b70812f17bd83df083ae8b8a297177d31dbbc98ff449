@@ -1,0 +1,1 @@
+{"critical":{"identity":{"docker-reference":"127.0.0.1:5000/fixture"},"image":{"docker-manifest-digest":"sha256:bd7b2ffebb1cde9d4e9a86d128bf27d67c897745d7c4fd0c6f74a1fbc5eb3ac5"},"type":"cosign container image signature"},"optional":null}
