@@ -2,6 +2,29 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.0.0 (2026-12-20)
+
+
+### Features
+
+* **components:** add adapter release promotion receiver with atomic lock PR ([bf25cfe](https://github.com/reytech-foundry/paperclip-provisioning/commit/bf25cfe5294e92b91e4541bfe6292d196d7d2488))
+* **release:** add Release Please workflow ([3b0bbcd](https://github.com/reytech-foundry/paperclip-provisioning/commit/3b0bbcd5edfaea800e45cbf991d67f16369e6cd2))
+* **release:** expand required checks for host-free, release, lint, archive and scan gates ([6ede904](https://github.com/reytech-foundry/paperclip-provisioning/commit/6ede90420917915548005ca7613ab73224d576a4))
+* **release:** implement provisioning release pipeline and component promotion ([95fdd78](https://github.com/reytech-foundry/paperclip-provisioning/commit/95fdd78f418d348244b2d54a4f0a1b5a3a3393cf))
+* **release:** implement provisioning release pipeline and component promotion ([6a60106](https://github.com/reytech-foundry/paperclip-provisioning/commit/6a60106b2fcf1b0fd32f4f6f9b175e7a89af2986))
+* **release:** implement tag-driven three-asset draft pipeline with provenance and readback ([adbec01](https://github.com/reytech-foundry/paperclip-provisioning/commit/adbec019f2756457f16c0a010d379d762c806823))
+
+
+### Documentation
+
+* add architecture and security model diagrams ([0be69f8](https://github.com/reytech-foundry/paperclip-provisioning/commit/0be69f8c5b28c0e0b3ccdbb5caeb2c4f489815b4))
+
+
+### Miscellaneous Chores
+
+* **release:** establish release-automation foundation ([62d87cc](https://github.com/reytech-foundry/paperclip-provisioning/commit/62d87cc9e193e06ebba07e9562fc9dbd027ce87b))
+* **release:** establish release-automation foundation ([2689966](https://github.com/reytech-foundry/paperclip-provisioning/commit/2689966ae34fc70d06e7f38e139de818d97f09d6))
+
 ## v1.0.0 - 2026-12-17
 
 ### Added
