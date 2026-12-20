@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.0.2](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.1...v1.0.2) (2026-12-20)
+
+
+### Documentation
+
+* **release:** document GITHUB_TOKEN GHCR read path for promotion ([7c646a0](https://github.com/reytech-foundry/paperclip-provisioning/commit/7c646a0e62db438eb097825763b8d2cf45810b49))
+
+
+### Continuous Integration
+
+* expose required reusable check names on pull requests ([c4acc1e](https://github.com/reytech-foundry/paperclip-provisioning/commit/c4acc1e34b0caca9da782975b3f7658343d76f61))
+
+
+### Miscellaneous Chores
+
+* **ci:** read GHCR image with workflow token in adapter promotion ([1e7556f](https://github.com/reytech-foundry/paperclip-provisioning/commit/1e7556fe1688fb062e6ad83831b79a460623ba9b))
+* **ci:** use GITHUB_TOKEN packages:read for GHCR in adapter promotion ([62a6b51](https://github.com/reytech-foundry/paperclip-provisioning/commit/62a6b517e7a2ab7feab5358ef5610dbd55dd51ca))
+
 ## [1.0.1](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.0...v1.0.1) (2026-12-20)
 
 
