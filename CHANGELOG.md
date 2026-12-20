@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.0.4](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.3...v1.0.4) (2026-12-20)
+
+
+### Bug Fixes
+
+* **cosign:** pin installer cosign v2.5.2 for legacy image signatures ([#31](https://github.com/reytech-foundry/paperclip-provisioning/issues/31)) ([5001d04](https://github.com/reytech-foundry/paperclip-provisioning/commit/5001d045399f31781f96227569b01ebff92b0b29))
+
 ## [1.0.3](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.2...v1.0.3) (2026-12-20)
 
 
