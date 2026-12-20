@@ -79,6 +79,10 @@ case("missing_provenance_identity", lambda d: d["components"]["adapter"]["proven
 case("missing_image_inventory", lambda d: d["components"]["adapter"]["runtime_image"].pop("helper_inventory_sha256"))
 case("draft_identity", lambda d: d["components"]["adapter"]["provenance"].update(identity="draft-local-key-sigstore"))
 case("draft_helper_identity", lambda d: d["components"]["helper"]["provenance"].update(identity="draft-local-key-sigstore"))
+case("missing_adapter_manifest_digest", lambda d: d["components"]["adapter"]["release_files"]["release_manifest"].pop("sha256"))
+case("malformed_adapter_bundle_digest", lambda d: d["components"]["adapter"]["provenance"].update(bundle_sha256="sha256:" + "0"*64))
+case("malformed_image_sbom_digest", lambda d: d["components"]["adapter"]["runtime_image"].update(sbom_sha256="not-a-sha"))
+case("mismatched_helper_inventory", lambda d: d["components"]["helper"].update(installed_inventory_sha256="a"*64))
 print("lock_tamper_tests=pass")
 PY
 # secret and forbidden content scan (split patterns so this script does not self-match)
