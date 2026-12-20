@@ -519,8 +519,11 @@ def main():
     assert "python3-venv" in readme and "cosign" in readme
     assert "./collections" not in readme or "project-relative" in readme
     sp_defaults = load_yaml(ROOT / "roles/system_packages/defaults/main.yml")
-    assert sp_defaults["system_packages_cosign_version"] == "3.1.6"
-    assert sp_defaults["system_packages_cosign_sha256"] == "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
+    assert sp_defaults["system_packages_cosign_version"] == "2.5.2"
+    assert sp_defaults["system_packages_cosign_sha256"] == "bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734"
+    components_doc = (ROOT / "docs/components.md").read_text(encoding="utf-8")
+    assert sp_defaults["system_packages_cosign_version"] in readme
+    assert sp_defaults["system_packages_cosign_version"] in components_doc
     sp_tasks = load_yaml(ROOT / "roles/system_packages/tasks/main.yml")
     cosign_task = find_task(sp_tasks, "Install pinned cosign for component provenance verification")
     assert "sha256:{{ system_packages_cosign_sha256 }}" == cosign_task["ansible.builtin.get_url"]["checksum"]

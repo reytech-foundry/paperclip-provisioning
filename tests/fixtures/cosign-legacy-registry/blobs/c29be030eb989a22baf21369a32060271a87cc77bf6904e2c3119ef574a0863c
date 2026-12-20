@@ -1,0 +1,1 @@
+{"architecture":"amd64","os":"linux","config":{},"rootfs":{"type":"layers","diff_ids":["sha256:4cd52ae71580fa1e3f35085743abce368adf385ca026910c5264b90c65ce7ebc"]},"history":[{"created":"2026-01-01T00:00:00Z","created_by":"fixture"}]}

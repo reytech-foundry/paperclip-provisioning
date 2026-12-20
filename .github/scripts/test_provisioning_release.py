@@ -12,6 +12,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import provisioning_release as pr
@@ -384,6 +386,18 @@ class AdapterPromotionTests(unittest.TestCase):
             self.assertIn("## Before / after", body)
             self.assertIn("No auto-merge", body)
             self.assertIn("fix(components): promote adapter 1.1.0 and helper 1.1.0", body)
+
+
+class CosignPinConsistencyTests(unittest.TestCase):
+    def test_installer_manifest_and_promotion_cosign_pin_agree(self):
+        defaults = yaml.safe_load((ROOT / "roles/system_packages/defaults/main.yml").read_text(encoding="utf-8"))
+        version = defaults["system_packages_cosign_version"]
+        sha = defaults["system_packages_cosign_sha256"]
+        self.assertEqual(pr.BUILD_COSIGN_VERSION, f"v{version}")
+        workflow = (ROOT / ".github/workflows/promote-adapter-release.yml").read_text(encoding="utf-8")
+        self.assertIn(f"cosign/releases/download/v{version}/", workflow)
+        self.assertIn(sha, workflow)
+        self.assertIn("Verify the runtime image signature and provenance with cosign", (ROOT / "roles/podman_environment/tasks/main.yml").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

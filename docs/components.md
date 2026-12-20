@@ -15,10 +15,13 @@ controller-local paths, source checkouts and manual bundles.
 
 ## Verified consumption
 
-The installer provisions a pinned `cosign` v3.1.6 binary at
-`/usr/local/bin/cosign` with SHA-256 verification. Assets are downloaded over
-HTTPS (or the approved controlled test mirror), checksum-verified, and
-provenance-verified with cosign before extraction or
+The installer provisions a pinned `cosign` v2.5.2 binary at
+`/usr/local/bin/cosign` with SHA-256 verification
+(`bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734`). The pin
+and invocation match the legacy `.sig`/`.att` OCI image signature format used
+by the locked adapter release pipeline and the component promotion workflow.
+Assets are downloaded over HTTPS (or the approved controlled test mirror),
+checksum-verified, and provenance-verified with cosign before extraction or
 execution. Archives reject traversal, symlinks, hardlinks and unexpected files
 and are staged in versioned root-owned directories not writable by the service
 user. The OCI image is signature/provenance-verified with cosign, pulled only
