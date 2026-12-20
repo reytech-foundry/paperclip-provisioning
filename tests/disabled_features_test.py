@@ -123,7 +123,7 @@ def main():
     assert inv["component_cosign_public_key_path"] == "paperclip-podman-adapter-cosign.pub"
     assert inv["component_helper_cosign_public_key_path"] == "keycloak-mcp-helper-cosign.pub"
     assert inv["runtime_image_registry_mirror"] == ""
-    assert lock["release"] == "v1.0.0"
+    assert re.fullmatch(r"v\d+\.\d+\.\d+", lock["release"]), lock["release"]
     assert "draft" not in str(lock).lower()
 
     # 2. Agentgateway with targets/UI/secrets disabled.

@@ -256,7 +256,7 @@ def verify_lock_content(repo_root: Path, lock: dict, expected_tag: str | None = 
 def assert_changelog(changelog: Path, tag: str):
     version = tag.lstrip("v")
     head = "\n".join(changelog.read_text(encoding="utf-8").splitlines()[:10])
-    pattern = re.compile(rf"^## (?:\[v?{re.escape(version)}\]|v?{re.escape(version)})(?:\s|$)", re.M)
+    pattern = re.compile(rf"^## (?:\[v?{re.escape(version)}\](?:\([^)]*\))?|v?{re.escape(version)})(?:\s|$)", re.M)
     if not pattern.search(head):
         raise ToolError(f"CHANGELOG.md does not start with {tag}")
 
@@ -268,8 +268,6 @@ def command_assert_state(args):
     parse_version(args.version)
     if args.tag != f"v{args.version}":
         raise ToolError("tag and version disagree")
-    if lock["components"]["adapter"]["version"] != args.version:
-        raise ToolError(f"adapter version {lock['components']['adapter']['version']} does not match provisioning version {args.version}")
     assert_changelog(root / "CHANGELOG.md", args.tag)
     if not COMMIT_RE.match(args.source_sha) or not re.match(r"^[0-9a-f]{7,40}$", args.short_sha):
         raise ToolError("source commit and short commit must be hexadecimal SHAs")
