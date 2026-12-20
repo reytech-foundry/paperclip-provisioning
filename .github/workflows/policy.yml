@@ -64,6 +64,9 @@ jobs:
           pin_re = re.compile(r'^(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@]+)?)@[0-9a-f]{40}$')
           overwrite_flag = "-" * 2 + "clobber"
           overwrite_re = re.compile(re.escape(overwrite_flag) + r'\b')
+          signer_workflow_re = re.compile(
+              r'--signer-workflow\s+["\']?(?:[A-Za-z][A-Za-z0-9+.-]*://|\$\{?GITHUB_SERVER_URL\}?/)'
+          )
           failures = []
 
           for path in files:
@@ -80,11 +83,16 @@ jobs:
                           failures.append(f"{path}:{lineno}: action is not pinned to a full commit SHA: {ref}")
                   if overwrite_re.search(line):
                       failures.append(f"{path}:{lineno}: forbidden overwrite flag {overwrite_flag}")
+                  if signer_workflow_re.search(line):
+                      failures.append(
+                          f"{path}:{lineno}: --signer-workflow must be host-relative "
+                          "OWNER/REPO/.github/workflows/WORKFLOW, not a URL"
+                      )
 
           if failures:
               for failure in failures:
                   print(f"::error::{failure}")
               sys.exit(1)
 
-          print(f"checked {len(files)} workflow files: pinned actions and no-overwrite conventions hold")
+          print(f"checked {len(files)} workflow files: pinned actions, attestation signer-workflow and no-overwrite conventions hold")
           PY
