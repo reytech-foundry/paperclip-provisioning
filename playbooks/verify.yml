@@ -12,6 +12,37 @@
         file: "{{ playbook_dir }}/../components.lock.yml"
         name: components_lock
 
+    - name: Build the declarative Keycloak realm inventory input for verification
+      ansible.builtin.set_fact:
+        verify_keycloak_realms_input_json: >-
+          {{ {'keycloak_realms': keycloak_realms,
+              'keycloak_realm': '',
+              'agent_identity': agent_identity | default({}),
+              'initial_agents': initial_agents | default([])} | to_json }}
+      when: keycloak_realms is defined
+
+    - name: Build the legacy Keycloak realm inventory input for verification
+      ansible.builtin.set_fact:
+        verify_keycloak_realms_input_json: >-
+          {{ {'keycloak_realm': keycloak_realm | default('paperclip'),
+              'agent_identity': agent_identity | default({}),
+              'initial_agents': initial_agents | default([])} | to_json }}
+      when: keycloak_realms is not defined
+
+    - name: Normalize and validate the Keycloak realm, role and agent schema for verification
+      ansible.builtin.script:
+        cmd: >-
+          {{ playbook_dir }}/../roles/podman_environment/files/normalize_realms.py
+          --inventory-b64 {{ verify_keycloak_realms_input_json | b64encode }}
+      register: verify_realms_validation
+      changed_when: false
+      check_mode: false
+
+    - name: Record the normalized Keycloak realm, role and agent model for verification
+      ansible.builtin.set_fact:
+        keycloak_realms_model: "{{ verify_realms_validation.stdout | from_json }}"
+      when: verify_realms_validation.rc == 0
+
   tasks:
     - name: Run the read-only state verification
       ansible.builtin.script:
@@ -26,6 +57,7 @@
           --keycloak-domain {{ keycloak_domain }}
           --agentgateway-domain {{ agentgateway_domain }}
           --realm {{ keycloak_realm | default('paperclip') }}
+          --realms-b64 {{ keycloak_realms_model | to_json | b64encode }}
           --token-file {{ paperclip_board_token_file | default('/etc/paperclip-provisioning/board-token.json') }}
           --staging-ca-file {{ playbook_dir }}/../roles/podman_environment/files/staging-ca-roots.pem
           --letsencrypt-environment {{ letsencrypt_environment | default('staging') }}
@@ -51,7 +83,8 @@
           --lock {{ playbook_dir }}/../components.lock.yml
           --keycloak-admin-url http://127.0.0.1:{{ keycloak_port | default(8081) }}
           --keycloak-public-url https://{{ keycloak_domain }}
-          --realm {{ keycloak_realm | default('paperclip') }}
+          --realm {{ keycloak_realms_model.realms[0].name | default('paperclip') }}
+          --realms-b64 {{ keycloak_realms_model | to_json | b64encode }}
           --admin-user {{ keycloak_admin_user }}
           --initial-agents /opt/paperclip-provisioning/{{ components_lock.components.adapter.version }}/initial-agents.json
           --agent-map /opt/paperclip-provisioning/{{ components_lock.components.adapter.version }}/agent-map.json
@@ -60,7 +93,7 @@
           --staging-ca-file {{ playbook_dir }}/../roles/podman_environment/files/staging-ca-roots.pem
           --letsencrypt-environment {{ letsencrypt_environment | default('staging') }}
           --service-user {{ system_users_service_user | default('paperclip') }}
-          --identity-b64 {{ agent_identity | to_json | b64encode }}
+          --identity-b64 {{ keycloak_realms_model.shared | to_json | b64encode }}
         executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
       environment:
         KEYCLOAK_ADMIN_PASSWORD: "{{ keycloak_admin_password }}"
