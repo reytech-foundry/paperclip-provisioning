@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.0.8](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.7...v1.0.8) (2026-12-21)
+
+
+### Bug Fixes
+
+* **bridge:** reconcile helper bridge config and netns keep-id ([193b03f](https://github.com/reytech-foundry/paperclip-provisioning/commit/193b03fc69555f19357c403d7f3d0d3e60bd343a))
+* **bridge:** reconcile helper bridge config and netns keep-id ([77aae2a](https://github.com/reytech-foundry/paperclip-provisioning/commit/77aae2a1743abe86ebd308713eec383f93bbd926))
+
 ## [1.0.7](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.6...v1.0.7) (2026-12-21)
 
 
