@@ -31,6 +31,89 @@ def http(method, url, token=None, body=None, expect=(200, 201)):
         raise SystemExit(f"paperclip_api: HTTP {e.code} {method} {url}: {raw[:500]}")
 
 
+PLUGIN_READY_STATUSES = ("ready", "healthy")
+
+
+def _plugin_path(record):
+    value = record.get("packagePath") if isinstance(record, dict) else None
+    return os.path.realpath(value) if isinstance(value, str) and value else ""
+
+
+def _plugin_route_id(record, fallback):
+    return str(record.get("id") or record.get("pluginKey") or fallback)
+
+
+def _staged_plugin_version(plugin_dir):
+    version = None
+    for name in ("plugin.manifest.json", "package.json"):
+        path = os.path.join(plugin_dir, name)
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"paperclip_api: cannot read {path}: {exc}")
+        if isinstance(doc, dict) and doc.get("version"):
+            version = str(doc["version"])
+    return version
+
+
+def _plugin_matches(record, package_path, expected_version=None):
+    if _plugin_path(record) != os.path.realpath(package_path):
+        return False
+    if record.get("status") not in PLUGIN_READY_STATUSES:
+        return False
+    if expected_version and str(record.get("version")) != expected_version:
+        return False
+    return True
+
+
+def find_plugin(api, token, plugin_id):
+    _, plugins = http("GET", api + "/api/plugins", token)
+    plist = plugins.get("plugins", plugins) if isinstance(plugins, dict) else plugins
+    if not isinstance(plist, list):
+        raise SystemExit("paperclip_api: plugin list response is malformed")
+    return next(
+        (x for x in plist if isinstance(x, dict) and (
+            x.get("pluginKey") == plugin_id or x.get("pluginId") == plugin_id
+            or x.get("id") == plugin_id or x.get("name") == plugin_id
+        )),
+        None,
+    )
+
+
+def switch_active_plugin(api, token, plugin_id, current, package_path):
+    """Activate the staged plugin before environment config is validated.
+
+    Paperclip validates config.image against the *currently loaded* adapter's
+    pinned runtime image digest. After a rollback to an older adapter version,
+    the staged current adapter must be switched in before PATCHing the
+    environment back to the current digest.
+    """
+    expected_version = _staged_plugin_version(package_path)
+    if current is not None and _plugin_matches(current, package_path, expected_version):
+        return current, False
+    if current is not None:
+        route_id = _plugin_route_id(current, plugin_id)
+        if current.get("status") != "uninstalled":
+            http("DELETE", api + f"/api/plugins/{urllib.parse.quote(route_id, safe='')}", token, expect=(200, 204))
+    http(
+        "POST",
+        api + "/api/plugins/install",
+        token,
+        {"packageName": package_path, "isLocalPath": True},
+        expect=(200, 201),
+    )
+    updated = find_plugin(api, token, plugin_id)
+    if updated is None or not _plugin_matches(updated, package_path, expected_version):
+        raise SystemExit(
+            f"paperclip_api: plugin did not activate from {package_path}: "
+            + json.dumps({k: (updated or {}).get(k) for k in ("packagePath", "version", "status")})
+        )
+    return updated, True
+
+
 def build_new_agent_body(name, role="engineer", adapter_type="opencode_local",
                          adapter_config=None, default_environment_id=None):
     config = dict(adapter_config or {})
@@ -295,14 +378,9 @@ def main():
         company = comp_list[0]
     company_id = company["id"]
 
-    _, plugins = http("GET", api + "/api/plugins", token)
-    plist = plugins.get("plugins", plugins) if isinstance(plugins, dict) else plugins
-    plugin = next((x for x in plist if x.get("pluginKey") == a.plugin_id or x.get("pluginId") == a.plugin_id or x.get("name") == a.plugin_id), None)
-    if plugin is None:
-        _, installed = http("POST", api + "/api/plugins/install", token,
-                            {"packageName": a.plugin_path, "isLocalPath": True})
-        plugin = installed.get("plugin", installed)
-        mutated = True
+    plugin = find_plugin(api, token, a.plugin_id)
+    plugin, plugin_switched = switch_active_plugin(api, token, a.plugin_id, plugin, a.plugin_path)
+    mutated = mutated or plugin_switched
     plugin_id = plugin.get("id") or plugin.get("pluginKey")
     status = plugin.get("status")
     if status not in ("ready", "healthy"):
