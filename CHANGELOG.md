@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.0.5](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.4...v1.0.5) (2026-12-21)
+
+
+### Bug Fixes
+
+* **tests:** handle legacy Cosign artifacts in tampered-mirror suite ([52e6307](https://github.com/reytech-foundry/paperclip-provisioning/commit/52e63074a6ab7a89bbe5e59098f2f102f474dccb))
+* **tests:** handle legacy Cosign artifacts in tampered-mirror suite ([b91270c](https://github.com/reytech-foundry/paperclip-provisioning/commit/b91270cac05ea0a47a87904f6619022ac82624dc))
+
 ## [1.0.4](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.3...v1.0.4) (2026-12-20)
 
 
