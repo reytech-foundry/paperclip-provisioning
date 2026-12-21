@@ -4,6 +4,7 @@ import hashlib
 import http.server
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,9 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests/fixtures/cosign-legacy-registry"
 IMAGE_TASK = "Verify the runtime image signature and provenance with cosign"
+sys.path.insert(0, str(ROOT / "tests"))
+
+from tamper_fixtures import tamper_registry  # noqa: E402
 
 
 def sha256_file(path: Path) -> str:
@@ -45,8 +49,7 @@ def obtain_pinned_cosign(tmp: Path, version: str, asset: str, expected_sha: str)
     return path
 
 
-def serve_fixture(metadata: dict):
-    root = FIXTURE
+def serve_fixture(metadata: dict, root: Path = FIXTURE):
     repo = metadata["repository"]
     manifests = metadata["manifests"]
     referrers = metadata.get("referrers", {})
@@ -131,6 +134,42 @@ def serve_fixture(metadata: dict):
     return server, server.server_address[1]
 
 
+def materialize_registry(root: Path, metadata: dict) -> None:
+    blobs = root / "blobs"
+    blobs.mkdir(parents=True)
+    for path in (FIXTURE / "blobs").iterdir():
+        shutil.copyfile(path, blobs / path.name)
+    manifest_dir = root / "manifests" / metadata["repository"].replace("/", "_")
+    manifest_dir.mkdir(parents=True)
+    for ref, entry in metadata["manifests"].items():
+        digest = entry["digest"].split(":", 1)[1]
+        shutil.copyfile(blobs / digest, manifest_dir / f"{ref}.json")
+    for entry in metadata.get("referrers", {}).values():
+        index_hex = entry["digest"].split(":", 1)[1]
+        index = json.loads((blobs / index_hex).read_text(encoding="utf-8"))
+        for desc in index.get("manifests", []):
+            desc_hex = desc["digest"].split(":", 1)[1]
+            shutil.copyfile(blobs / desc_hex, manifest_dir / f"{desc_hex}.bundle.json")
+
+
+def verify_command(cosign: Path, public_key: Path, ref: str, argv) -> subprocess.CompletedProcess:
+    replacements = {
+        "{{ podman_environment_cosign_bin }}": str(cosign),
+        "{{ podman_environment_cosign_public_key_path }}": str(public_key),
+        "{{ podman_environment_image_verify_ref }}": ref,
+    }
+    resolved = [replacements.get(arg, arg) for arg in argv]
+    if any("{{" in arg or "{%" in arg for arg in resolved):
+        raise AssertionError(f"unrendered installer argv: {resolved!r}")
+    env = dict(os.environ)
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        env.pop(key, None)
+    env["NO_PROXY"] = "127.0.0.1,localhost"
+    env["DOCKER_CONFIG"] = str(cosign.parent / "docker-config")
+    env["COSIGN_PASSWORD"] = ""
+    return subprocess.run(resolved, capture_output=True, text=True, env=env, timeout=120)
+
+
 def main():
     defaults = yaml.safe_load((ROOT / "roles/system_packages/defaults/main.yml").read_text(encoding="utf-8"))
     version = defaults["system_packages_cosign_version"]
@@ -165,21 +204,7 @@ def main():
         server, port = serve_fixture(metadata)
         try:
             ref = f"127.0.0.1:{port}/{metadata['repository']}@{digest}"
-            replacements = {
-                "{{ podman_environment_cosign_bin }}": str(cosign),
-                "{{ podman_environment_cosign_public_key_path }}": str(public_key),
-                "{{ podman_environment_image_verify_ref }}": ref,
-            }
-            resolved = [replacements.get(arg, arg) for arg in argv]
-            if any("{{" in arg or "{%" in arg for arg in resolved):
-                raise AssertionError(f"unrendered installer argv: {resolved!r}")
-            env = dict(os.environ)
-            for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
-                env.pop(key, None)
-            env["NO_PROXY"] = "127.0.0.1,localhost"
-            env["DOCKER_CONFIG"] = str(tmp / "docker-config")
-            env["COSIGN_PASSWORD"] = ""
-            result = subprocess.run(resolved, capture_output=True, text=True, env=env, timeout=120)
+            result = verify_command(cosign, public_key, ref, argv)
             output = result.stdout + result.stderr
             if result.returncode != 0:
                 raise AssertionError(f"pinned installer cosign invocation failed ({result.returncode}): {output.strip()}")
@@ -188,7 +213,24 @@ def main():
         finally:
             server.shutdown()
             server.server_close()
-    print(f"cosign_legacy_compat=pass version={version} fixture_digest={digest}")
+
+        tampered_root = tmp / "tampered-registry"
+        materialize_registry(tampered_root, metadata)
+        if not tamper_registry(tampered_root, metadata["repository"]):
+            raise AssertionError("tampered registry mutated no signature blobs")
+        tampered_server, tampered_port = serve_fixture(metadata, tampered_root)
+        try:
+            tampered_ref = f"127.0.0.1:{tampered_port}/{metadata['repository']}@{digest}"
+            tampered = verify_command(cosign, public_key, tampered_ref, argv)
+            tampered_output = tampered.stdout + tampered.stderr
+            if tampered.returncode == 0:
+                raise AssertionError("pinned cosign accepted the tampered legacy .sig/.att fixture")
+            if "verified against the specified public key" in tampered_output:
+                raise AssertionError(f"tampered fixture reported verified signature: {tampered_output.strip()}")
+        finally:
+            tampered_server.shutdown()
+            tampered_server.server_close()
+    print(f"cosign_legacy_compat=pass version={version} fixture_digest={digest} tampered_fixture=fail_closed")
 
 
 if __name__ == "__main__":
