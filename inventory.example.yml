@@ -102,12 +102,23 @@ all:
     initial_agents: []
 
     # Target definitions consumed by enrollment, helper config and gateway.
+    # Each service target needs name, serviceAudience, scope and permissions;
+    # executionServiceClient defaults to "<serviceAudience>-client" when omitted.
+    # tool_rules entries (target/tool/permission) must map to a declared target
+    # permission; a target without explicit rules gets a default rule whose
+    # tool is the target name and permission is its first declared permission.
     agent_identity:
       client_id_prefix: "pc-agent-"
       claim_namespace: "paperclip"
       gateway_audience: "agentgateway"
       executor_role: "executor"
       service_targets: []
+      # Example target:
+      # - name: "echo"
+      #   serviceAudience: "svc-echo"
+      #   scope: "target:echo"
+      #   executionServiceClient: "svc-echo-client"
+      #   permissions: ["echo.read"]
       tool_rules: []
 
     agentgateway_issuer: "https://{{ keycloak_domain }}/realms/{{ keycloak_realm }}"

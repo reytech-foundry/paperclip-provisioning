@@ -1,7 +1,8 @@
+{% set bridge_identity = podman_environment_agent_identity | default(agent_identity) %}
 {
   "issuer": {{ agentgateway_issuer | to_json }},
   "tokenEndpoint": {{ (agentgateway_issuer ~ '/protocol/openid-connect/token') | to_json }},
-  "clientId": {{ (agent_identity.client_id_prefix ~ item.agent_id) | to_json }},
+  "clientId": {{ (bridge_identity.client_id_prefix ~ item.agent_id) | to_json }},
   "agentId": {{ item.agent_id | to_json }},
   "kid": {{ item.kid | to_json }},
   "privateKeyPath": "/run/paperclip/secrets/private-key.pem",
@@ -10,11 +11,11 @@
   "target": {{ item.target | to_json }},
   "requestTimeoutSeconds": 15,
   "identity": {
-    "clientIdPrefix": {{ agent_identity.client_id_prefix | to_json }},
-    "claimNamespace": {{ agent_identity.claim_namespace | to_json }},
-    "gatewayAudience": {{ agent_identity.gateway_audience | to_json }},
-    "executorRole": {{ agent_identity.executor_role | to_json }},
-    "serviceTargets": {{ agent_identity.service_targets | to_json }},
-    "toolRules": {{ agent_identity.tool_rules | default([]) | to_json }}
+    "clientIdPrefix": {{ bridge_identity.client_id_prefix | to_json }},
+    "claimNamespace": {{ bridge_identity.claim_namespace | to_json }},
+    "gatewayAudience": {{ bridge_identity.gateway_audience | to_json }},
+    "executorRole": {{ bridge_identity.executor_role | to_json }},
+    "serviceTargets": {{ bridge_identity.service_targets | to_json }},
+    "toolRules": {{ bridge_identity.tool_rules | default([]) | to_json }}
   }
 }
