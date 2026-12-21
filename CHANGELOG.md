@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.0.7](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.6...v1.0.7) (2026-12-21)
+
+
+### Bug Fixes
+
+* **rollback:** activate staged adapter before re-upgrade environment PATCH ([6c1cd59](https://github.com/reytech-foundry/paperclip-provisioning/commit/6c1cd590befca4923c886792168d1e1e3a7f7e1b))
+* **rollback:** activate staged adapter before re-upgrade environment PATCH ([cbc16c3](https://github.com/reytech-foundry/paperclip-provisioning/commit/cbc16c333d2ae3447edd261ac9ccc86a5ab6601e))
+
 ## [1.0.6](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.5...v1.0.6) (2026-12-21)
 
 
