@@ -3,6 +3,22 @@
 # Run only on the approved remote Ubuntu 24.04 amd64 target with the ignored
 # test inventory and a local verified mirror/registry fixture. It never runs
 # as part of host-free CI.
+#
+# Fixture layout contract:
+#   MIRROR_DIR: flat directory containing the exact locked archive and
+#     provenance bundle filenames from components.lock.yml (adapter/helper
+#     <archive filename> and <provenance.bundle_filename>).
+#   REGISTRY_SRC:
+#     blobs/<sha256-hex>                 raw OCI blobs keyed by digest hex
+#     manifests/<safe-repo>/<name>.json  manifest JSON, where safe-repo replaces
+#                                        "/" with "_" and keeps tag/digest names
+#                                        such as sha256-<hex>.sig.json and
+#                                        sha256-<hex>.att.json
+#     subjects.json                      optional referrers index for the local
+#                                        fixture server (case 5 overwrites it)
+#   Locked .sigstore.json bundles are legacy {"base64Signature":"..."} JSON;
+#   newer messageSignature, DSSE envelope and legacy signatures-list bundles
+#   are also accepted by tests/tamper_fixtures.py.
 set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -20,6 +36,7 @@ ANSIBLE_PLAYBOOK=${ANSIBLE_PLAYBOOK:-ansible-playbook}
 INSTALLED_STATE=${INSTALLED_STATE:-/opt/paperclip-provisioning/1.0.0/installed-state.json}
 INSTALLED_ROOT=${INSTALLED_ROOT:-/opt/paperclip-provisioning/1.0.0}
 LOCK_FILE=${LOCK_FILE:-$WORK/components.lock.yml}
+TAMPER_HELPER=${TAMPER_HELPER:-$SCRIPT_DIR/tamper_fixtures.py}
 ADAPTER_NAME=$(python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["components"]["adapter"]["archive"]["filename"])' "$LOCK_FILE")
 ADAPTER_BUNDLE=$(python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["components"]["adapter"]["provenance"]["bundle_filename"])' "$LOCK_FILE")
 HELPER_NAME=$(python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["components"]["helper"]["archive"]["filename"])' "$LOCK_FILE")
@@ -51,16 +68,7 @@ PRE_STATE=$(sha256sum "$INSTALLED_STATE")
 PRE_TREE=$(find "$INSTALLED_ROOT" -maxdepth 2 -type f -printf "%p %s %T@\n" | sort | sha256sum)
 
 mutate_bundle() {
-  python3 - "$1" <<'PY'
-import base64, json, sys
-path = sys.argv[1]
-doc = json.load(open(path))
-signature = doc["messageSignature"]["signature"]
-raw = bytearray(base64.b64decode(signature))
-raw[0] ^= 0x01
-doc["messageSignature"]["signature"] = base64.b64encode(bytes(raw)).decode()
-json.dump(doc, open(path, "w"), separators=(",", ":"))
-PY
+  python3 "$TAMPER_HELPER" mutate-bundle "$1"
 }
 
 flip_byte() {
@@ -157,25 +165,10 @@ printf '{}\n' >"$BASE/reg-nosig/subjects.json"
 start_registry "$BASE/reg-nosig" "$BAD_REGISTRY_PORT"
 run_case runtime_image_missing_signature "$MIRROR_DIR" "$BAD_REGISTRY_PORT" "Verify the runtime image signature and provenance with cosign"
 
-# 6. Runtime image signature/provenance bundle blobs tampered.
+# 6. Runtime image legacy .sig/.att tag signature/attestation blobs tampered
+#    (plus any artifactType bundle v0.3 referrer blob). Fails if none mutated.
 cp -a "$REGISTRY_SRC" "$BASE/reg-badsig"
-python3 - "$BASE/reg-badsig" "$IMAGE_REPO" <<'PY'
-import glob, json, os, sys
-root, repo = sys.argv[1], sys.argv[2]
-parts = repo.split("/", 1)
-if len(parts) == 2 and ("." in parts[0] or ":" in parts[0]):
-    repo = parts[1]
-safe = repo.replace("/", "_")
-for path in glob.glob(os.path.join(root, "manifests", safe, "sha256_*.json")):
-    doc = json.load(open(path))
-    if doc.get("artifactType") == "application/vnd.dev.sigstore.bundle.v0.3+json":
-        for layer in doc.get("layers", []):
-            blob = os.path.join(root, "blobs", layer["digest"].split(":")[1])
-            if os.path.exists(blob):
-                data = bytearray(open(blob, "rb").read())
-                data[0] ^= 0x01
-                open(blob, "wb").write(data)
-PY
+python3 "$TAMPER_HELPER" tamper-registry "$BASE/reg-badsig" "$IMAGE_REPO"
 start_registry "$BASE/reg-badsig" "$BAD_REGISTRY_PORT"
 run_case runtime_image_tampered_signature "$MIRROR_DIR" "$BAD_REGISTRY_PORT" "Verify the runtime image signature and provenance with cosign"
 cleanup_reg
