@@ -53,7 +53,7 @@
     quiet: true
   when: keycloak_realms_model is not defined
 
-- name: Record the normalized Keycloak realm model for enrollment
+- name: Record the normalized Keycloak realm model for enrollment  # noqa: var-naming[no-role-prefix]
   ansible.builtin.set_fact:
     keycloak_realms_model: "{{ podman_environment_realms_validation.stdout | from_json }}"
   when: keycloak_realms_model is not defined
