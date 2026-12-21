@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.0.9](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.8...v1.0.9) (2026-12-21)
+
+
+### Bug Fixes
+
+* **components:** promote adapter 1.0.5 and helper 1.0.1 ([7e4fee7](https://github.com/reytech-foundry/paperclip-provisioning/commit/7e4fee704fcd53d63d7d533e5e490faed58b75a9))
+* **components:** promote adapter 1.0.5 and helper 1.0.1 ([021f7c3](https://github.com/reytech-foundry/paperclip-provisioning/commit/021f7c3702ee18534852066dc23b3547bbe38ba7))
+* **tests:** keep promoted bundle fixture byte-identical ([f2bf6a0](https://github.com/reytech-foundry/paperclip-provisioning/commit/f2bf6a03b1eb654b2326f402245ca24ad42383cb))
+
 ## [1.0.8](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.7...v1.0.8) (2026-12-21)
 
 
