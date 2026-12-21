@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.0.6](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.5...v1.0.6) (2026-12-21)
+
+
+### Bug Fixes
+
+* **rollback:** activate previous adapter across image digests and make rollback atomic ([73287e2](https://github.com/reytech-foundry/paperclip-provisioning/commit/73287e210c63e5e3382b76e138c07c1272d15589))
+* **rollback:** activate previous adapter across image digests and make rollback atomic ([aa26f1e](https://github.com/reytech-foundry/paperclip-provisioning/commit/aa26f1e07f022d17371b6d69ab87a834ea75e725))
+
 ## [1.0.5](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.4...v1.0.5) (2026-12-21)
 
 
