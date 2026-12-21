@@ -115,6 +115,7 @@ $PYTHON tests/rollback_test.py
 $PYTHON tests/restricted_egress_test.py
 $PYTHON tests/restricted_egress_render_test.py
 $PYTHON tests/integrated_mcp_bridge_test.py
+$PYTHON tests/declarative_realms_schema_test.py
 $PYTHON scripts/verify_profile_a.py --self-test
 $PYTHON scripts/verify_state.py --self-test
 echo "host_free_checks=pass"

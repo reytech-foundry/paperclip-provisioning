@@ -28,6 +28,44 @@
         fail_msg: "components.lock.yml failed validation"
         quiet: true
 
+    - name: Build the declarative Keycloak realm inventory input
+      ansible.builtin.set_fact:
+        install_keycloak_realms_input_json: >-
+          {{ {'keycloak_realms': keycloak_realms,
+              'keycloak_realm': keycloak_realm | default(''),
+              'agent_identity': agent_identity | default({}),
+              'initial_agents': initial_agents | default([])} | to_json }}
+      when: keycloak_realms is defined
+
+    - name: Build the legacy Keycloak realm inventory input
+      ansible.builtin.set_fact:
+        install_keycloak_realms_input_json: >-
+          {{ {'keycloak_realm': keycloak_realm | default('paperclip'),
+              'agent_identity': agent_identity | default({}),
+              'initial_agents': initial_agents | default([])} | to_json }}
+      when: keycloak_realms is not defined
+
+    - name: Normalize and validate the Keycloak realm, role and agent schema before any host change
+      ansible.builtin.script:
+        cmd: >-
+          {{ playbook_dir }}/../roles/podman_environment/files/normalize_realms.py
+          --inventory-b64 {{ install_keycloak_realms_input_json | b64encode }}
+      register: install_realms_validation
+      changed_when: false
+      check_mode: false
+
+    - name: Require a valid realm, role and agent inventory before any host change
+      ansible.builtin.assert:
+        that:
+          - install_realms_validation.rc == 0
+          - "'realms_normalization=ok' in install_realms_validation.stderr"
+        fail_msg: "Keycloak realm inventory validation failed: {{ install_realms_validation.stderr | default('') }}"
+        quiet: true
+
+    - name: Record the normalized Keycloak realm, role and agent model
+      ansible.builtin.set_fact:
+        keycloak_realms_model: "{{ install_realms_validation.stdout | from_json }}"
+
   tasks:
     - name: Create service users
       ansible.builtin.include_role:

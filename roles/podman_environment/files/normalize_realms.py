@@ -1,0 +1,539 @@
+#!/usr/bin/env python3
+"""Normalize and validate the declarative Keycloak realm/role/agent inventory.
+
+The human-maintained ``keycloak_realms`` schema is the authoritative identity
+inventory. When it is absent, the legacy ``keycloak_realm``, ``agent_identity``
+and ``initial_agents`` inputs are normalized into one equivalent realm so
+existing inventories keep their behavior. Validation is pure and side-effect
+free: provisioning runs it before creating or changing any host or Keycloak
+resource.
+"""
+import argparse
+import base64
+import json
+import os
+import re
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+import normalize_identity as _legacy_identity  # noqa: E402
+
+SCHEMA = "paperclip-provisioning-keycloak-realms/v1"
+IDENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+CLAIM_NAMESPACE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+SHARED_FIELDS = ("client_id_prefix", "claim_namespace", "gateway_audience")
+LEGACY_IDENTITY_FIELDS = ("executor_role", "service_targets", "tool_rules")
+REALM_KEYS = {"name", "execution_role", "service_targets", "roles", "agents"}
+TARGET_KEYS = {"name", "serviceAudience", "scope", "permissions", "executionServiceClient"}
+ROLE_KEYS = {"name", "description", "tools"}
+GRANT_KEYS = {"target", "tool", "permission"}
+AGENT_KEYS = {"agent_id", "agent_name", "target", "roles", "paperclip_agent_id", "role", "adapter_type"}
+
+LEGACY_DEFAULTS = {
+    "client_id_prefix": "pc-agent-",
+    "claim_namespace": "paperclip",
+    "gateway_audience": "agentgateway",
+    "executor_role": "executor",
+    "service_targets": [],
+    "tool_rules": [],
+}
+
+
+def _fail(path, message):
+    raise ValueError(f"{path}: {message}")
+
+
+def _mapping(value, path):
+    if not isinstance(value, dict):
+        _fail(path, "must be a mapping")
+    return value
+
+
+def _list(value, path):
+    if not isinstance(value, list):
+        _fail(path, "must be a list")
+    return value
+
+
+def _non_empty(value, path):
+    if not isinstance(value, str) or value.strip() == "":
+        _fail(path, "must be a non-empty string")
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        _fail(path, "must not contain control characters")
+    return value
+
+
+def _ident(value, path):
+    _non_empty(value, path)
+    if not IDENT_RE.fullmatch(value):
+        _fail(path, "must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+    return value
+
+
+def _unknown_keys(raw, allowed, path):
+    unknown = sorted(set(raw) - allowed)
+    if unknown:
+        _fail(path, "unknown field(s): " + ", ".join(unknown))
+
+
+def _normalize_shared(identity, path="agent_identity"):
+    if not isinstance(identity, dict):
+        _fail(path, "must be a mapping")
+    shared = {}
+    for field in SHARED_FIELDS:
+        value = _non_empty(identity.get(field), f"{path}.{field}")
+        shared[field] = value
+    if not CLAIM_NAMESPACE_RE.fullmatch(shared["claim_namespace"]):
+        _fail(f"{path}.claim_namespace", "must be a safe identifier")
+    return shared
+
+
+def _normalize_target(raw, path):
+    raw = _mapping(raw, path)
+    _unknown_keys(raw, TARGET_KEYS, path)
+    name = _ident(raw.get("name"), f"{path}.name")
+    service_audience = _non_empty(raw.get("serviceAudience"), f"{path}.serviceAudience")
+    scope = _non_empty(raw.get("scope"), f"{path}.scope")
+    raw_permissions = _list(raw.get("permissions"), f"{path}.permissions")
+    if not raw_permissions:
+        _fail(f"{path}.permissions", "must be a non-empty list")
+    permissions = []
+    seen_permissions = set()
+    for index, permission in enumerate(raw_permissions):
+        permission = _non_empty(permission, f"{path}.permissions[{index}]")
+        if permission in seen_permissions:
+            _fail(f"{path}.permissions", f"duplicate permission {permission}")
+        seen_permissions.add(permission)
+        permissions.append(permission)
+    execution_client = raw.get("executionServiceClient")
+    if execution_client is None or execution_client == "":
+        execution_client = f"{service_audience}-client"
+    else:
+        execution_client = _non_empty(execution_client, f"{path}.executionServiceClient")
+    return {
+        "name": name,
+        "serviceAudience": service_audience,
+        "scope": scope,
+        "executionServiceClient": execution_client,
+        "permissions": permissions,
+    }
+
+
+def _normalize_grant(raw, path, targets_by_name):
+    raw = _mapping(raw, path)
+    _unknown_keys(raw, GRANT_KEYS, path)
+    target = _non_empty(raw.get("target"), f"{path}.target")
+    tool = _non_empty(raw.get("tool"), f"{path}.tool")
+    permission = _non_empty(raw.get("permission"), f"{path}.permission")
+    if target not in targets_by_name:
+        _fail(f"{path}.target", f"unknown service target {target!r}")
+    if permission not in targets_by_name[target]["permissions"]:
+        _fail(f"{path}.permission", f"permission {permission!r} is not mapped to target {target!r}")
+    return {"target": target, "tool": tool, "permission": permission}
+
+
+def _normalize_role(raw, path, targets_by_name):
+    raw = _mapping(raw, path)
+    _unknown_keys(raw, ROLE_KEYS, path)
+    name = _ident(raw.get("name"), f"{path}.name")
+    description = raw.get("description", "")
+    if not isinstance(description, str):
+        _fail(f"{path}.description", "must be a string")
+    raw_tools = raw.get("tools", [])
+    raw_tools = _list(raw_tools, f"{path}.tools")
+    tools = []
+    seen_rules = set()
+    for index, grant in enumerate(raw_tools):
+        tool = _normalize_grant(grant, f"{path}.tools[{index}]", targets_by_name)
+        key = (tool["target"], tool["tool"])
+        if key in seen_rules:
+            _fail(f"{path}.tools[{index}]", f"duplicate tool rule {tool['target']}/{tool['tool']}")
+        seen_rules.add(key)
+        tools.append(tool)
+    return {"name": name, "description": description, "tools": tools}
+
+
+def _agent_extras(raw, path, normalized):
+    for field in ("paperclip_agent_id", "role", "adapter_type"):
+        if field not in raw:
+            continue
+        value = _non_empty(raw[field], f"{path}.{field}")
+        if field == "paperclip_agent_id" and not UUID_RE.fullmatch(value):
+            _fail(f"{path}.paperclip_agent_id", "must be a UUID")
+        normalized[field] = value
+
+
+def _resolve_agent_grants(realm_name, agent, roles_by_name):
+    grants = []
+    by_rule = {}
+    for role_name in agent["roles"]:
+        role = roles_by_name[role_name]
+        for grant in role["tools"]:
+            if grant["target"] != agent["target"]:
+                _fail(
+                    f"keycloak_realms[{realm_name}].agents[{agent['agent_id']}]",
+                    f"assigned role {role_name!r} grants target {grant['target']!r} "
+                    f"outside the agent's fixed target {agent['target']!r}",
+                )
+            key = (grant["target"], grant["tool"])
+            if key in by_rule:
+                if by_rule[key] != grant["permission"]:
+                    _fail(
+                        f"keycloak_realms[{realm_name}].agents[{agent['agent_id']}]",
+                        f"roles assign conflicting permissions for tool {grant['target']}/{grant['tool']}",
+                    )
+                continue
+            by_rule[key] = grant["permission"]
+            grants.append(dict(grant))
+    if not grants:
+        _fail(
+            f"keycloak_realms[{realm_name}].agents[{agent['agent_id']}]",
+            "has no role-derived tool grant in this MCP-only phase",
+        )
+    used_permissions = {grant["permission"] for grant in grants}
+    target_def = agent["target_def"]
+    permissions = [p for p in target_def["permissions"] if p in used_permissions]
+    return grants, permissions
+
+
+def _normalize_realms_schema(raw_realms, shared):
+    if not isinstance(raw_realms, list) or not raw_realms:
+        _fail("keycloak_realms", "must be a non-empty list")
+    realms = []
+    realm_names = set()
+    agents_by_id = {}
+    for realm_index, raw_realm in enumerate(raw_realms):
+        path = f"keycloak_realms[{realm_index}]"
+        raw_realm = _mapping(raw_realm, path)
+        _unknown_keys(raw_realm, REALM_KEYS, path)
+        name = _ident(raw_realm.get("name"), f"{path}.name")
+        if name in realm_names:
+            _fail(f"{path}.name", f"duplicate realm {name!r}")
+        realm_names.add(name)
+        realm_path = f"keycloak_realms[{name}]"
+        for required in ("service_targets", "roles", "agents"):
+            if required not in raw_realm:
+                _fail(f"{realm_path}.{required}", "is required")
+
+        execution_role = _ident(raw_realm.get("execution_role"), f"{realm_path}.execution_role")
+
+        raw_targets = _list(raw_realm.get("service_targets"), f"{realm_path}.service_targets")
+        targets = []
+        targets_by_name = {}
+        scopes = set()
+        audiences = set()
+        for index, raw_target in enumerate(raw_targets):
+            target = _normalize_target(raw_target, f"{realm_path}.service_targets[{index}]")
+            if target["name"] in targets_by_name:
+                _fail(f"{realm_path}.service_targets[{index}].name", f"duplicate service target {target['name']!r}")
+            if target["scope"] in scopes:
+                _fail(f"{realm_path}.service_targets[{index}].scope", f"duplicate scope {target['scope']!r}")
+            if target["serviceAudience"] in audiences:
+                _fail(f"{realm_path}.service_targets[{index}].serviceAudience", f"duplicate serviceAudience {target['serviceAudience']!r}")
+            scopes.add(target["scope"])
+            audiences.add(target["serviceAudience"])
+            targets_by_name[target["name"]] = target
+            targets.append(target)
+
+        raw_roles = _list(raw_realm.get("roles"), f"{realm_path}.roles")
+        roles = []
+        roles_by_name = {}
+        for index, raw_role in enumerate(raw_roles):
+            role = _normalize_role(raw_role, f"{realm_path}.roles[{index}]", targets_by_name)
+            if role["name"] in roles_by_name:
+                _fail(f"{realm_path}.roles[{index}].name", f"duplicate role {role['name']!r}")
+            roles_by_name[role["name"]] = role
+            roles.append(role)
+        if execution_role not in roles_by_name:
+            _fail(f"{realm_path}.execution_role", f"role {execution_role!r} must be declared in roles")
+
+        raw_agents = _list(raw_realm.get("agents"), f"{realm_path}.agents")
+        agents = []
+        for index, raw_agent in enumerate(raw_agents):
+            agent_path = f"{realm_path}.agents[{index}]"
+            raw_agent = _mapping(raw_agent, agent_path)
+            _unknown_keys(raw_agent, AGENT_KEYS, agent_path)
+            agent_id = _ident(raw_agent.get("agent_id"), f"{agent_path}.agent_id")
+            if agent_id in agents_by_id:
+                _fail(
+                    f"{agent_path}.agent_id",
+                    f"agent {agent_id!r} already appears in realm {agents_by_id[agent_id]!r}",
+                )
+            agents_by_id[agent_id] = name
+            agent_name = raw_agent.get("agent_name", agent_id)
+            agent_name = _non_empty(agent_name, f"{agent_path}.agent_name")
+            target_name = _non_empty(raw_agent.get("target"), f"{agent_path}.target")
+            if target_name not in targets_by_name:
+                _fail(f"{agent_path}.target", f"unknown service target {target_name!r}")
+            raw_roles_list = _list(raw_agent.get("roles"), f"{agent_path}.roles")
+            if not raw_roles_list:
+                _fail(f"{agent_path}.roles", "must assign at least the execution role")
+            assigned_roles = []
+            for role_index, role_name in enumerate(raw_roles_list):
+                role_name = _non_empty(role_name, f"{agent_path}.roles[{role_index}]")
+                if role_name not in roles_by_name:
+                    _fail(f"{agent_path}.roles[{role_index}]", f"unknown role {role_name!r}")
+                if role_name in assigned_roles:
+                    _fail(f"{agent_path}.roles[{role_index}]", f"duplicate role assignment {role_name!r}")
+                assigned_roles.append(role_name)
+            if execution_role not in assigned_roles:
+                _fail(f"{agent_path}.roles", f"must include the realm execution role {execution_role!r}")
+            target_def = targets_by_name[target_name]
+            agent = {
+                "realm": name,
+                "agent_id": agent_id,
+                "agent_name": agent_name,
+                "target": target_name,
+                "roles": assigned_roles,
+                "target_def": target_def,
+            }
+            _agent_extras(raw_agent, agent_path, agent)
+            grants, permissions = _resolve_agent_grants(name, agent, roles_by_name)
+            agent["tool_rules"] = grants
+            agent["permissions"] = permissions
+            agent["identity"] = {
+                "client_id_prefix": shared["client_id_prefix"],
+                "claim_namespace": shared["claim_namespace"],
+                "gateway_audience": shared["gateway_audience"],
+                "executor_role": execution_role,
+                "service_targets": [target_def],
+                "tool_rules": grants,
+            }
+            agent["legacy_compat"] = False
+            agents.append(agent)
+
+        realms.append({
+            "name": name,
+            "execution_role": execution_role,
+            "service_targets": targets,
+            "roles": roles,
+            "agents": agents,
+        })
+
+    flat_agents = []
+    for realm in realms:
+        flat_agents.extend(realm["agents"])
+    return {
+        "schema": SCHEMA,
+        "legacy": False,
+        "shared": shared,
+        "realms": realms,
+        "agents": flat_agents,
+    }
+
+
+def _legacy_identity_input(raw_identity, require_full):
+    if raw_identity is None:
+        raw_identity = {}
+    raw_identity = _mapping(raw_identity, "agent_identity")
+    if require_full:
+        merged = dict(raw_identity)
+        for field in SHARED_FIELDS + ("executor_role",):
+            if merged.get(field) is None or merged.get(field) == "":
+                merged[field] = LEGACY_DEFAULTS[field]
+        if merged.get("service_targets") is None:
+            merged["service_targets"] = []
+        if merged.get("tool_rules") is None:
+            merged["tool_rules"] = []
+        return _legacy_identity.normalize_agent_identity(merged)
+
+    merged = dict(LEGACY_DEFAULTS)
+    merged.update(raw_identity)
+    if merged.get("service_targets"):
+        return _legacy_identity.normalize_agent_identity(merged)
+    for field in SHARED_FIELDS + ("executor_role",):
+        _non_empty(merged.get(field), f"agent_identity.{field}")
+    if not CLAIM_NAMESPACE_RE.fullmatch(merged["claim_namespace"]):
+        _fail("agent_identity.claim_namespace", "must be a safe identifier")
+    merged["service_targets"] = []
+    merged["tool_rules"] = []
+    return merged
+
+
+def _normalize_legacy(inventory):
+    identity = _legacy_identity_input(
+        inventory.get("agent_identity"),
+        require_full=bool(inventory.get("initial_agents")),
+    )
+    shared = _normalize_shared(identity)
+    executor_role = _ident(identity.get("executor_role"), "agent_identity.executor_role")
+    targets = []
+    targets_by_name = {}
+    scopes = set()
+    audiences = set()
+    for index, raw_target in enumerate(identity.get("service_targets") or []):
+        target = _normalize_target(raw_target, f"agent_identity.service_targets[{index}]")
+        if target["name"] in targets_by_name:
+            _fail(f"agent_identity.service_targets[{index}].name", f"duplicate service target {target['name']!r}")
+        if target["scope"] in scopes:
+            _fail(f"agent_identity.service_targets[{index}].scope", f"duplicate scope {target['scope']!r}")
+        if target["serviceAudience"] in audiences:
+            _fail(f"agent_identity.service_targets[{index}].serviceAudience", f"duplicate serviceAudience {target['serviceAudience']!r}")
+        scopes.add(target["scope"])
+        audiences.add(target["serviceAudience"])
+        targets_by_name[target["name"]] = target
+        targets.append(target)
+
+    raw_rules = identity.get("tool_rules") or []
+    if not isinstance(raw_rules, list):
+        _fail("agent_identity.tool_rules", "must be a list")
+    rules = []
+    seen_rules = set()
+    for index, raw_rule in enumerate(raw_rules):
+        grant = _normalize_grant(raw_rule, f"agent_identity.tool_rules[{index}]", targets_by_name)
+        key = (grant["target"], grant["tool"])
+        if key in seen_rules:
+            _fail(f"agent_identity.tool_rules[{index}]", f"duplicate tool rule {grant['target']}/{grant['tool']}")
+        seen_rules.add(key)
+        rules.append(grant)
+
+    raw_agents = inventory.get("initial_agents")
+    if raw_agents is None:
+        raw_agents = []
+    if not isinstance(raw_agents, list):
+        _fail("initial_agents", "must be a list")
+    seen_agents = set()
+    raw_agent_specs = []
+    for index, raw_agent in enumerate(raw_agents):
+        path = f"initial_agents[{index}]"
+        raw_agent = _mapping(raw_agent, path)
+        agent_id = _ident(raw_agent.get("agent_id"), f"{path}.agent_id")
+        if agent_id in seen_agents:
+            _fail(f"{path}.agent_id", f"duplicate agent {agent_id!r}")
+        seen_agents.add(agent_id)
+        agent_name = _non_empty(raw_agent.get("agent_name", agent_id), f"{path}.agent_name")
+        target_name = _non_empty(raw_agent.get("target"), f"{path}.target")
+        if target_name not in targets_by_name:
+            _fail(f"{path}.target", f"unknown service target {target_name!r}")
+        spec = {
+            "realm": _non_empty(inventory.get("keycloak_realm", "paperclip"), "keycloak_realm"),
+            "agent_id": agent_id,
+            "agent_name": agent_name,
+            "target": target_name,
+            "target_def": targets_by_name[target_name],
+        }
+        _agent_extras(raw_agent, path, spec)
+        raw_agent_specs.append(spec)
+
+    realm_name = _non_empty(inventory.get("keycloak_realm", "paperclip"), "keycloak_realm")
+    if not IDENT_RE.fullmatch(realm_name):
+        _fail("keycloak_realm", "must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+    distinct_targets = []
+    for spec in raw_agent_specs:
+        if spec["target"] not in distinct_targets:
+            distinct_targets.append(spec["target"])
+
+    def rules_for_target(target_name):
+        return [dict(rule) for rule in rules if rule["target"] == target_name]
+
+    description = "Agent executor role validated by the helper and Agentgateway"
+    roles = [{"name": executor_role, "description": description, "tools": []}]
+    agent_role_names = {}
+    if len(distinct_targets) <= 1:
+        roles[0]["tools"] = rules_for_target(distinct_targets[0]) if distinct_targets else []
+        for spec in raw_agent_specs:
+            agent_role_names[spec["agent_id"]] = [executor_role]
+    else:
+        for target_name in distinct_targets:
+            role_name = f"{executor_role}-{target_name}"
+            roles.append({
+                "name": role_name,
+                "description": f"Legacy tool grants for target {target_name}",
+                "tools": rules_for_target(target_name),
+            })
+        for spec in raw_agent_specs:
+            agent_role_names[spec["agent_id"]] = [executor_role, f"{executor_role}-{spec['target']}"]
+
+    primary_target = targets[0] if targets else None
+    agents = []
+    for spec in raw_agent_specs:
+        target_def = spec["target_def"]
+        grants = rules_for_target(spec["target"])
+        permissions = list(target_def["permissions"])
+        spec["roles"] = agent_role_names[spec["agent_id"]]
+        spec["tool_rules"] = grants
+        spec["permissions"] = permissions
+        spec["identity"] = {
+            "client_id_prefix": shared["client_id_prefix"],
+            "claim_namespace": shared["claim_namespace"],
+            "gateway_audience": shared["gateway_audience"],
+            "executor_role": executor_role,
+            "service_targets": [target_def],
+            "tool_rules": grants,
+        }
+        spec["legacy_compat"] = True
+        agents.append(spec)
+
+    realm = {
+        "name": realm_name,
+        "execution_role": executor_role,
+        "service_targets": targets,
+        "roles": roles,
+        "agents": agents,
+    }
+    _ = primary_target
+    return {
+        "schema": SCHEMA,
+        "legacy": True,
+        "shared": shared,
+        "realms": [realm],
+        "agents": agents,
+    }
+
+
+def normalize_inventory(inventory):
+    inventory = _mapping(inventory, "inventory")
+    if "keycloak_realms" in inventory and inventory.get("keycloak_realms") is not None:
+        conflicts = []
+        if inventory.get("keycloak_realm") not in (None, ""):
+            conflicts.append("keycloak_realm")
+        if inventory.get("initial_agents"):
+            conflicts.append("initial_agents")
+        raw_identity = inventory.get("agent_identity")
+        if isinstance(raw_identity, dict):
+            for field in LEGACY_IDENTITY_FIELDS:
+                if raw_identity.get(field):
+                    conflicts.append(f"agent_identity.{field}")
+        elif raw_identity is not None:
+            _fail("agent_identity", "must be a mapping")
+        if conflicts:
+            _fail(
+                "keycloak_realms",
+                "cannot be combined with legacy enrollment field(s): " + ", ".join(conflicts),
+            )
+        shared = _normalize_shared(inventory.get("agent_identity"), "agent_identity")
+        return _normalize_realms_schema(inventory.get("keycloak_realms"), shared)
+    return _normalize_legacy(inventory)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--inventory-b64")
+    group.add_argument("--inventory")
+    args = parser.parse_args()
+    try:
+        if args.inventory_b64 is not None:
+            raw = json.loads(base64.b64decode(args.inventory_b64).decode("utf-8"))
+        else:
+            with open(args.inventory, encoding="utf-8") as fh:
+                raw = json.load(fh)
+        normalized = normalize_inventory(raw)
+    except Exception as exc:
+        print(f"realms_normalization=fail reason={exc}", file=sys.stderr)
+        return 2
+    print("realms_normalization=ok", file=sys.stderr)
+    print(json.dumps(normalized, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

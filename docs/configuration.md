@@ -11,7 +11,8 @@ configuration file. SSH private-key contents never enter either file.
 | `ansible_host`, `ansible_user`, `ansible_ssh_private_key_file` | yes | Host address and SSH key option/path |
 | `paperclip_domain`, `keycloak_domain`, `agentgateway_domain` | yes | Public hostnames |
 | `letsencrypt_email` | yes | ACME account email |
-| `keycloak_realm`, `keycloak_admin_user`, `paperclip_admin_email`, `paperclip_company_name` | yes | Neutral realm/admin/company names |
+| `keycloak_realm`, `keycloak_admin_user`, `paperclip_admin_email`, `paperclip_company_name` | yes (legacy realm mode) | Neutral realm/admin/company names. `keycloak_realm` is the legacy single-realm name and must be omitted when `keycloak_realms` is present |
+| `keycloak_realms` | no | Declarative authoritative inventory of realms, roles, role-to-tool grants and per-realm agents. When absent, legacy `keycloak_realm`, `agent_identity` and `initial_agents` are normalized into one equivalent realm; when present, legacy enrollment fields must not be mixed in. See "Declarative realms, roles and agents" below |
 | `letsencrypt_environment` | no | `staging` (default) or explicit `production` |
 | `letsencrypt_challenge` | no | `webroot` (default) |
 | `paperclip_port`, `keycloak_port`, `agentgateway_port` | no | Loopback ports |
@@ -19,12 +20,173 @@ configuration file. SSH private-key contents never enter either file.
 | `egress_allowlist` | no | Empty by default; optional name-based external allowlist entries for restricted egress (`"host"` or `{"purpose":"registry"|"package_sources","hosts":[...],"ports":[443]}`); external ports must be exactly `443` to match the nftables backstop |
 | `restricted_egress_enabled` | no | `false` (default); set `true` together with `podman_network_mode: restricted_egress` |
 | `restricted_egress_*` | restricted_egress only | Provider paths/subnet/gateway/proxy/token settings and operator helper options; see below |
-| `initial_agents` | yes for verification | Entries: `agent_id` (inventory/Keycloak slug), `agent_name`, `target`, optional `paperclip_agent_id` (saved Paperclip UUID; otherwise resolved or created unbound before staging). Per-agent credential trees are staged under the resolved Paperclip UUID. The installer accepts an empty list, but `verify.yml` requires at least one declared agent so binding/readiness checks are non-vacuous |
-| `agent_identity` | no | Single source for client prefix, claim namespace, gateway audience, executor role, service targets/permissions, tool rules. Provisioning validates the installed helper bridge schema: each service target requires `name`, `serviceAudience`, `scope` and non-empty `permissions`; `executionServiceClient` defaults to `<serviceAudience>-client`; empty or missing per-target `tool_rules` default to `{target: <name>, tool: <name>, permission: <first permission>}` |
+| `initial_agents` | yes for verification (legacy mode) | Legacy single-realm entries: `agent_id` (inventory/Keycloak slug), `agent_name`, `target`, optional `paperclip_agent_id` (saved Paperclip UUID; otherwise resolved or created unbound before staging). Per-agent credential trees are staged under the resolved Paperclip UUID. Must be omitted when `keycloak_realms` is present. The installer accepts an empty list, but `verify.yml` requires at least one declared agent so binding/readiness checks are non-vacuous |
+| `agent_identity` | no | Shared non-secret defaults (`client_id_prefix`, `claim_namespace`, `gateway_audience`) for both modes, plus the legacy single-realm `executor_role`, `service_targets` and `tool_rules`. In legacy mode provisioning validates the installed helper bridge schema: each service target requires `name`, `serviceAudience`, `scope` and non-empty `permissions`; `executionServiceClient` defaults to `<serviceAudience>-client`; empty or missing per-target `tool_rules` default to `{target: <name>, tool: <name>, permission: <first permission>}`. The legacy execution/service-target/tool-rule fields must be omitted when `keycloak_realms` is present |
 | `agentgateway_mcp_targets`, `agentgateway_env_secrets_map` | no | Empty by default |
 | `agentgateway_ui_enabled`, `company_import_enabled`, `dns_acme_enabled`, `restricted_egress_enabled` | no | Disabled by default |
 | `component_mirror_base_url`, `runtime_image_registry_mirror` | test only | Approved controlled mirror and local registry fixture; leave empty for canonical release assets |
 | `component_cosign_public_key_path`, `component_helper_cosign_public_key_path` | no | Public cosign verification keys; default to the tracked `release/` keys. Relative filenames are staged from `release/`; absolute target paths are accepted for an approved mirror |
+
+## Declarative realms, roles and agents
+
+`keycloak_realms` is the human-maintained identity inventory: an operator can add
+realms, realm roles, tool grants and agent assignments in YAML without editing
+Ansible tasks or generated JSON. Validation and normalization run before any
+host or Keycloak change, so an invalid inventory fails closed with an actionable
+error and no partial mutation.
+
+Each realm declares:
+
+- `name`: unique Keycloak realm name.
+- `execution_role`: the realm role every agent in that realm must hold; it must
+  be declared in `roles`.
+- `service_targets`: unique targets with `name`, `serviceAudience`, `scope`,
+  non-empty `permissions`, and optional `executionServiceClient` (defaults to
+  `<serviceAudience>-client`). Each target has one fixed scope and audience.
+- `roles`: unique roles with optional `description` and `tools`, where every
+  tool grant has `{target, tool, permission}` mapped to a declared target
+  permission.
+- `agents`: unique-in-inventory agents with `agent_id`, optional `agent_name`,
+  the realm's fixed `target`, and `roles` (must include `execution_role`).
+  Optional `paperclip_agent_id`, `role` and `adapter_type` are passed through
+  to Paperclip enrollment as before.
+
+Rules enforced before mutation:
+
+1. An agent appears once across all realms and receives exactly one realm and
+   one fixed target; role names and target names may repeat between realms
+   because issuer validation separates them.
+2. Every agent includes its realm's `execution_role`; other roles are optional
+   and may be empty. The union of the assigned roles' grants determines the
+   agent's allowed tools and signed target permissions.
+3. A role grant must reference a declared target and mapped permission, and an
+   agent's assigned role may not grant a target outside that agent's fixed
+   target.
+4. An enrolled agent must have at least one valid role-derived tool grant in
+   this MCP-only phase.
+5. Unknown roles, targets or permissions, duplicate realms/roles/targets/agents
+   or duplicate role assignments, missing execution roles, cross-realm agent
+   duplicates and tool-less agents fail closed.
+6. `keycloak_realms` cannot be mixed with legacy enrollment fields
+   (`keycloak_realm`, `initial_agents`, or `agent_identity.executor_role`,
+   `service_targets`, `tool_rules`). When `keycloak_realms` is absent, the legacy
+   inputs normalize into one equivalent realm and keep existing behavior.
+7. Managed role assignments are reconciled idempotently, including removing a
+   role from an agent. Removing an inventory item never deletes a realm or
+   unrelated Keycloak data; destructive cleanup remains a separate explicit
+   operation.
+
+Role-to-tool grants affect MCP tool permissions only. They do not select a
+model, model route or model provider, and no Paperclip role or job title grants
+authority implicitly.
+
+### Two-realm example
+
+The same commented example is published in `inventory.example.yml`:
+
+```yaml
+keycloak_realms:
+  - name: paperclip
+    execution_role: executor
+    service_targets:
+      - name: echo
+        serviceAudience: svc-echo
+        scope: target:echo
+        permissions: [echo.read, echo.write]
+    roles:
+      - name: executor
+        description: Base Profile-A execution role
+      - name: echo_reader
+        description: Read-only echo access
+        tools:
+          - target: echo
+            tool: echo
+            permission: echo.read
+    agents:
+      - agent_id: alpha1
+        agent_name: Alpha One
+        target: echo
+        roles: [executor, echo_reader]
+
+  - name: research
+    execution_role: executor
+    service_targets:
+      - name: echo
+        serviceAudience: svc-echo-research
+        scope: target:echo-research
+        permissions: [echo.read]
+    roles:
+      - name: executor
+        description: Base Profile-A execution role
+      - name: echo_reader
+        description: Additional empty role example
+    agents: []
+```
+
+Use it together with only the shared defaults in `agent_identity`:
+
+```yaml
+agent_identity:
+  client_id_prefix: "pc-agent-"
+  claim_namespace: "paperclip"
+  gateway_audience: "agentgateway"
+```
+
+### Mechanical migration from legacy inputs
+
+Replace the legacy single-realm fields with one equivalent realm declaration.
+Before (legacy):
+
+```yaml
+keycloak_realm: "paperclip"
+initial_agents:
+  - agent_id: "alpha1"
+    agent_name: "Alpha One"
+    target: "echo"
+agent_identity:
+  client_id_prefix: "pc-agent-"
+  claim_namespace: "paperclip"
+  gateway_audience: "agentgateway"
+  executor_role: "executor"
+  service_targets:
+    - name: "echo"
+      serviceAudience: "svc-echo"
+      scope: "target:echo"
+      permissions: ["echo.read"]
+  tool_rules: []
+```
+
+After (declarative), removing the legacy fields and expressing the same
+tool rule as a role grant:
+
+```yaml
+agent_identity:
+  client_id_prefix: "pc-agent-"
+  claim_namespace: "paperclip"
+  gateway_audience: "agentgateway"
+keycloak_realms:
+  - name: paperclip
+    execution_role: executor
+    service_targets:
+      - name: echo
+        serviceAudience: svc-echo
+        scope: target:echo
+        permissions: [echo.read]
+    roles:
+      - name: executor
+        description: Base Profile-A execution role
+      - name: echo_reader
+        description: Read-only echo access
+        tools:
+          - target: echo
+            tool: echo
+            permission: echo.read
+    agents:
+      - agent_id: alpha1
+        agent_name: Alpha One
+        target: echo
+        roles: [executor, echo_reader]
+```
 
 ## Restricted egress (opt-in)
 

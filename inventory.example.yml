@@ -121,6 +121,55 @@ all:
       #   permissions: ["echo.read"]
       tool_rules: []
 
+    # --- Declarative realms, roles and agents (optional) ------------------
+    # keycloak_realms is the authoritative human-maintained identity inventory.
+    # When it is present, remove the legacy enrollment fields `keycloak_realm`,
+    # `initial_agents` and `agent_identity.executor_role` / `service_targets` /
+    # `tool_rules`; keep only the shared non-secret defaults in agent_identity.
+    # Role-to-tool grants affect MCP tool permissions only; they never select
+    # a model. Each agent belongs to exactly one realm and one fixed target.
+    # The definition below is a commented example; the active legacy inputs
+    # above remain the default so an untouched copy still installs as before.
+    #
+    # BEGIN keycloak_realms example (also shown in docs/configuration.md)
+    # keycloak_realms:
+    #   - name: paperclip
+    #     execution_role: executor
+    #     service_targets:
+    #       - name: echo
+    #         serviceAudience: svc-echo
+    #         scope: target:echo
+    #         permissions: [echo.read, echo.write]
+    #     roles:
+    #       - name: executor
+    #         description: Base Profile-A execution role
+    #       - name: echo_reader
+    #         description: Read-only echo access
+    #         tools:
+    #           - target: echo
+    #             tool: echo
+    #             permission: echo.read
+    #     agents:
+    #       - agent_id: alpha1
+    #         agent_name: Alpha One
+    #         target: echo
+    #         roles: [executor, echo_reader]
+    #
+    #   - name: research
+    #     execution_role: executor
+    #     service_targets:
+    #       - name: echo
+    #         serviceAudience: svc-echo-research
+    #         scope: target:echo-research
+    #         permissions: [echo.read]
+    #     roles:
+    #       - name: executor
+    #         description: Base Profile-A execution role
+    #       - name: echo_reader
+    #         description: Additional empty role example
+    #     agents: []
+    # END keycloak_realms example
+
     agentgateway_issuer: "https://{{ keycloak_domain }}/realms/{{ keycloak_realm }}"
     agentgateway_audience: "agentgateway"
     agentgateway_jwks_url: "https://{{ keycloak_domain }}/realms/{{ keycloak_realm }}/protocol/openid-connect/certs"
