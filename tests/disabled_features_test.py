@@ -135,8 +135,11 @@ def main():
     assert "ui-gateway" not in agw_text and "\nui:" not in agw_text
     policies = agw["mcp"]["policies"]
     assert policies["jwtAuth"]["mode"] == "strict"
-    assert policies["jwtAuth"]["audiences"] == ["agentgateway"]
-    assert policies["jwtAuth"]["jwks"]["url"].startswith("https://")
+    providers = policies["jwtAuth"]["providers"]
+    assert len(providers) == 1
+    assert providers[0]["issuer"].startswith("https://")
+    assert providers[0]["audiences"] == ["agentgateway"]
+    assert providers[0]["jwks"]["url"].startswith("https://")
     for forbidden in ("apiKey", "apiKeys", "static", "fallback"):
         assert forbidden not in policies, forbidden
     rules = policies["authorization"]["rules"]
@@ -148,9 +151,13 @@ def main():
     )
     expiry_cfg = yaml.safe_load(expiry_text)
     expiry_rules = expiry_cfg["mcp"]["policies"]["authorization"]["rules"]
-    assert expiry_rules == [{
-        "require": 'jwt.azp in ["pc-agent-alpha1"] && request.startTime < timestamp(jwt.exp)'
-    }], expiry_rules
+    assert len(expiry_rules) == 1
+    expr = expiry_rules[0]["require"]
+    assert 'jwt.iss == "https://keycloak.example.com/realms/paperclip"' in expr, expr
+    assert 'jwt.azp == "pc-agent-alpha1"' in expr, expr
+    assert '"executor" in jwt.realm_access.roles' in expr, expr
+    assert "request.startTime < timestamp(jwt.exp)" in expr, expr
+    assert "mcp.methodName" in expr, expr
     for forbidden in ("backendAuth", "value:", "client_secret", "api_key"):
         assert forbidden not in agw_text, forbidden
     env_text, _ = render("agentgateway", "agentgateway.env.j2")
@@ -473,17 +480,17 @@ def main():
         "Prepare each declared initial agent certificate directory and RSA keypair",
         "Create or reconcile the fixed target client scope for each declared agent",
         "Create or reconcile signed-JWT Keycloak clients for declared agents",
-        "Allow the executor realm role in each client scope with fullScopeAllowed disabled",
-        "Assign the Profile-A executor realm role to each service account",
+        "Allow the assigned realm roles in each client scope with fullScopeAllowed disabled",
+        "Assign the Profile-A realm roles to each service account",
         "Render the canonical helper bridge configuration per agent",
         "Render the per-agent OpenCode configuration using the image helper only",
-        "Stage the realm JWKS and staging CA roots into every agent config tree",
+        "Stage each agent realm JWKS into its own config tree",
         "Stage the staging public CA roots into every agent config tree when in staging",
     ]
     for name in enrollment_tasks:
         task = find_task(pe_tasks, name)
         cond = when_text(task)
-        assert "initial_agents" in cond and "length > 0" in cond, (name, cond)
+        assert "keycloak_realms_model.agents" in cond and "length > 0" in cond, (name, cond)
     pe_tasks_text = (ROOT / "roles/podman_environment/tasks/main.yml").read_text(encoding="utf-8")
     assert "host_opencode=absent" in pe_tasks_text and "host_opendesign=absent" in pe_tasks_text
     assert "no host OpenCode" in pe_tasks_text.lower() or "host OpenCode" in pe_tasks_text

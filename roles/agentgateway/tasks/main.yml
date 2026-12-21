@@ -2,12 +2,13 @@
 - name: Validate Agentgateway inputs
   ansible.builtin.assert:
     that:
-      - agentgateway_issuer | length > 0
+      - keycloak_domain | default('') | length > 0
       - agentgateway_audience | length > 0
-      - agentgateway_jwks_url is match('^https://')
+      - (keycloak_realms_model is defined and (keycloak_realms_model.realms | length) > 0) or (agentgateway_issuer | length > 0)
+      - (keycloak_realms_model is defined) or (agentgateway_jwks_url is match('^https://'))
       - agentgateway_sha256 is match('^[0-9a-f]{64}$')
       - not (agentgateway_ui_enabled | bool) or (agentgateway_ui_domain | default('') | length > 0)
-    fail_msg: "Agentgateway requires issuer, audience, HTTPS JWKS URL and a pinned binary SHA-256"
+    fail_msg: "Agentgateway requires declared realms with an issuer and HTTPS JWKS URL, an audience and a pinned binary SHA-256"
     quiet: true
 
 - name: Ensure the Agentgateway config directory exists
@@ -56,6 +57,18 @@
     mode: "0640"
   when: (letsencrypt_environment | default("staging")) == "staging"
   notify: Restart agentgateway
+
+- name: Validate the rendered configuration with the pinned Agentgateway binary
+  ansible.builtin.command:
+    argv:
+      - "{{ agentgateway_bin }}"
+      - --validate-only
+      - -f
+      - "{{ agentgateway_conf_dir }}/config.yaml"
+  environment: >-
+    {{ {'SSL_CERT_FILE': agentgateway_conf_dir ~ '/staging-ca-roots.pem'}
+       if (letsencrypt_environment | default('staging')) == 'staging' else {} }}
+  changed_when: false
 
 - name: Install the Agentgateway systemd unit
   ansible.builtin.template:

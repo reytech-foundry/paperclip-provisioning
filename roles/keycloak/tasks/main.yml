@@ -1,13 +1,58 @@
 ---
+- name: Build the declarative Keycloak realm inventory input in this role
+  ansible.builtin.set_fact:
+    keycloak_role_realms_input_json: >-
+      {{ {'keycloak_realms': keycloak_realms,
+          'keycloak_realm': '',
+          'agent_identity': agent_identity | default({}),
+          'initial_agents': initial_agents | default([])} | to_json }}
+  when:
+    - keycloak_realms_model is not defined
+    - keycloak_realms is defined
+
+- name: Build the legacy Keycloak realm inventory input in this role
+  ansible.builtin.set_fact:
+    keycloak_role_realms_input_json: >-
+      {{ {'keycloak_realm': keycloak_realm | default('paperclip'),
+          'agent_identity': agent_identity | default({}),
+          'initial_agents': initial_agents | default([])} | to_json }}
+  when:
+    - keycloak_realms_model is not defined
+    - keycloak_realms is not defined
+
+- name: Normalize and validate the Keycloak realm, role and agent schema before any Keycloak change
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/../podman_environment/files/normalize_realms.py
+      --inventory-b64 {{ keycloak_role_realms_input_json | b64encode }}
+  register: keycloak_role_realms_validation
+  changed_when: false
+  check_mode: false
+  when: keycloak_realms_model is not defined
+
+- name: Require valid Keycloak realm, role and agent declarations before any Keycloak change
+  ansible.builtin.assert:
+    that:
+      - keycloak_role_realms_validation.rc == 0
+      - "'realms_normalization=ok' in keycloak_role_realms_validation.stderr"
+    fail_msg: "Keycloak realm inventory validation failed: {{ keycloak_role_realms_validation.stderr | default('') }}"
+    quiet: true
+  when: keycloak_realms_model is not defined
+
+- name: Record the normalized Keycloak realm model in this role
+  ansible.builtin.set_fact:
+    keycloak_realms_model: "{{ keycloak_role_realms_validation.stdout | from_json }}"
+  when: keycloak_realms_model is not defined
+
 - name: Validate Keycloak inputs
   ansible.builtin.assert:
     that:
       - keycloak_domain | length > 0
-      - keycloak_realm | length > 0
+      - (keycloak_realms_model.realms | length) > 0
       - keycloak_admin_user | length > 0
       - keycloak_admin_password | length >= 12
       - keycloak_db_password | length >= 12
-    fail_msg: "Keycloak domain, realm, admin user and vault passwords are required"
+    fail_msg: "Keycloak domain, at least one declared realm, admin user and vault passwords are required"
     quiet: true
   no_log: true
 
@@ -57,43 +102,52 @@
   delay: 5
   changed_when: false
 
-- name: Create the application realm
+- name: Create each declared Keycloak realm
   middleware_automation.keycloak.keycloak_realm:
     auth_keycloak_url: "{{ keycloak_internal_url }}"
     auth_realm: "{{ keycloak_admin_realm }}"
     auth_username: "{{ keycloak_admin_user }}"
     auth_password: "{{ keycloak_admin_password }}"
     validate_certs: false
-    realm: "{{ keycloak_realm }}"
+    realm: "{{ item.name }}"
     state: present
     enabled: true
   register: keycloak_realm_result
   until: keycloak_realm_result is succeeded
   retries: 12
   delay: 5
+  loop: "{{ keycloak_realms_model.realms }}"
+  loop_control:
+    label: "{{ item.name }}"
 
-- name: Create the Profile-A executor realm role
+- name: Create or reconcile each declared Keycloak realm role
   middleware_automation.keycloak.keycloak_role:
     auth_keycloak_url: "{{ keycloak_internal_url }}"
     auth_realm: "{{ keycloak_admin_realm }}"
     auth_username: "{{ keycloak_admin_user }}"
     auth_password: "{{ keycloak_admin_password }}"
     validate_certs: false
-    realm: "{{ keycloak_realm }}"
-    name: "{{ keycloak_executor_role }}"
-    description: "Agent executor role validated by the helper and Agentgateway"
+    realm: "{{ item.0.name }}"
+    name: "{{ item.1.name }}"
+    description: "{{ item.1.description | default('') }}"
     state: present
+  loop: "{{ keycloak_realms_model.realms | subelements('roles') }}"
+  loop_control:
+    label: "{{ item.0.name }}:{{ item.1.name }}"
 
-- name: Configure realm token lifetimes
+- name: Configure token lifetimes for each declared realm
   middleware_automation.keycloak.keycloak_realm:
     auth_keycloak_url: "{{ keycloak_internal_url }}"
     auth_realm: "{{ keycloak_admin_realm }}"
     auth_username: "{{ keycloak_admin_user }}"
     auth_password: "{{ keycloak_admin_password }}"
     validate_certs: false
-    realm: "{{ keycloak_realm }}"
+    realm: "{{ item.name }}"
     state: present
     enabled: true
     access_token_lifespan: 120
     sso_session_idle_timeout: 1800
     sso_session_max_lifespan: 28800
+  loop: "{{ keycloak_realms_model.realms }}"
+  loop_control:
+    label: "{{ item.name }}"

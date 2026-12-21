@@ -221,8 +221,6 @@ def main():
         identity = json.loads(base64.b64decode(a.identity_b64).decode())
     except (ValueError, UnicodeDecodeError) as exc:
         raise RollbackError(f"rollback_api: identity payload is invalid: {exc}")
-    prefix = identity.get("client_id_prefix", "pc-agent-")
-    scopes = [t.get("scope") for t in identity.get("service_targets", []) if t.get("scope")]
     token_payload = read_json(a.token_file, "Paperclip board token")
     try:
         token = token_payload["token"]
@@ -244,6 +242,29 @@ def main():
         raise RollbackError("rollback_api: previous environment-config.json is malformed")
     if not isinstance(agents, list):
         raise RollbackError("rollback_api: current initial-agents.json is malformed")
+    default_prefix = identity.get("client_id_prefix", "pc-agent-")
+    default_scopes = [t.get("scope") for t in identity.get("service_targets", []) if t.get("scope")]
+    agent_meta = {}
+    scopes_by_realm = {}
+    for spec in (agents if isinstance(agents, list) else []):
+        if not isinstance(spec, dict) or not spec.get("agent_id"):
+            continue
+        aid = str(spec["agent_id"])
+        spec_identity = spec.get("identity") if isinstance(spec.get("identity"), dict) else identity
+        realm_name = str(spec.get("realm") or a.realm)
+        agent_meta[aid] = {
+            "realm": realm_name,
+            "prefix": spec_identity.get("client_id_prefix", default_prefix),
+        }
+        if isinstance(spec.get("identity"), dict):
+            spec_scopes = [
+                t.get("scope")
+                for t in spec["identity"].get("service_targets", [])
+                if t.get("scope")
+            ]
+        else:
+            spec_scopes = default_scopes
+        scopes_by_realm.setdefault(realm_name, set()).update(s for s in spec_scopes if s)
     agent_ids = [str(x.get("agent_id")) for x in agents if isinstance(x, dict) and x.get("agent_id")]
     staged_ids = set()
     agent_map_path = os.path.join(current_dir, "agent-map.json")
@@ -314,10 +335,11 @@ def main():
         password = password[:-1]
     admin = kc_admin(a.keycloak_admin_url, a.keycloak_admin_realm, a.keycloak_admin_user, password)
     kc = a.keycloak_admin_url.rstrip("/")
-    realm_q = urllib.parse.quote(a.realm, safe="")
     clients_to_delete = []
     for aid in sorted(set(agent_ids)):
-        cid = prefix + aid
+        meta = agent_meta.get(aid, {"realm": a.realm, "prefix": default_prefix})
+        realm_q = urllib.parse.quote(meta["realm"], safe="")
+        cid = meta["prefix"] + aid
         _, clients = kc_http_json(
             "GET",
             kc + f"/admin/realms/{realm_q}/clients?clientId={urllib.parse.quote(cid)}",
@@ -325,13 +347,18 @@ def main():
         )
         for c in clients or []:
             if isinstance(c, dict) and c.get("clientId") == cid and c.get("id"):
-                clients_to_delete.append(str(c["id"]))
+                clients_to_delete.append((meta["realm"], str(c["id"])))
+    realms_in_agents = set(scopes_by_realm) | {m["realm"] for m in agent_meta.values()} | {a.realm}
     scopes_to_delete = []
-    _, all_scopes = kc_http_json("GET", kc + f"/admin/realms/{realm_q}/client-scopes", admin)
-    wanted_scopes = set(s for s in scopes if s)
-    for sc in all_scopes or []:
-        if isinstance(sc, dict) and sc.get("name") in wanted_scopes and sc.get("id"):
-            scopes_to_delete.append(str(sc["id"]))
+    for realm_name in sorted(realms_in_agents):
+        realm_q = urllib.parse.quote(realm_name, safe="")
+        wanted_scopes = scopes_by_realm.get(realm_name, set())
+        if not wanted_scopes:
+            continue
+        _, all_scopes = kc_http_json("GET", kc + f"/admin/realms/{realm_q}/client-scopes", admin)
+        for sc in all_scopes or []:
+            if isinstance(sc, dict) and sc.get("name") in wanted_scopes and sc.get("id"):
+                scopes_to_delete.append((realm_name, str(sc["id"])))
     clients_to_delete = sorted(set(clients_to_delete))
     scopes_to_delete = sorted(set(scopes_to_delete))
 
@@ -453,10 +480,12 @@ def main():
         raise RollbackError(f"rollback_api: rollback aborted before destructive cleanup: {exc}") from exc
 
     # ---- Phase 2: destructive cleanup (only after the switch is verified) ----
-    for client_id in clients_to_delete:
+    for realm_name, client_id in clients_to_delete:
+        realm_q = urllib.parse.quote(realm_name, safe="")
         kc_http_json("DELETE", kc + f"/admin/realms/{realm_q}/clients/{urllib.parse.quote(client_id)}", admin, expect=(204, 404))
         changed = True
-    for scope_id in scopes_to_delete:
+    for realm_name, scope_id in scopes_to_delete:
+        realm_q = urllib.parse.quote(realm_name, safe="")
         kc_http_json("DELETE", kc + f"/admin/realms/{realm_q}/client-scopes/{urllib.parse.quote(scope_id)}", admin, expect=(204, 404))
         changed = True
 
@@ -470,6 +499,10 @@ def main():
         if os.path.exists(path):
             os.unlink(path)
             changed = True
+    realm_jwks_dir = os.path.join(a.runtime_dir, "config", "realms")
+    if os.path.isdir(realm_jwks_dir):
+        shutil.rmtree(realm_jwks_dir)
+        changed = True
     active_path = _plugin_path(find_plugin(api, token, a.plugin_id))
     current_extracted_real = os.path.realpath(current_extracted)
     if os.path.exists(current_extracted) and active_path != current_extracted_real:

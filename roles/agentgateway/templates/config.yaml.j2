@@ -19,19 +19,66 @@ gateways:
     bindAddress: 127.0.0.1
 {% endif %}
 
+{% if keycloak_realms_model is defined %}
+{% set realm_list = keycloak_realms_model.realms %}
+{% set shared = keycloak_realms_model.shared %}
+{% else %}
+{% set realm_list = [{
+  'name': keycloak_realm | default('paperclip'),
+  'execution_role': agentgateway_executor_role,
+  'agents': initial_agents | default([]),
+  'service_targets': agent_identity.service_targets | default([])
+}] %}
+{% set shared = {
+  'client_id_prefix': agentgateway_client_id_prefix,
+  'claim_namespace': agentgateway_claim_namespace,
+  'gateway_audience': agentgateway_audience
+} %}
+{% endif %}
 mcp:
   policies:
     # Strict signed-JWT authorization only; there is no static API-key fallback.
     jwtAuth:
       mode: strict
-      issuer: "{{ agentgateway_issuer }}"
-      audiences:
-        - "{{ agentgateway_audience }}"
-      jwks:
-        url: "{{ agentgateway_jwks_url }}"
+      providers:
+{% for realm in realm_list %}
+{% set realm_issuer = ('https://' ~ keycloak_domain ~ '/realms/' ~ realm.name) if keycloak_domain is defined else agentgateway_issuer %}
+{% set realm_jwks = (realm_issuer ~ '/protocol/openid-connect/certs') if keycloak_domain is defined else agentgateway_jwks_url %}
+        - issuer: {{ realm_issuer | to_json }}
+          audiences:
+            - {{ shared.gateway_audience | to_json }}
+          jwks:
+            url: {{ realm_jwks | to_json }}
+{% endfor %}
     authorization:
       rules:
-        - require: "{% if agentgateway_allowlist | default([]) %}jwt.azp in [{% for client_id in agentgateway_allowlist %}\"{{ client_id }}\"{{ ',' if not loop.last }}{% endfor %}] && request.startTime < timestamp(jwt.exp){% else %}false{% endif %}"
+{% set allow_clauses = [] %}
+{% for realm in realm_list %}
+{% set realm_issuer = ('https://' ~ keycloak_domain ~ '/realms/' ~ realm.name) if keycloak_domain is defined else agentgateway_issuer %}
+{% set realm_jwks = (realm_issuer ~ '/protocol/openid-connect/certs') if keycloak_domain is defined else agentgateway_jwks_url %}
+{% set execution_role = realm.execution_role | default(agentgateway_executor_role | default('executor')) %}
+{% for agent in realm.agents | default([]) %}
+{% set client_id = shared.client_id_prefix ~ agent.agent_id %}
+{% set identity = agent.identity | default({}) %}
+{% set claim_namespace = identity.claim_namespace | default(shared.claim_namespace) %}
+{% set grants = agent.tool_rules | default(identity.tool_rules | default([])) %}
+{% set tool_clauses = [] %}
+{% for grant in grants %}
+{% set _ = tool_clauses.append('(mcp.tool.name == ' ~ (grant.tool | to_json) ~ ' && ' ~ (grant.permission | to_json) ~ ' in jwt.' ~ claim_namespace ~ '.permissions)') %}
+{% endfor %}
+{% set base = 'jwt.iss == ' ~ (realm_issuer | to_json) ~ ' && jwt.azp == ' ~ (client_id | to_json) ~ ' && ' ~ (execution_role | to_json) ~ ' in jwt.realm_access.roles && request.startTime < timestamp(jwt.exp)' %}
+{% if tool_clauses %}
+{% set _ = allow_clauses.append('(' ~ base ~ ' && (mcp.methodName != "tools/call" || ' ~ (tool_clauses | join(' || ')) ~ '))') %}
+{% else %}
+{% set _ = allow_clauses.append('(' ~ base ~ ' && mcp.methodName != "tools/call")') %}
+{% endif %}
+{% endfor %}
+{% endfor %}
+{% if allow_clauses %}
+        - require: {{ allow_clauses | join(' || ') | to_json }}
+{% else %}
+        - require: "false"
+{% endif %}
 {% if (agentgateway_mcp_targets | default([])) | length == 0 %}
   targets: []
 {% else %}
