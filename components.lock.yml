@@ -8,47 +8,47 @@ components:
     name: paperclip-podman-environment
     plugin_id: paperclip.podman-environment
     driver: paperclip-podman
-    version: "1.0.4"
+    version: "1.0.5"
     repository: "https://github.com/reytech-foundry/paperclip-podman-adapter"
-    release_tag: "v1.0.4"
+    release_tag: "v1.0.5"
     archive:
-      url: "https://github.com/reytech-foundry/paperclip-podman-adapter/releases/download/v1.0.4/paperclip-podman-environment-1.0.4.tar.gz"
-      filename: "paperclip-podman-environment-1.0.4.tar.gz"
-      sha256: "c103d7f85189b09ba404a0ee8dfe0220f057f2dc8b9ebccd201e5313e47bf844"
+      url: "https://github.com/reytech-foundry/paperclip-podman-adapter/releases/download/v1.0.5/paperclip-podman-environment-1.0.5.tar.gz"
+      filename: "paperclip-podman-environment-1.0.5.tar.gz"
+      sha256: "95f2532f212dd3d6cb3fda1254b41088065cf09d06f96e6b16f8cfe41f4f7dd7"
     source:
-      commit: "315ad39fa09b70358a36ac43b4752ba81a85e5e4"
-      archive_filename: "paperclip-podman-adapter-source-315ad39fa09b.tar.gz"
-      archive_sha256: "0d0ffab76427566997830373da9f6e11bd78e7403205c23d278f3028930f4f4d"
+      commit: "2a899204e0ef175cd06b04da3551e44f861e6612"
+      archive_filename: "paperclip-podman-adapter-source-2a899204e0ef.tar.gz"
+      archive_sha256: "d1a4c2fa1ff059d269bd192ef164206d9596046cfcb2b61dcb7f8bad89e72dcc"
     provenance:
       repository: "reytech-foundry/paperclip-podman-adapter"
       workflow: ".github/workflows/release.yml"
       identity: "key:release/paperclip-podman-adapter-cosign.pub@sha256:5ea25bf3571479ae087df7b56c63fbc896121f4b710ffc8957123baf91602008"
-      bundle_filename: "paperclip-podman-environment-1.0.4.sigstore.json"
-      bundle_sha256: "69e8bf68bf282190f00c3ac665a70a27ca6c91beba5b59206419d243c19870f0"
-      attestation_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/84305256"
-      release_workflow_run_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/actions/runs/50686097007"
+      bundle_filename: "paperclip-podman-environment-1.0.5.sigstore.json"
+      bundle_sha256: "fa1ba4109aa0b385dd4136ff62ee467b20e8bd5f04129f70162f68c7f34516e5"
+      attestation_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/84662547"
+      release_workflow_run_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/actions/runs/50833801519"
     release_files:
       release_manifest:
         filename: "release-manifest.json"
-        sha256: "671aeaa472b083519da155c70f879dc80d1f59a8291ce17ab60f10593f4c1499"
+        sha256: "f5f2256a1809fd663616cb0bb483d65c247d50c01d47954f19a300369ea6b462"
       versions:
         filename: "versions.txt"
-        sha256: "8b88626ed4b41798939cdedf4c74d42cca39e4c5da8e58410f97baca25a2ca57"
+        sha256: "1d30a9a890f66c1baf4495872a4163c210763b4ab04f4eb8c6355f46366309ee"
       checksums:
         filename: "SHA256SUMS"
-        sha256: "230d79de5c3fba305f2b6661ad33e5b3ac0f15e6e275c2a009291a5d9a0bc41c"
+        sha256: "3282bc0d17fe6bde8a18022df09ca51956b52165c62d4aa8b515838e8e97f112"
       public_key:
         filename: "paperclip-podman-adapter-cosign.pub"
         sha256: "5ea25bf3571479ae087df7b56c63fbc896121f4b710ffc8957123baf91602008"
     runtime_image:
       repository: "ghcr.io/reytech-foundry/paperclip-podman-runtime"
-      tag: "v1.0.4"
+      tag: "v1.0.5"
       digest: "sha256:f2c4614cab0eb27b1e86ce736bbd003896a7ba1171991bdb5dc90a354f83468e"
       platform: "linux/amd64"
       provenance_identity: "key:release/paperclip-podman-adapter-cosign.pub@sha256:5ea25bf3571479ae087df7b56c63fbc896121f4b710ffc8957123baf91602008"
       sbom_format: "cyclonedx-json"
-      sbom_sha256: "ba35346c81de954cfd388a98bd32a3b0f9f49bcb98e35a3be457c448ba523da7"
-      provenance_attestation_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/84305037"
+      sbom_sha256: "9aa32287f225956e8b8dc4a45c8c61ae15bcc39a31c49b638d07f9db17ae3ad4"
+      provenance_attestation_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/84662064"
       helper_inventory_sha256: "5239d95c57065ddc20a266f6b57fde26ebe17fc550682309b23b4d75c29772db"
       installed_inventory_sha256: "321ad91eb09ceb3c14a42813ea6ae64cb106e3b596b4a05fa57dbcf8f3857deb"
   helper:
