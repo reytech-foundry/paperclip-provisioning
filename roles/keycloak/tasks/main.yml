@@ -3,7 +3,7 @@
   ansible.builtin.set_fact:
     keycloak_role_realms_input_json: >-
       {{ {'keycloak_realms': keycloak_realms,
-          'keycloak_realm': keycloak_realm | default(''),
+          'keycloak_realm': '',
           'agent_identity': agent_identity | default({}),
           'initial_agents': initial_agents | default([])} | to_json }}
   when:

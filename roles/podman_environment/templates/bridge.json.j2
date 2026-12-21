@@ -1,7 +1,12 @@
-{% set bridge_identity = podman_environment_agent_identity | default(agent_identity) %}
+{% set bridge_identity = item.identity if item.identity is defined else (podman_environment_agent_identity | default(agent_identity)) %}
+{% if item.realm is defined and keycloak_domain is defined %}
+{% set realm_issuer = 'https://' ~ keycloak_domain ~ '/realms/' ~ item.realm %}
+{% else %}
+{% set realm_issuer = agentgateway_issuer %}
+{% endif %}
 {
-  "issuer": {{ agentgateway_issuer | to_json }},
-  "tokenEndpoint": {{ (agentgateway_issuer ~ '/protocol/openid-connect/token') | to_json }},
+  "issuer": {{ realm_issuer | to_json }},
+  "tokenEndpoint": {{ (realm_issuer ~ '/protocol/openid-connect/token') | to_json }},
   "clientId": {{ (bridge_identity.client_id_prefix ~ item.agent_id) | to_json }},
   "agentId": {{ item.agent_id | to_json }},
   "kid": {{ item.kid | to_json }},

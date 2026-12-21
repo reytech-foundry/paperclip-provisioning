@@ -17,7 +17,7 @@
   ansible.builtin.set_fact:
     podman_environment_realms_input_json: >-
       {{ {'keycloak_realms': keycloak_realms,
-          'keycloak_realm': keycloak_realm | default(''),
+          'keycloak_realm': '',
           'agent_identity': agent_identity | default({}),
           'initial_agents': initial_agents | default([])} | to_json }}
   when:
@@ -58,15 +58,15 @@
     keycloak_realms_model: "{{ podman_environment_realms_validation.stdout | from_json }}"
   when: keycloak_realms_model is not defined
 
-- name: Validate network mode and initial enrollment entries
+- name: Validate network mode and declared enrollment entries
   ansible.builtin.assert:
     that:
       - podman_environment_network_mode in ['none', 'restricted_egress']
-      - (initial_agents | default([])) | length == 0 or agent_identity.service_targets | default([]) | length > 0
+      - (keycloak_realms_model.agents | default([])) | length == 0 or (keycloak_realms_model.realms | default([])) | length > 0
       - >-
-        (initial_agents | default([])) | map(attribute='agent_id') | list | length ==
-        (initial_agents | default([])) | map(attribute='agent_id') | unique | list | length
-    fail_msg: "Use podman_network_mode none (default) or restricted_egress, unique agent ids, and defined service targets"
+        (keycloak_realms_model.agents | default([])) | map(attribute='agent_id') | list | length ==
+        (keycloak_realms_model.agents | default([])) | map(attribute='agent_id') | unique | list | length
+    fail_msg: "Use podman_network_mode none (default) or restricted_egress and unique declared agent ids"
     quiet: true
 
 - name: Validate restricted egress enablement matches the selected network mode
@@ -80,7 +80,7 @@
       none/false values.
     quiet: true
 
-- name: Normalize and validate the declared agent identity for the helper bridge schema
+- name: Normalize and validate the legacy declared agent identity for the helper bridge schema
   ansible.builtin.script:
     cmd: >-
       {{ role_path }}/files/normalize_identity.py
@@ -88,17 +88,24 @@
   register: podman_environment_identity_normalization
   changed_when: false
   check_mode: false
-  when: (initial_agents | default([])) | length > 0
+  when:
+    - keycloak_realms_model.legacy | default(false)
+    - (keycloak_realms_model.agents | default([])) | length > 0
 
 - name: Record the normalized helper identity
   ansible.builtin.set_fact:
     podman_environment_agent_identity: "{{ podman_environment_identity_normalization.stdout | from_json }}"
-  when: (initial_agents | default([])) | length > 0
+  when:
+    - keycloak_realms_model.legacy | default(false)
+    - (keycloak_realms_model.agents | default([])) | length > 0
 
-- name: Default the helper identity when no agents are declared
+- name: Default the helper identity when no legacy agents are declared
   ansible.builtin.set_fact:
     podman_environment_agent_identity: "{{ agent_identity | default({}) }}"
-  when: (initial_agents | default([])) | length == 0
+  when:
+    - >-
+      not (keycloak_realms_model.legacy | default(false)) or
+      (keycloak_realms_model.agents | default([])) | length == 0
 
 - name: Create the versioned root-owned staging root
   ansible.builtin.file:
@@ -388,25 +395,52 @@
   loop_control:
     label: "{{ item.path }}"
 
-- name: Fetch the realm verification JWKS over the loopback interface
+- name: Create the per-realm JWKS configuration directories
+  ansible.builtin.file:
+    path: "{{ podman_environment_runtime_dir }}/config/realms/{{ item.name }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ keycloak_realms_model.realms }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Fetch each declared realm verification JWKS over the loopback interface
   ansible.builtin.uri:
-    url: "{{ keycloak_internal_url | default('http://127.0.0.1:8081') }}/realms/{{ keycloak_realm }}/protocol/openid-connect/certs"
+    url: "{{ keycloak_internal_url | default('http://127.0.0.1:8081') }}/realms/{{ item.name }}/protocol/openid-connect/certs"
     method: GET
     return_content: true
     status_code: 200
-  register: podman_environment_jwks
+  register: podman_environment_realm_jwks
   retries: 12
   delay: 5
-  until: podman_environment_jwks.status == 200
+  until: podman_environment_realm_jwks.status == 200
+  loop: "{{ keycloak_realms_model.realms }}"
+  loop_control:
+    label: "{{ item.name }}"
   changed_when: false
 
-- name: Write the realm verification JWKS file (non-secret, 0644)
+- name: Write each realm verification JWKS file (non-secret, 0644)
   ansible.builtin.copy:
-    dest: "{{ podman_environment_runtime_dir }}/config/realm-jwks.json"
-    content: "{{ podman_environment_jwks.content }}\n"
+    dest: "{{ podman_environment_runtime_dir }}/config/realms/{{ item.item.name }}/realm-jwks.json"
+    content: "{{ item.content }}\n"
     owner: root
     group: root
     mode: "0644"
+  loop: "{{ podman_environment_realm_jwks.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Retain the legacy single-realm JWKS path for legacy inventories
+  ansible.builtin.copy:
+    src: "{{ podman_environment_runtime_dir }}/config/realms/{{ keycloak_realms_model.realms[0].name }}/realm-jwks.json"
+    dest: "{{ podman_environment_runtime_dir }}/config/realm-jwks.json"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  when: keycloak_realms_model.legacy | default(false)
 
 - name: Write the staging-only public CA roots for sandbox verification
   ansible.builtin.copy:
@@ -446,18 +480,18 @@
     owner: root
     group: root
     mode: "0600"
-  when: (initial_agents | default([])) | length > 0
+  when: (keycloak_realms_model.agents | default([])) | length > 0
 
 - name: Read the verified Paperclip agent map
   ansible.builtin.slurp:
     src: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/agent-map.json"
   register: podman_environment_agent_id_map_raw
-  when: (initial_agents | default([])) | length > 0
+  when: (keycloak_realms_model.agents | default([])) | length > 0
 
 - name: Record the verified Paperclip agent map
   ansible.builtin.set_fact:
     podman_environment_agent_map: "{{ podman_environment_agent_id_map_raw.content | b64decode | from_json }}"
-  when: (initial_agents | default([])) | length > 0
+  when: (keycloak_realms_model.agents | default([])) | length > 0
 
 - name: Require the verified agent map to cover every declared initial agent
   ansible.builtin.assert:
@@ -465,16 +499,16 @@
       - podman_environment_agent_map.schema == 'paperclip-provisioning-agent-map/v1'
       - >-
         (podman_environment_agent_map.agents.keys() | list | sort)
-        == (initial_agents | default([]) | map(attribute='agent_id') | list | sort)
+        == (keycloak_realms_model.agents | default([]) | map(attribute='agent_id') | list | sort)
     fail_msg: >-
       Provisioning did not produce a verified Paperclip agent UUID mapping for
       every declared initial agent. Refusing to stage unbound or mismatched
       per-agent credentials.
     quiet: true
-  when: (initial_agents | default([])) | length > 0
+  when: (keycloak_realms_model.agents | default([])) | length > 0
 
 - name: Prepare each declared initial agent certificate directory and RSA keypair
-  when: (initial_agents | default([])) | length > 0
+  when: (keycloak_realms_model.agents | default([])) | length > 0
   block:
     - name: Ensure per-agent directories exist
       ansible.builtin.file:
@@ -483,7 +517,7 @@
         owner: "{{ 'root' if item.1 == 'config' else podman_environment_service_user }}"
         group: "{{ 'root' if item.1 == 'config' else podman_environment_service_group }}"
         mode: "{{ '0755' if item.1 == 'config' else '0700' }}"
-      loop: "{{ initial_agents | default([]) | product(['config', 'secrets']) | list }}"
+      loop: "{{ keycloak_realms_model.agents | default([]) | product(['config', 'secrets']) | list }}"
       loop_control:
         label: "{{ item.0.agent_id }}/{{ item.1 }}"
 
@@ -499,7 +533,7 @@
           - -out
           - "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}/secrets/private-key.pem"
         creates: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}/secrets/private-key.pem"
-      loop: "{{ initial_agents | default([]) }}"
+      loop: "{{ keycloak_realms_model.agents | default([]) }}"
       loop_control:
         label: "{{ item.agent_id }}"
 
@@ -509,7 +543,7 @@
         owner: "{{ podman_environment_service_user }}"
         group: "{{ podman_environment_service_group }}"
         mode: "0600"
-      loop: "{{ initial_agents | default([]) }}"
+      loop: "{{ keycloak_realms_model.agents | default([]) }}"
       loop_control:
         label: "{{ item.agent_id }}"
       no_log: true
@@ -524,7 +558,7 @@
         chmod 0644 "$stage_dir/config/public-key.pem"
         printf '%s\n' "$kid" > "$stage_dir/config/kid.txt"
         cat "$stage_dir/config/public-key.pem"
-      loop: "{{ initial_agents | default([]) }}"
+      loop: "{{ keycloak_realms_model.agents | default([]) }}"
       loop_control:
         label: "{{ item.agent_id }}"
       args:
@@ -535,7 +569,7 @@
     - name: Read derived public keys and kids for enrollment
       ansible.builtin.slurp:
         src: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}/config/kid.txt"
-      loop: "{{ initial_agents | default([]) }}"
+      loop: "{{ keycloak_realms_model.agents | default([]) }}"
       loop_control:
         label: "{{ item.agent_id }}"
       register: podman_environment_kid_files
@@ -543,7 +577,7 @@
     - name: Read derived public keys for enrollment
       ansible.builtin.slurp:
         src: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}/config/public-key.pem"
-      loop: "{{ initial_agents | default([]) }}"
+      loop: "{{ keycloak_realms_model.agents | default([]) }}"
       loop_control:
         label: "{{ item.agent_id }}"
       register: podman_environment_pubkey_files
@@ -551,10 +585,11 @@
     - name: Require exactly one declared service target per initial agent
       ansible.builtin.assert:
         that:
-          - (agent_identity.service_targets | default([]) | selectattr('name', 'equalto', item.target) | list) | length == 1
-        fail_msg: "initial agent {{ item.agent_id }} must reference exactly one defined service target"
+          - (item.identity.service_targets | default([])) | length == 1
+          - item.identity.service_targets[0].name == item.target
+        fail_msg: "declared agent {{ item.agent_id }} must reference exactly one fixed service target"
         quiet: true
-      loop: "{{ initial_agents | default([]) }}"
+      loop: "{{ keycloak_realms_model.agents | default([]) }}"
       loop_control:
         label: "{{ item.agent_id }}"
 
@@ -562,45 +597,60 @@
       ansible.builtin.set_fact:
         podman_environment_enrolled_agents: >-
           {%- set out = [] -%}
-          {%- for spec in (initial_agents | default([])) -%}
+          {%- for spec in (keycloak_realms_model.agents | default([])) -%}
             {%- set kid = (podman_environment_kid_files.results[loop.index0].content | b64decode | trim) -%}
             {%- set pub = (podman_environment_pubkey_files.results[loop.index0].content | b64decode) -%}
-            {%- set matches = (agent_identity.service_targets | selectattr('name', 'equalto', spec.target) | list) -%}
-            {%- set target = matches[0] -%}
-            {%- set _ = out.append((spec | combine({'kid': kid, 'public_key_pem': pub, 'target_def': target}))) -%}
+            {%- set target = spec.identity.service_targets[0] -%}
+            {%- set realm_matches = (keycloak_realms_model.realms | selectattr('name', 'equalto', spec.realm) | list) -%}
+            {%- set execution_role = realm_matches[0].execution_role if realm_matches | length > 0 else spec.identity.executor_role -%}
+            {%- set _ = out.append((spec | combine({'kid': kid, 'public_key_pem': pub, 'target_def': target, 'execution_role': execution_role}))) -%}
           {%- endfor -%}
           {{ out }}
 
+- name: Build the unique realm and target scope list for declared agents
+  ansible.builtin.set_fact:
+    podman_environment_realm_targets: >-
+      {%- set out = [] -%}
+      {%- set seen = [] -%}
+      {%- for spec in (keycloak_realms_model.agents | default([])) -%}
+        {%- set key = spec.realm ~ '\u0000' ~ spec.identity.service_targets[0].scope -%}
+        {%- if key not in seen -%}
+          {%- set _ = seen.append(key) -%}
+          {%- set _ = out.append({'realm': spec.realm, 'target_def': spec.identity.service_targets[0]}) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+
 - name: Create or reconcile the fixed target client scope for each declared agent
-  when: (initial_agents | default([])) | length > 0
+  when: (keycloak_realms_model.agents | default([])) | length > 0
   middleware_automation.keycloak.keycloak_client_scope:
     auth_keycloak_url: "{{ keycloak_internal_url | default('http://127.0.0.1:8081') }}"
     auth_realm: "{{ keycloak_admin_realm | default('master') }}"
     auth_username: "{{ keycloak_admin_user }}"
     auth_password: "{{ keycloak_admin_password }}"
     validate_certs: false
-    realm: "{{ keycloak_realm }}"
+    realm: "{{ item.realm }}"
     name: "{{ item.target_def.scope }}"
     protocol: openid-connect
     attributes:
       include.in.token.scope: "true"
       display.on.consent.screen: "false"
     state: present
-  loop: "{{ podman_environment_enrolled_agents | default([]) }}"
+  loop: "{{ podman_environment_realm_targets | default([]) }}"
   loop_control:
-    label: "{{ item.agent_id }}:{{ item.target_def.scope }}"
+    label: "{{ item.realm }}:{{ item.target_def.scope }}"
   no_log: true
 
 - name: Create or reconcile signed-JWT Keycloak clients for declared agents
-  when: (initial_agents | default([])) | length > 0
+  when: (keycloak_realms_model.agents | default([])) | length > 0
   middleware_automation.keycloak.keycloak_client:
     auth_keycloak_url: "{{ keycloak_internal_url | default('http://127.0.0.1:8081') }}"
     auth_realm: "{{ keycloak_admin_realm | default('master') }}"
     auth_username: "{{ keycloak_admin_user }}"
     auth_password: "{{ keycloak_admin_password }}"
     validate_certs: false
-    realm: "{{ keycloak_realm }}"
-    client_id: "{{ agent_identity.client_id_prefix }}{{ item.agent_id }}"
+    realm: "{{ item.realm }}"
+    client_id: "{{ item.identity.client_id_prefix }}{{ item.agent_id }}"
     name: "Paperclip agent {{ item.agent_name | default(item.agent_id) }}"
     description: "Profile-A signed-JWT client for declared Paperclip agent {{ item.agent_id }}"
     enabled: true
@@ -628,7 +678,7 @@
         protocolMapper: oidc-audience-mapper
         consentRequired: false
         config:
-          included.custom.audience: "{{ agent_identity.gateway_audience }}"
+          included.custom.audience: "{{ item.identity.gateway_audience }}"
           access.token.claim: "true"
           id.token.claim: "false"
           introspection.token.claim: "true"
@@ -660,8 +710,8 @@
         protocolMapper: oidc-hardcoded-claim-mapper
         consentRequired: false
         config:
-          claim.name: "{{ agent_identity.claim_namespace }}"
-          claim.value: "{{ {'agent_id': item.agent_id, 'targets': [item.target], 'permissions': (item.target_def.permissions | default([]))} | to_json }}"
+          claim.name: "{{ item.identity.claim_namespace }}"
+          claim.value: "{{ {'agent_id': item.agent_id, 'targets': [item.target], 'permissions': (item.permissions | default([]))} | to_json }}"
           jsonType.label: JSON
           access.token.claim: "true"
           id.token.claim: "false"
@@ -673,41 +723,59 @@
     label: "{{ item.agent_id }}"
   no_log: true
 
-- name: Allow the executor realm role in each client scope with fullScopeAllowed disabled
-  when: (initial_agents | default([])) | length > 0
+- name: Allow the assigned realm roles in each client scope with fullScopeAllowed disabled
+  when: (keycloak_realms_model.agents | default([])) | length > 0
   middleware_automation.keycloak.keycloak_client_rolescope:
     auth_keycloak_url: "{{ keycloak_internal_url | default('http://127.0.0.1:8081') }}"
     auth_realm: "{{ keycloak_admin_realm | default('master') }}"
     auth_username: "{{ keycloak_admin_user }}"
     auth_password: "{{ keycloak_admin_password }}"
     validate_certs: false
-    realm: "{{ keycloak_realm }}"
-    target_client_id: "{{ agent_identity.client_id_prefix }}{{ item.agent_id }}"
-    role_names:
-      - "{{ agent_identity.executor_role }}"
+    realm: "{{ item.realm }}"
+    target_client_id: "{{ item.identity.client_id_prefix }}{{ item.agent_id }}"
+    role_names: "{{ item.roles }}"
     state: present
   loop: "{{ podman_environment_enrolled_agents | default([]) }}"
   loop_control:
     label: "{{ item.agent_id }}"
   no_log: true
 
-- name: Assign the Profile-A executor realm role to each service account
-  when: (initial_agents | default([])) | length > 0
+- name: Assign the Profile-A realm roles to each service account
+  when: (keycloak_realms_model.agents | default([])) | length > 0
   middleware_automation.keycloak.keycloak_user_rolemapping:
     auth_keycloak_url: "{{ keycloak_internal_url | default('http://127.0.0.1:8081') }}"
     auth_realm: "{{ keycloak_admin_realm | default('master') }}"
     auth_username: "{{ keycloak_admin_user }}"
     auth_password: "{{ keycloak_admin_password }}"
     validate_certs: false
-    realm: "{{ keycloak_realm }}"
-    service_account_user_client_id: "{{ agent_identity.client_id_prefix }}{{ item.agent_id }}"
-    roles:
-      - name: "{{ agent_identity.executor_role }}"
+    realm: "{{ item.realm }}"
+    service_account_user_client_id: "{{ item.identity.client_id_prefix }}{{ item.agent_id }}"
+    roles: >-
+      {{ item.roles | map('community.general.dict_kv', 'name') | list }}
     state: present
   loop: "{{ podman_environment_enrolled_agents | default([]) }}"
   loop_control:
     label: "{{ item.agent_id }}"
   no_log: true
+
+- name: Reconcile stale managed realm role assignments for declared agents
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/reconcile_keycloak_roles.py
+      --base-url {{ keycloak_internal_url | default('http://127.0.0.1:8081') }}
+      --admin-realm {{ keycloak_admin_realm | default('master') }}
+      --admin-user {{ keycloak_admin_user }}
+      --model-b64 {{ keycloak_realms_model | to_json | b64encode }}
+      --state-file {{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/realm-role-assignments.json
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  environment:
+    KEYCLOAK_ADMIN_PASSWORD: "{{ keycloak_admin_password }}"
+  register: podman_environment_role_reconcile
+  changed_when: "'changed=1' in podman_environment_role_reconcile.stdout"
+  no_log: true
+  when:
+    - (keycloak_realms_model.agents | default([])) | length > 0
+    - not ansible_check_mode
 
 - name: Render the canonical helper bridge configuration per agent
   ansible.builtin.template:
@@ -719,7 +787,7 @@
   loop: "{{ podman_environment_enrolled_agents | default([]) }}"
   loop_control:
     label: "{{ item.agent_id }}"
-  when: (initial_agents | default([])) | length > 0
+  when: (keycloak_realms_model.agents | default([])) | length > 0
 
 - name: Render the per-agent OpenCode configuration using the image helper only
   ansible.builtin.template:
@@ -728,24 +796,23 @@
     owner: root
     group: root
     mode: "0644"
-  loop: "{{ initial_agents | default([]) }}"
+  loop: "{{ keycloak_realms_model.agents | default([]) }}"
   loop_control:
     label: "{{ item.agent_id }}"
-  when: (initial_agents | default([])) | length > 0
+  when: (keycloak_realms_model.agents | default([])) | length > 0
 
-- name: Stage the realm JWKS and staging CA roots into every agent config tree
+- name: Stage each agent realm JWKS into its own config tree
   ansible.builtin.copy:
-    src: "{{ podman_environment_runtime_dir }}/config/{{ item.0 }}"
-    dest: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.1.agent_id].paperclip_agent_id }}/config/{{ item.0 }}"
+    src: "{{ podman_environment_runtime_dir }}/config/realms/{{ item.realm }}/realm-jwks.json"
+    dest: "{{ podman_environment_agents_dir }}/{{ podman_environment_agent_map.agents[item.agent_id].paperclip_agent_id }}/config/realm-jwks.json"
     remote_src: true
     owner: root
     group: root
     mode: "0644"
-  loop: >-
-    {{ ['realm-jwks.json'] | product(initial_agents | default([])) | list }}
+  loop: "{{ podman_environment_enrolled_agents | default([]) }}"
   loop_control:
-    label: "{{ item.1.agent_id }}/{{ item.0 }}"
-  when: (initial_agents | default([])) | length > 0
+    label: "{{ item.agent_id }}"
+  when: (keycloak_realms_model.agents | default([])) | length > 0
 
 - name: Stage the staging public CA roots into every agent config tree when in staging
   ansible.builtin.copy:
@@ -755,11 +822,11 @@
     owner: root
     group: root
     mode: "0644"
-  loop: "{{ initial_agents | default([]) }}"
+  loop: "{{ keycloak_realms_model.agents | default([]) }}"
   loop_control:
     label: "{{ item.agent_id }}"
   when:
-    - (initial_agents | default([])) | length > 0
+    - (keycloak_realms_model.agents | default([])) | length > 0
     - (letsencrypt_environment | default('staging')) == 'staging'
 
 - name: Render the Paperclip sandbox environment configuration

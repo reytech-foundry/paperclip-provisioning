@@ -69,7 +69,9 @@ non-vacuously.
 
 ## Required configuration
 
-See `docs/configuration.md` for the complete neutral inventory/vault reference.
+See `docs/configuration.md` for the complete neutral inventory/vault reference,
+`docs/verification.md` and `docs/troubleshooting.md` for checks and failure
+examples, and `docs/glossary.md` plus `docs/adr/` for domain terms and decisions.
 Required inputs include host/SSH details, Paperclip/Keycloak/Agentgateway
 domains, Let's Encrypt email, neutral realm/admin user names, safe ports,
 `podman_network_mode: none`, empty egress allowlist, and empty initial agent

@@ -80,6 +80,27 @@ Role-to-tool grants affect MCP tool permissions only. They do not select a
 model, model route or model provider, and no Paperclip role or job title grants
 authority implicitly.
 
+Provisioning renders one strict Agentgateway JWT provider per declared realm
+with that realm's exact issuer, gateway audience and JWKS URL. Authorization
+requires the assigned client ID, that same realm issuer, the realm execution
+role, a valid expiry and (for `tools/call`) a granted tool plus its mapped
+permission from the signed namespace claim. Each agent's bridge receives its
+own realm issuer/token endpoint and its own realm JWKS file; no shared JWKS
+from another realm is reused. Existing hosts running in legacy mode keep the
+single-realm normalized behavior. See [verification.md](verification.md) and
+[troubleshooting.md](troubleshooting.md) for checks and failure examples.
+
+### Role changes, renewal and revocation
+
+Assigning or removing a role and re-running `playbooks/install.yml` reconciles
+that agent's Keycloak role assignments/client scope, signed permissions, bridge
+rules and gateway policy. Removing a role revokes its tools and permissions for
+tokens issued after reconciliation; short-lived tokens renew automatically in
+memory and expire within 120 seconds. Removing an inventory item never deletes
+a realm, role, unrelated client, user or Keycloak data. Revocation of a
+compromised key still requires a reviewed re-enrollment change (see
+[operations.md](operations.md)).
+
 ### Two-realm example
 
 The same commented example is published in `inventory.example.yml`:
