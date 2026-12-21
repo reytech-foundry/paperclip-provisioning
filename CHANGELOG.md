@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.1.0](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.9...v1.1.0) (2026-12-21)
+
+
+### Features
+
+* **realms:** add declarative realm, role, and agent schema ([dc9316d](https://github.com/reytech-foundry/paperclip-provisioning/commit/dc9316dc0f45bdd2320f52324c07b653809c13c7))
+* **realms:** wire per-realm enrollment, staging, and gateway validation ([5c2e63b](https://github.com/reytech-foundry/paperclip-provisioning/commit/5c2e63ba89ea337ac6e858153675cb5760b15583))
+* **realms:** wire per-realm enrollment, staging, and gateway validation ([985a1cc](https://github.com/reytech-foundry/paperclip-provisioning/commit/985a1cc90905d22f565b3867642a812eb5891fd7))
+
+
+### Bug Fixes
+
+* **verify:** normalize realm model before read-only verification ([7485482](https://github.com/reytech-foundry/paperclip-provisioning/commit/7485482676d0501ea8bdf6dcd85d25561e50e3d2))
+
+
+### Miscellaneous Chores
+
+* **lint:** annotate cross-role realm model fact for ansible-lint ([7a3adfd](https://github.com/reytech-foundry/paperclip-provisioning/commit/7a3adfd74e0ac97b201192e75334cdd61da2891d))
+
 ## [1.0.9](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.8...v1.0.9) (2026-12-21)
 
 
