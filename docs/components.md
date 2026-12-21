@@ -113,6 +113,11 @@ durable `pending_cleanup` lease and stale `pc-eg-*` attempt bridge by exact
 attempt id before re-probing. Upgrades stage a
 new versioned directory side by side and rebind the environment configuration
 to the new locked image/archive; no in-place overwrite is performed. Rollback
-restores the prior environment binding and removes enrolled clients, private
-keys, public JWKS/configuration and helper files without restoring any client
-secret or client-secret fallback.
+validates the retained prior version directory and Keycloak access before
+mutating the host, activates that directory's extracted adapter plugin through
+the Paperclip plugin API so a differing prior runtime image digest is validated
+by the matching adapter version, restores the prior environment config/default/
+bound agents with compensation back to the original plugin and environment on
+failure, and only then removes enrolled clients, private keys, public
+JWKS/configuration and helper files without restoring any client secret or
+client-secret fallback.

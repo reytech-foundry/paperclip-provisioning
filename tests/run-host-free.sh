@@ -111,6 +111,7 @@ $PYTHON tests/disabled_features_test.py
 $PYTHON tests/tampered_mirror_fixture_test.py
 $PYTHON tests/cosign_legacy_compat_test.py
 $PYTHON tests/activation_bind_test.py
+$PYTHON tests/rollback_test.py
 $PYTHON tests/restricted_egress_test.py
 $PYTHON tests/restricted_egress_render_test.py
 $PYTHON scripts/verify_profile_a.py --self-test
