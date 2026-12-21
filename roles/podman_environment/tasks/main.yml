@@ -35,6 +35,26 @@
       none/false values.
     quiet: true
 
+- name: Normalize and validate the declared agent identity for the helper bridge schema
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/normalize_identity.py
+      --identity-b64 {{ (agent_identity | default({})) | to_json | b64encode }}
+  register: podman_environment_identity_normalization
+  changed_when: false
+  check_mode: false
+  when: (initial_agents | default([])) | length > 0
+
+- name: Record the normalized helper identity
+  ansible.builtin.set_fact:
+    podman_environment_agent_identity: "{{ podman_environment_identity_normalization.stdout | from_json }}"
+  when: (initial_agents | default([])) | length > 0
+
+- name: Default the helper identity when no agents are declared
+  ansible.builtin.set_fact:
+    podman_environment_agent_identity: "{{ agent_identity | default({}) }}"
+  when: (initial_agents | default([])) | length == 0
+
 - name: Create the versioned root-owned staging root
   ansible.builtin.file:
     path: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}"

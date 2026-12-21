@@ -83,6 +83,118 @@ def validate_payload(payload, exp):
         errors.append("FORBIDDEN_CLAIM")
     return errors
 
+def validate_integration_config(bridge, opencode, *, expected_target, expected_agent_id, expected_client_id):
+    """Validate helper bridge.json and OpenCode MCP config for one enrolled agent.
+
+    Returns a list of error codes grouped by surface (``bridge_*`` or
+    ``opencode_*``) so callers can fail closed on either integration defect.
+    """
+    errors = []
+    if not isinstance(bridge, dict):
+        return ["bridge_not_object"]
+    for key in (
+        "issuer", "tokenEndpoint", "clientId", "agentId", "kid",
+        "privateKeyPath", "jwksFile", "gatewayUrl",
+    ):
+        if not isinstance(bridge.get(key), str) or not bridge.get(key):
+            errors.append(f"bridge_missing_{key}")
+    if bridge.get("clientId") != expected_client_id:
+        errors.append("bridge_client_id_mismatch")
+    if bridge.get("agentId") != expected_agent_id:
+        errors.append("bridge_agent_id_mismatch")
+    if bridge.get("target") != expected_target:
+        errors.append("bridge_target_mismatch")
+    if bridge.get("privateKeyPath") != "/run/paperclip/secrets/private-key.pem":
+        errors.append("bridge_private_key_path_mismatch")
+    if bridge.get("jwksFile") != "/run/paperclip/config/realm-jwks.json":
+        errors.append("bridge_jwks_path_mismatch")
+
+    identity = bridge.get("identity")
+    if not isinstance(identity, dict):
+        errors.append("bridge_identity_invalid")
+        identity = {}
+    targets = identity.get("serviceTargets")
+    if not isinstance(targets, list) or not targets:
+        errors.append("bridge_service_targets_missing")
+        targets = []
+    target_map = {}
+    for target in targets:
+        if not isinstance(target, dict):
+            errors.append("bridge_service_target_invalid")
+            continue
+        name = target.get("name")
+        if not isinstance(name, str) or not name:
+            errors.append("bridge_service_target_name_missing")
+            continue
+        permissions = target.get("permissions")
+        if not isinstance(permissions, list) or not permissions or not all(
+            isinstance(permission, str) and permission for permission in permissions
+        ):
+            errors.append(f"bridge_target_{name}_permissions_invalid")
+            permissions = []
+        for field in ("serviceAudience", "scope", "executionServiceClient"):
+            if not isinstance(target.get(field), str) or not target.get(field):
+                errors.append(f"bridge_target_{name}_missing_{field}")
+        target_map[name] = set(permissions)
+    if expected_target not in target_map:
+        errors.append("bridge_expected_target_missing")
+
+    rules = identity.get("toolRules")
+    if not isinstance(rules, list) or not rules:
+        errors.append("bridge_tool_rules_empty")
+        rules = []
+    seen_rules = set()
+    target_has_rule = set()
+    for rule in rules:
+        if not isinstance(rule, dict):
+            errors.append("bridge_tool_rule_invalid")
+            continue
+        target = rule.get("target")
+        tool = rule.get("tool")
+        permission = rule.get("permission")
+        if not all(isinstance(value, str) and value for value in (target, tool, permission)):
+            errors.append("bridge_tool_rule_field_missing")
+            continue
+        if target not in target_map:
+            errors.append(f"bridge_tool_rule_unknown_target_{target}")
+        elif permission not in target_map[target]:
+            errors.append(f"bridge_tool_rule_unmapped_permission_{target}_{tool}")
+        key = (target, tool)
+        if key in seen_rules:
+            errors.append(f"bridge_tool_rule_duplicate_{target}_{tool}")
+        seen_rules.add(key)
+        target_has_rule.add(target)
+    if expected_target not in target_has_rule:
+        errors.append("bridge_expected_target_tool_rule_missing")
+
+    if not isinstance(opencode, dict):
+        errors.append("opencode_not_object")
+        return errors
+    mcp = opencode.get("mcp")
+    entry = mcp.get("agentgateway") if isinstance(mcp, dict) else None
+    if not isinstance(entry, dict):
+        errors.append("opencode_mcp_agentgateway_missing")
+        return errors
+    if entry.get("enabled") is not True or entry.get("type") != "local":
+        errors.append("opencode_mcp_agentgateway_disabled")
+    command = entry.get("command")
+    if not (
+        isinstance(command, list)
+        and command
+        and all(isinstance(part, str) for part in command)
+        and any(part.endswith("/keycloak-mcp-bridge.js") for part in command)
+    ):
+        errors.append("opencode_mcp_agentgateway_command_invalid")
+    environment = entry.get("environment")
+    if not (
+        isinstance(environment, dict)
+        and isinstance(environment.get("KEYCLOAK_MCP_CONFIG"), str)
+        and environment["KEYCLOAK_MCP_CONFIG"].startswith("/run/paperclip/config/")
+    ):
+        errors.append("opencode_mcp_agentgateway_env_invalid")
+    return errors
+
+
 def self_test():
     now = 1800000000
     exp = {
@@ -125,6 +237,51 @@ def self_test():
     expect("scope_extra", lambda p: p.__setitem__("scope", "target:echo extra"))
     expect("lifetime_121", lambda p: p.__setitem__("exp", now + 121))
     expect("executor_missing", lambda p: p.__setitem__("realm_access", {"roles": []}))
+    bridge = {
+        "issuer": exp["issuer"],
+        "tokenEndpoint": exp["issuer"] + "/protocol/openid-connect/token",
+        "clientId": exp["client_id"],
+        "agentId": exp["agent_id"],
+        "kid": "kid-1",
+        "privateKeyPath": "/run/paperclip/secrets/private-key.pem",
+        "jwksFile": "/run/paperclip/config/realm-jwks.json",
+        "gatewayUrl": "https://gateway.example/mcp",
+        "target": "echo",
+        "identity": {
+            "clientIdPrefix": "pc-agent-",
+            "claimNamespace": "paperclip",
+            "gatewayAudience": "agentgateway",
+            "executorRole": "executor",
+            "serviceTargets": [{
+                "name": "echo",
+                "serviceAudience": "svc-echo",
+                "scope": "target:echo",
+                "executionServiceClient": "svc-echo-client",
+                "permissions": ["echo.read"],
+            }],
+            "toolRules": [{"target": "echo", "tool": "echo", "permission": "echo.read"}],
+        },
+    }
+    opencode = {"mcp": {"agentgateway": {
+        "type": "local",
+        "command": ["node", "/opt/keycloak-mcp-helper/dist/bin/keycloak-mcp-bridge.js"],
+        "environment": {"KEYCLOAK_MCP_CONFIG": "/run/paperclip/config/bridge.json"},
+        "enabled": True,
+    }}}
+    ctx = {"expected_target": "echo", "expected_agent_id": "alpha1", "expected_client_id": "pc-agent-alpha1"}
+    if validate_integration_config(bridge, opencode, **ctx):
+        raise SystemExit("self-test failed: valid integration config rejected")
+    bad_bridge = json.loads(json.dumps(bridge))
+    bad_bridge["identity"]["serviceTargets"][0].pop("executionServiceClient")
+    if not any(e.startswith("bridge_") for e in validate_integration_config(bad_bridge, opencode, **ctx)):
+        raise SystemExit("self-test failed: missing executionServiceClient accepted")
+    bad_bridge = json.loads(json.dumps(bridge))
+    bad_bridge["identity"]["toolRules"] = []
+    if "bridge_tool_rules_empty" not in validate_integration_config(bad_bridge, opencode, **ctx):
+        raise SystemExit("self-test failed: empty toolRules accepted")
+    bad_opencode = {"mcp": {}}
+    if not any(e.startswith("opencode_") for e in validate_integration_config(bridge, bad_opencode, **ctx)):
+        raise SystemExit("self-test failed: missing MCP entry accepted")
     print("profile_a_self_test=pass")
 
 def http(url, method="GET", token=None, data=None):
@@ -352,6 +509,22 @@ def main():
         check(f"{aid}_private_key_mode_0600", mode_ok(key_file, 0o600, svc_uid))
         for fname in ("realm-jwks.json", "public-key.pem", "kid.txt", "bridge.json", "opencode.json"):
             check(f"{aid}_config_{fname}_mode_0644", mode_ok(os.path.join(adir, "config", fname), 0o644))
+        try:
+            with open(os.path.join(adir, "config", "bridge.json"), encoding="utf-8") as fh:
+                bridge_doc = json.load(fh)
+            with open(os.path.join(adir, "config", "opencode.json"), encoding="utf-8") as fh:
+                opencode_doc = json.load(fh)
+            integration_errors = validate_integration_config(
+                bridge_doc,
+                opencode_doc,
+                expected_target=target_name,
+                expected_agent_id=aid,
+                expected_client_id=prefix + aid,
+            )
+        except (OSError, ValueError):
+            integration_errors = ["bridge_or_opencode_unreadable"]
+        check(f"{aid}_bridge_config_schema", not [e for e in integration_errors if e.startswith("bridge_")])
+        check(f"{aid}_opencode_mcp_agentgateway", not [e for e in integration_errors if e.startswith("opencode_")])
         if staging:
             check(f"{aid}_staging_ca_mode_0644", mode_ok(os.path.join(adir, "config", "staging-ca-roots.pem"), 0o644))
         kid = open(kid_file, encoding="utf-8").read().strip() if os.path.exists(kid_file) else ""
