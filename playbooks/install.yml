@@ -14,9 +14,15 @@
         file: "{{ playbook_dir }}/../components.lock.yml"
         name: components_lock
 
+    - name: Encode the reviewed component lock for controller-independent validation
+      ansible.builtin.set_fact:
+        install_components_lock_b64: "{{ lookup('file', playbook_dir ~ '/../components.lock.yml') | b64encode }}"
+
     - name: Validate the component lock before any host change
       ansible.builtin.script:
-        cmd: "{{ playbook_dir }}/../roles/podman_environment/files/validate_lock.py {{ playbook_dir }}/../components.lock.yml"
+        cmd: >-
+          {{ playbook_dir }}/../roles/podman_environment/files/validate_lock.py
+          --lock-b64 {{ install_components_lock_b64 }}
       register: install_lock_check
       changed_when: false
       check_mode: false

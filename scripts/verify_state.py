@@ -93,13 +93,31 @@ def service_active(name):
     r = subprocess.run(["systemctl", "is-active", name], capture_output=True, text=True)
     return r.returncode == 0 and r.stdout.strip() == "active"
 
+def load_lock(path=None, lock_b64=None):
+    if lock_b64 is not None:
+        try:
+            raw = base64.b64decode(lock_b64, validate=True).decode("utf-8")
+        except Exception as exc:
+            raise ValueError("lock-b64 is malformed") from exc
+    elif path:
+        with open(path, encoding="utf-8") as fh:
+            raw = fh.read()
+    else:
+        raise ValueError("no lock supplied")
+    lock = yaml.safe_load(raw)
+    if not isinstance(lock, dict):
+        raise ValueError("lock must be a mapping")
+    return lock
+
 def main():
     if "--self-test" in sys.argv:
         self_test()
         return
     p = argparse.ArgumentParser()
     p.add_argument("--self-test", action="store_true")
-    p.add_argument("--lock", required=True)
+    lock_group = p.add_mutually_exclusive_group(required=True)
+    lock_group.add_argument("--lock")
+    lock_group.add_argument("--lock-b64")
     p.add_argument("--paperclip-url", required=True)
     p.add_argument("--keycloak-url", required=True)
     p.add_argument("--agentgateway-url", required=True)
@@ -120,8 +138,10 @@ def main():
         self_test()
         return
     staging = a.letsencrypt_environment == "staging"
-    with open(a.lock, encoding="utf-8") as fh:
-        lock = yaml.safe_load(fh)
+    try:
+        lock = load_lock(a.lock, a.lock_b64)
+    except Exception as exc:
+        fail("invalid lock: " + str(exc))
     if a.realms_b64:
         model = json.loads(base64.b64decode(a.realms_b64).decode("utf-8"))
         realm_names = [str(r.get("name")) for r in model.get("realms", []) if isinstance(r, dict) and r.get("name")]

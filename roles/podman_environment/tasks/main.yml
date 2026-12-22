@@ -1,7 +1,13 @@
 ---
+- name: Encode the reviewed component lock for controller-independent validation
+  ansible.builtin.set_fact:
+    podman_environment_lock_b64: "{{ lookup('file', podman_environment_lock_file) | b64encode }}"
+
 - name: Validate the reviewed component lock before any download or execution
   ansible.builtin.script:
-    cmd: "{{ role_path }}/files/validate_lock.py {{ podman_environment_lock_file }}"
+    cmd: >-
+      {{ role_path }}/files/validate_lock.py
+      --lock-b64 {{ podman_environment_lock_b64 }}
   register: podman_environment_lock_check
   changed_when: false
   check_mode: false
