@@ -197,7 +197,7 @@ def test_https_staging_resolves_pinned_hostname_without_dns_or_argv_secrets():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         key_path, cert_path = make_tls_material("keycloak.example", tmp)
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
         context.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
         server, thread = start_server(context)
         try:
