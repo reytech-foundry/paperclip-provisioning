@@ -11,15 +11,8 @@ resource.
 import argparse
 import base64
 import json
-import os
 import re
 import sys
-
-_HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
-
-import normalize_identity as _legacy_identity  # noqa: E402
 
 SCHEMA = "paperclip-provisioning-keycloak-realms/v1"
 IDENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -329,6 +322,99 @@ def _normalize_realms_schema(raw_realms, shared):
     }
 
 
+def _legacy_non_empty(value, field):
+    if not isinstance(value, str) or value.strip() == "":
+        raise ValueError(f"{field} must be a non-empty string")
+    return value
+
+
+def _normalize_agent_identity(identity):
+    if not isinstance(identity, dict):
+        raise ValueError("agent_identity must be a mapping")
+    normalized = dict(identity)
+    for field in ("client_id_prefix", "claim_namespace", "gateway_audience", "executor_role"):
+        _legacy_non_empty(identity.get(field), f"agent_identity.{field}")
+
+    raw_targets = identity.get("service_targets")
+    if not isinstance(raw_targets, list):
+        raise ValueError("agent_identity.service_targets must be a list")
+    targets = []
+    names = set()
+    for index, target in enumerate(raw_targets):
+        if not isinstance(target, dict):
+            raise ValueError(f"agent_identity.service_targets[{index}] must be a mapping")
+        name = _legacy_non_empty(target.get("name"), f"service_targets[{index}].name")
+        if name in names:
+            raise ValueError(f"duplicate service target {name}")
+        names.add(name)
+        service_audience = _legacy_non_empty(
+            target.get("serviceAudience"), f"service_targets[{index}].serviceAudience"
+        )
+        scope = _legacy_non_empty(target.get("scope"), f"service_targets[{index}].scope")
+        permissions = target.get("permissions")
+        if not isinstance(permissions, list) or not permissions:
+            raise ValueError(f"service_targets[{index}].permissions must be a non-empty list")
+        permissions = [
+            _legacy_non_empty(permission, f"service_targets[{index}].permissions[{p_index}]")
+            for p_index, permission in enumerate(permissions)
+        ]
+        execution_client = target.get("executionServiceClient")
+        if execution_client is None or execution_client == "":
+            execution_client = f"{service_audience}-client"
+        else:
+            execution_client = _legacy_non_empty(
+                execution_client, f"service_targets[{index}].executionServiceClient"
+            )
+        targets.append(
+            {
+                "name": name,
+                "serviceAudience": service_audience,
+                "scope": scope,
+                "executionServiceClient": execution_client,
+                "permissions": permissions,
+            }
+        )
+
+    target_map = {target["name"]: set(target["permissions"]) for target in targets}
+    raw_rules = identity.get("tool_rules")
+    if raw_rules is None:
+        raw_rules = []
+    if not isinstance(raw_rules, list):
+        raise ValueError("agent_identity.tool_rules must be a list")
+    rules = []
+    seen_rules = set()
+    for index, rule in enumerate(raw_rules):
+        if not isinstance(rule, dict):
+            raise ValueError(f"tool_rules[{index}] must be a mapping")
+        target = _legacy_non_empty(rule.get("target"), f"tool_rules[{index}].target")
+        tool = _legacy_non_empty(rule.get("tool"), f"tool_rules[{index}].tool")
+        permission = _legacy_non_empty(rule.get("permission"), f"tool_rules[{index}].permission")
+        if target not in target_map:
+            raise ValueError(f"tool_rules[{index}] references unknown target {target}")
+        if permission not in target_map[target]:
+            raise ValueError(f"tool_rules[{index}] permission {permission} is not mapped to {target}")
+        key = (target, tool)
+        if key in seen_rules:
+            raise ValueError(f"duplicate tool rule {target}/{tool}")
+        seen_rules.add(key)
+        rules.append({"target": target, "tool": tool, "permission": permission})
+
+    for target in targets:
+        if any(rule["target"] == target["name"] for rule in rules):
+            continue
+        rules.append(
+            {
+                "target": target["name"],
+                "tool": target["name"],
+                "permission": target["permissions"][0],
+            }
+        )
+
+    normalized["service_targets"] = targets
+    normalized["tool_rules"] = rules
+    return normalized
+
+
 def _legacy_identity_input(raw_identity, require_full):
     if raw_identity is None:
         raw_identity = {}
@@ -342,12 +428,12 @@ def _legacy_identity_input(raw_identity, require_full):
             merged["service_targets"] = []
         if merged.get("tool_rules") is None:
             merged["tool_rules"] = []
-        return _legacy_identity.normalize_agent_identity(merged)
+        return _normalize_agent_identity(merged)
 
     merged = dict(LEGACY_DEFAULTS)
     merged.update(raw_identity)
     if merged.get("service_targets"):
-        return _legacy_identity.normalize_agent_identity(merged)
+        return _normalize_agent_identity(merged)
     for field in SHARED_FIELDS + ("executor_role",):
         _non_empty(merged.get(field), f"agent_identity.{field}")
     if not CLAIM_NAMESPACE_RE.fullmatch(merged["claim_namespace"]):
