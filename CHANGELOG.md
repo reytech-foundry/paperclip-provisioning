@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.1.3](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.1.2...v1.1.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **agentgateway:** pass env secrets to validate-only run ([6ffc645](https://github.com/reytech-foundry/paperclip-provisioning/commit/6ffc645b3fbf72b0a387e89651e56c1eadd72c5d))
+* **agentgateway:** pass env secrets to validate-only run ([d85bd95](https://github.com/reytech-foundry/paperclip-provisioning/commit/d85bd956d11c284e40b3577e6a09bcd9473941cf))
+
 ## [1.1.2](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.1.1...v1.1.2) (2026-12-22)
 
 
