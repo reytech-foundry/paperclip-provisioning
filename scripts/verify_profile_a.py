@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only verification of signed-JWT clients and Profile-A access tokens."""
-import argparse, base64, json, os, pwd, re, stat, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid, yaml
+import http.client as http_client
+import argparse, base64, json, os, pwd, re, ssl, stat, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid, yaml
 
 SAFE_AGENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -341,10 +342,43 @@ def craft_expired_token(fresh_token, key_path, exp):
     ).stdout
     return signing_input + "." + b64u_enc(signature)
 
-def gateway_mcp_initialize(gateway_url, token, staging, ca_file):
-    parsed = urllib.parse.urlparse(gateway_url)
+class _PinnedHTTPSConnection(http_client.HTTPSConnection):
+    def __init__(self, connect_host, port, *, server_hostname, **kwargs):
+        super().__init__(connect_host, port, **kwargs)
+        self._server_hostname = server_hostname
+
+    def connect(self):
+        http_client.HTTPConnection.connect(self)
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=self._server_hostname)
+
+def _post_pinned(url, body, headers, staging, ca_file, timeout=20):
+    parsed = urllib.parse.urlparse(url)
     host = parsed.hostname
+    if not host:
+        raise ValueError("URL missing host")
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("unsupported URL scheme")
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    target = urllib.parse.urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
+    default_port = 443 if parsed.scheme == "https" else 80
+    request_headers = dict(headers)
+    request_headers["Host"] = host if port == default_port else f"{host}:{port}"
+    if parsed.scheme == "https":
+        context = ssl.create_default_context(cafile=ca_file if staging else None)
+        conn = _PinnedHTTPSConnection(
+            "127.0.0.1", port, server_hostname=host, timeout=timeout, context=context,
+        )
+    else:
+        conn = http_client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        conn.request("POST", target, body=body, headers=request_headers)
+        response = conn.getresponse()
+        text = response.read().decode("utf-8", errors="replace")
+        return response.status, text
+    finally:
+        conn.close()
+
+def gateway_mcp_initialize(gateway_url, token, staging, ca_file):
     payload = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -355,45 +389,41 @@ def gateway_mcp_initialize(gateway_url, token, staging, ca_file):
             "clientInfo": {"name": "verify-profile-a", "version": "0"},
         },
     }
-    args = [
-        "curl", "-sS", "--max-time", "20",
-        "--resolve", f"{host}:{port}:127.0.0.1",
-        "-w", "\n%{http_code}", "-X", "POST", gateway_url,
-        "-H", "content-type: application/json",
-        "-H", "accept: application/json, text/event-stream",
-        "-H", "Authorization: Bearer " + token,
-        "--data-binary", json.dumps(payload, separators=(",", ":")),
-    ]
-    if staging:
-        args += ["--cacert", ca_file]
-    result = subprocess.run(args, capture_output=True, text=True)
-    if result.returncode != 0:
-        return None, result.stderr[:200]
-    body, _, code = result.stdout.rpartition("\n")
-    return (int(code) if code.isdigit() else None), body[:200]
+    headers = {
+        "content-type": "application/json",
+        "accept": "application/json, text/event-stream",
+        "Authorization": "Bearer " + token,
+    }
+    try:
+        code, body = _post_pinned(
+            gateway_url,
+            json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+            headers,
+            staging,
+            ca_file,
+        )
+    except Exception as exc:
+        return None, str(exc)[:200]
+    return code, body[:200]
 
 def token_request(token_url, assertion, scope, staging, ca_file):
-    parsed = urllib.parse.urlparse(token_url)
-    args = [
-        "curl", "-sS", "--max-time", "20",
-        "--resolve", f"{parsed.hostname}:443:127.0.0.1",
-        "-w", "\n%{http_code}", "-X", "POST", token_url,
-        "--data-urlencode", "grant_type=client_credentials",
-        "--data-urlencode", "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-        "--data-urlencode", "client_assertion=" + assertion,
+    fields = [
+        ("grant_type", "client_credentials"),
+        ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
+        ("client_assertion", assertion),
     ]
     if scope is not None:
-        args += ["--data-urlencode", "scope=" + scope]
-    if staging:
-        args += ["--cacert", ca_file]
-    out = subprocess.run(args, capture_output=True, text=True)
-    if out.returncode != 0:
-        return None, {"curl_error": out.stderr[:300]}
-    body, _, code = out.stdout.rpartition("\n")
+        fields.append(("scope", scope))
+    body = urllib.parse.urlencode(fields).encode("utf-8")
+    headers = {"content-type": "application/x-www-form-urlencoded"}
     try:
-        return int(code), json.loads(body) if body else None
+        code, raw = _post_pinned(token_url, body, headers, staging, ca_file)
+    except Exception as exc:
+        return None, {"http_error": str(exc)[:300]}
+    try:
+        return code, json.loads(raw) if raw else None
     except ValueError:
-        return int(code) if code.isdigit() else None, body[:300]
+        return code, raw[:300]
 
 def main():
     p = argparse.ArgumentParser()
