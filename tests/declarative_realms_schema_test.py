@@ -5,8 +5,10 @@ import copy
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -440,6 +442,80 @@ def test_cli_fails_closed_before_output():
     assert "no role-derived tool grant" in result.stderr
 
 
+def test_single_file_script_transfer_matches_sibling_layout():
+    source = ROOT / "roles/podman_environment/files/normalize_realms.py"
+    declarative = documented_example()
+    legacy = {
+        "keycloak_realm": "paperclip",
+        "initial_agents": [
+            {
+                "agent_id": "alpha1",
+                "agent_name": "Alpha One",
+                "target": "echo",
+                "paperclip_agent_id": "00000000-0000-4000-8000-000000000001",
+            }
+        ],
+        "agent_identity": {
+            **shared(),
+            "executor_role": "executor",
+            "service_targets": [
+                {
+                    "name": "echo",
+                    "serviceAudience": "svc-echo",
+                    "scope": "target:echo",
+                    "permissions": ["echo.read", "echo.write"],
+                }
+            ],
+            "tool_rules": [],
+        },
+    }
+    legacy_without_agents = {
+        "keycloak_realm": "paperclip",
+        "agent_identity": {
+            **shared(),
+            "executor_role": "executor",
+            "service_targets": legacy["agent_identity"]["service_targets"],
+        },
+    }
+    with tempfile.TemporaryDirectory() as transferred_dir, tempfile.TemporaryDirectory() as working_dir:
+        transferred = Path(transferred_dir) / "normalize_realms.py"
+        shutil.copy2(source, transferred)
+        assert sorted(p.name for p in Path(transferred_dir).iterdir()) == ["normalize_realms.py"]
+        for label, inventory, expected_legacy in (
+            ("declarative", declarative, False),
+            ("legacy-agents", legacy, True),
+            ("legacy-targets", legacy_without_agents, True),
+        ):
+            encoded = base64.b64encode(json.dumps(inventory).encode()).decode()
+            result = subprocess.run(
+                [sys.executable, str(transferred), "--inventory-b64", encoded],
+                cwd=working_dir,
+                capture_output=True,
+                text=True,
+            )
+            assert result.returncode == 0, (label, result.stderr)
+            assert "realms_normalization=ok" in result.stderr
+            parsed = json.loads(result.stdout)
+            assert parsed == json.loads(json.dumps(REALMS.normalize_inventory(inventory)))
+            assert parsed["legacy"] is expected_legacy
+
+        invalid = copy.deepcopy(legacy)
+        invalid["agent_identity"]["tool_rules"] = [
+            {"target": "missing", "tool": "echo", "permission": "echo.read"}
+        ]
+        bad_encoded = base64.b64encode(json.dumps(invalid).encode()).decode()
+        result = subprocess.run(
+            [sys.executable, str(transferred), "--inventory-b64", bad_encoded],
+            cwd=working_dir,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode != 0
+        assert result.stdout.strip() == ""
+        assert "realms_normalization=fail" in result.stderr
+        assert "unknown target" in result.stderr
+
+
 def test_ansible_validation_precedes_mutation_and_roles_loop():
     install = yaml.safe_load((ROOT / "playbooks/install.yml").read_text(encoding="utf-8"))
     play = install[0]
@@ -484,6 +560,7 @@ def main():
     test_role_derived_grant_union_and_revocation()
     test_invalid_declarative_inputs_fail()
     test_cli_fails_closed_before_output()
+    test_single_file_script_transfer_matches_sibling_layout()
     test_ansible_validation_precedes_mutation_and_roles_loop()
     print("declarative_realms_schema_tests=pass")
 
