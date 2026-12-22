@@ -42,10 +42,27 @@
       changed_when: false
       check_mode: false
 
+    - name: Require a valid realm, role and agent inventory for verification
+      ansible.builtin.assert:
+        that:
+          - verify_realms_validation.rc == 0
+          - >-
+            'realms_normalization=ok ' in
+            ((verify_realms_validation.stdout | default('')) ~ '\n' ~
+             (verify_realms_validation.stderr | default('')))
+        fail_msg: >-
+          Keycloak realm inventory validation failed:
+          {{ (verify_realms_validation.stdout | default('')) ~ '\n' ~
+             (verify_realms_validation.stderr | default('')) }}
+        quiet: true
+
     - name: Record the normalized Keycloak realm, role and agent model for verification
       ansible.builtin.set_fact:
-        keycloak_realms_model: "{{ verify_realms_validation.stdout | from_json }}"
-      when: verify_realms_validation.rc == 0
+        keycloak_realms_model: >-
+          {{ (((verify_realms_validation.stdout | default('')) ~ '\n' ~
+               (verify_realms_validation.stderr | default(''))).splitlines()
+              | select('match', '^realms_normalization=ok ')
+              | first | regex_replace('^realms_normalization=ok ', '')) | from_json }}
 
   tasks:
     - name: Run the read-only state verification

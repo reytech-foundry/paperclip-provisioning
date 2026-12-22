@@ -117,6 +117,7 @@ $PYTHON tests/restricted_egress_render_test.py
 $PYTHON tests/integrated_mcp_bridge_test.py
 $PYTHON tests/declarative_realms_schema_test.py
 $PYTHON tests/declarative_realms_wiring_test.py
+$PYTHON tests/realm_stream_contract_test.py
 $PYTHON tests/helper_contract_test.py
 $PYTHON tests/controller_local_path_test.py
 $PYTHON scripts/verify_profile_a.py --self-test

@@ -34,14 +34,24 @@
   ansible.builtin.assert:
     that:
       - keycloak_role_realms_validation.rc == 0
-      - "'realms_normalization=ok' in keycloak_role_realms_validation.stderr"
-    fail_msg: "Keycloak realm inventory validation failed: {{ keycloak_role_realms_validation.stderr | default('') }}"
+      - >-
+        'realms_normalization=ok ' in
+        ((keycloak_role_realms_validation.stdout | default('')) ~ '\n' ~
+         (keycloak_role_realms_validation.stderr | default('')))
+    fail_msg: >-
+      Keycloak realm inventory validation failed:
+      {{ (keycloak_role_realms_validation.stdout | default('')) ~ '\n' ~
+         (keycloak_role_realms_validation.stderr | default('')) }}
     quiet: true
   when: keycloak_realms_model is not defined
 
 - name: Record the normalized Keycloak realm model in this role
   ansible.builtin.set_fact:
-    keycloak_realms_model: "{{ keycloak_role_realms_validation.stdout | from_json }}"
+    keycloak_realms_model: >-
+      {{ (((keycloak_role_realms_validation.stdout | default('')) ~ '\n' ~
+           (keycloak_role_realms_validation.stderr | default(''))).splitlines()
+          | select('match', '^realms_normalization=ok ')
+          | first | regex_replace('^realms_normalization=ok ', '')) | from_json }}
   when: keycloak_realms_model is not defined
 
 - name: Validate Keycloak inputs
