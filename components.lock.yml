@@ -1,7 +1,7 @@
 ---
 schema: paperclip-provisioning-components/v1
 # x-release-please-start-version
-release: "v1.1.0"
+release: "v1.1.1"
 # x-release-please-end
 components:
   adapter:

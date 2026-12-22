@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.1.1](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.1.0...v1.1.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **provisioning:** pass controller-local lock and CA inputs safely ([b814d96](https://github.com/reytech-foundry/paperclip-provisioning/commit/b814d96f101faa76f2f8fdbe81c4247949debad5))
+* **provisioning:** pass controller-local lock and CA inputs safely ([4a3dc68](https://github.com/reytech-foundry/paperclip-provisioning/commit/4a3dc681847a77ba60c406ee3e468522ecb2b374))
+* **realms:** make normalize_realms.py self-contained for Ansible script ([233a659](https://github.com/reytech-foundry/paperclip-provisioning/commit/233a6598737034ac367bafa3871b100dcd1cb7ca))
+* **realms:** make normalize_realms.py self-contained for Ansible script ([d325be4](https://github.com/reytech-foundry/paperclip-provisioning/commit/d325be4b6936ea74ef4f7f75039524829be1bd22))
+
 ## [1.1.0](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.0.9...v1.1.0) (2026-12-21)
 
 
