@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.1.4](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.1.3...v1.1.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **verify:** keep tokens and assertions out of process arguments ([51f5d28](https://github.com/reytech-foundry/paperclip-provisioning/commit/51f5d283c346056f9e3cf0a6b1973114cf1adac7))
+* **verify:** keep tokens and assertions out of process arguments ([0638ae4](https://github.com/reytech-foundry/paperclip-provisioning/commit/0638ae4b863a36ae88dc9f4e9f9060629cf3dc1c))
+
+
+### Tests
+
+* **verify:** pin TLS 1.2 minimum for local HTTPS fixture ([93194a3](https://github.com/reytech-foundry/paperclip-provisioning/commit/93194a3153f9e702b9311fdd81e14711b7ad5f2c))
+* **verify:** use secure TLS defaults for local HTTPS fixture ([6f28710](https://github.com/reytech-foundry/paperclip-provisioning/commit/6f28710814903af5cacaab83ded4651a3d672913))
+
 ## [1.1.3](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.1.2...v1.1.3) (2026-12-22)
 
 
