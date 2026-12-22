@@ -103,10 +103,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def start_server(tls_context=None):
+def start_server(cert_path=None, key_path=None):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    if tls_context is not None:
-        server.socket = tls_context.wrap_socket(server.socket, server_side=True)
+    if cert_path is not None:
+        context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
+        server.socket = context.wrap_socket(server.socket, server_side=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, thread
@@ -197,9 +200,7 @@ def test_https_staging_resolves_pinned_hostname_without_dns_or_argv_secrets():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         key_path, cert_path = make_tls_material("keycloak.example", tmp)
-        context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-        context.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
-        server, thread = start_server(context)
+        server, thread = start_server(cert_path, key_path)
         try:
             port = server.server_address[1]
             verify = load_module("f1_verify_profile_a_https", "scripts/verify_profile_a.py")
