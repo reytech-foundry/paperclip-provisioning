@@ -66,9 +66,11 @@
       - -f
       - "{{ agentgateway_conf_dir }}/config.yaml"
   environment: >-
-    {{ {'SSL_CERT_FILE': agentgateway_conf_dir ~ '/staging-ca-roots.pem'}
-       if (letsencrypt_environment | default('staging')) == 'staging' else {} }}
+    {{ (agentgateway_env_secrets_map | default({}, true)) | combine(
+         {'SSL_CERT_FILE': agentgateway_conf_dir ~ '/staging-ca-roots.pem'}
+         if (letsencrypt_environment | default('staging')) == 'staging' else {}) }}
   changed_when: false
+  no_log: true
 
 - name: Install the Agentgateway systemd unit
   ansible.builtin.template:
