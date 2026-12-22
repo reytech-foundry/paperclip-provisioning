@@ -120,6 +120,7 @@ $PYTHON tests/declarative_realms_wiring_test.py
 $PYTHON tests/realm_stream_contract_test.py
 $PYTHON tests/helper_contract_test.py
 $PYTHON tests/controller_local_path_test.py
+$PYTHON tests/verify_profile_a_token_argv_test.py
 $PYTHON scripts/verify_profile_a.py --self-test
 $PYTHON scripts/verify_state.py --self-test
 echo "host_free_checks=pass"
