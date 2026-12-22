@@ -424,8 +424,9 @@ def test_cli_fails_closed_before_output():
         text=True,
     )
     assert result.returncode == 0, result.stderr
-    assert "realms_normalization=ok" in result.stderr
-    parsed = json.loads(result.stdout)
+    assert result.stderr == ""
+    assert result.stdout.startswith("realms_normalization=ok ")
+    parsed = json.loads(result.stdout.splitlines()[0][len("realms_normalization=ok "):])
     assert parsed["legacy"] is False
 
     invalid = copy.deepcopy(valid)
@@ -494,8 +495,10 @@ def test_single_file_script_transfer_matches_sibling_layout():
                 text=True,
             )
             assert result.returncode == 0, (label, result.stderr)
-            assert "realms_normalization=ok" in result.stderr
-            parsed = json.loads(result.stdout)
+            assert result.stderr == ""
+            lines = result.stdout.splitlines()
+            assert len(lines) == 1 and lines[0].startswith("realms_normalization=ok "), (label, lines)
+            parsed = json.loads(lines[0][len("realms_normalization=ok "):])
             assert parsed == json.loads(json.dumps(REALMS.normalize_inventory(inventory)))
             assert parsed["legacy"] is expected_legacy
 

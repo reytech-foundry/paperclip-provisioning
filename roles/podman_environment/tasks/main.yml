@@ -54,14 +54,24 @@
   ansible.builtin.assert:
     that:
       - podman_environment_realms_validation.rc == 0
-      - "'realms_normalization=ok' in podman_environment_realms_validation.stderr"
-    fail_msg: "Keycloak realm inventory validation failed: {{ podman_environment_realms_validation.stderr | default('') }}"
+      - >-
+        'realms_normalization=ok ' in
+        ((podman_environment_realms_validation.stdout | default('')) ~ '\n' ~
+         (podman_environment_realms_validation.stderr | default('')))
+    fail_msg: >-
+      Keycloak realm inventory validation failed:
+      {{ (podman_environment_realms_validation.stdout | default('')) ~ '\n' ~
+         (podman_environment_realms_validation.stderr | default('')) }}
     quiet: true
   when: keycloak_realms_model is not defined
 
 - name: Record the normalized Keycloak realm model for enrollment  # noqa: var-naming[no-role-prefix]
   ansible.builtin.set_fact:
-    keycloak_realms_model: "{{ podman_environment_realms_validation.stdout | from_json }}"
+    keycloak_realms_model: >-
+      {{ (((podman_environment_realms_validation.stdout | default('')) ~ '\n' ~
+           (podman_environment_realms_validation.stderr | default(''))).splitlines()
+          | select('match', '^realms_normalization=ok ')
+          | first | regex_replace('^realms_normalization=ok ', '')) | from_json }}
   when: keycloak_realms_model is not defined
 
 - name: Validate network mode and declared enrollment entries

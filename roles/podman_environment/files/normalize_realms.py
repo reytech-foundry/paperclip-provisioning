@@ -616,8 +616,7 @@ def main():
     except Exception as exc:
         print(f"realms_normalization=fail reason={exc}", file=sys.stderr)
         return 2
-    print("realms_normalization=ok", file=sys.stderr)
-    print(json.dumps(normalized, sort_keys=True))
+    print("realms_normalization=ok " + json.dumps(normalized, sort_keys=True))
     return 0
 
 
