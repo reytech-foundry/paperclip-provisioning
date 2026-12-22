@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.1.2](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.1.1...v1.1.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **realms:** make normalization output contract survive merged PTY streams ([99d7317](https://github.com/reytech-foundry/paperclip-provisioning/commit/99d731728ed991dc2990440a220e7c016fb31988))
+* **realms:** make normalization output contract survive merged PTY streams ([b039ff8](https://github.com/reytech-foundry/paperclip-provisioning/commit/b039ff8915a303d6584deb9ccaaaa584cdcaeb7a))
+
 ## [1.1.1](https://github.com/reytech-foundry/paperclip-provisioning/compare/v1.1.0...v1.1.1) (2026-12-22)
 
 
