@@ -28,10 +28,18 @@ def ansible_regex_replace(value, pattern, replacement=""):
     return re.sub(pattern, replacement, str(value))
 
 
+def ansible_combine(*dicts):
+    merged = {}
+    for item in dicts:
+        merged.update(item or {})
+    return merged
+
+
 env = Environment(trim_blocks=True, lstrip_blocks=False)
 env.filters["bool"] = ansible_bool
 env.filters["to_json"] = ansible_to_json
 env.filters["regex_replace"] = ansible_regex_replace
+env.filters["combine"] = ansible_combine
 
 
 def load_yaml(path):
@@ -244,6 +252,34 @@ def main():
     ):
         notify = find_task(agw_tasks, notify_name).get("notify")
         assert notify == "Restart agentgateway", (notify_name, notify)
+
+    # Validate-only must receive the same environment secrets the unit loads,
+    # while staying no_log so secret values are not logged.
+    validate_name = "Validate the rendered configuration with the pinned Agentgateway binary"
+    validate_task = find_task(agw_tasks, validate_name)
+    assert validate_task.get("no_log") is True, validate_name
+    validate_env_expr = validate_task.get("environment")
+    assert isinstance(validate_env_expr, str) and "agentgateway_env_secrets_map" in validate_env_expr
+    staging_ctx = merged_context(
+        "agentgateway",
+        {
+            "agentgateway_env_secrets_map": fixture_secrets,
+            "letsencrypt_environment": "staging",
+        },
+    )
+    staging_env = yaml.safe_load(env.from_string(validate_env_expr).render(**staging_ctx))
+    assert staging_env["AGW_ECHO_TOKEN"] == "test-fixture-token", staging_env
+    assert staging_env["AGW_ECHO_HEADER_TOKEN"] == "test-fixture-header-token", staging_env
+    assert staging_env["SSL_CERT_FILE"] == "/etc/agentgateway/staging-ca-roots.pem", staging_env
+    prod_ctx = merged_context(
+        "agentgateway",
+        {
+            "agentgateway_env_secrets_map": fixture_secrets,
+            "letsencrypt_environment": "production",
+        },
+    )
+    prod_env = yaml.safe_load(env.from_string(validate_env_expr).render(**prod_ctx))
+    assert prod_env == fixture_secrets, prod_env
 
     # No static API-key fallback credential is consumed by any role/playbook.
     for path in list((ROOT / "roles").rglob("*")) + list((ROOT / "playbooks").rglob("*")):
