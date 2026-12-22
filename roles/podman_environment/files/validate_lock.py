@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse, re, sys, yaml
+import argparse, base64, re, sys, yaml
 
 SHA = re.compile(r"^[0-9a-f]{64}$")
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -19,12 +19,31 @@ def check_url(u, label):
     if "@" in u.split("/")[2] or any(tok in u for tok in ("token=", "key=", "secret=")):
         fail(f"{label} contains credential material")
 
+def load_lock(path, lock_b64):
+    if (path is None) == (lock_b64 is None):
+        fail("provide exactly one lock path or --lock-b64")
+    if lock_b64 is not None:
+        try:
+            raw = base64.b64decode(lock_b64, validate=True).decode("utf-8")
+        except Exception:
+            fail("lock base64 is malformed")
+    else:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                raw = fh.read()
+        except OSError:
+            fail("lock file is unreadable")
+    try:
+        return yaml.safe_load(raw)
+    except yaml.YAMLError:
+        fail("lock is not valid YAML")
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("lock")
+    p.add_argument("lock", nargs="?")
+    p.add_argument("--lock-b64")
     a = p.parse_args()
-    with open(a.lock, encoding="utf-8") as fh:
-        lock = yaml.safe_load(fh)
+    lock = load_lock(a.lock, a.lock_b64)
     if not isinstance(lock, dict) or lock.get("schema") != "paperclip-provisioning-components/v1":
         fail("unexpected schema")
     if not isinstance(lock.get("release"), str) or not lock["release"]:

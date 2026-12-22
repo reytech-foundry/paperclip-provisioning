@@ -12,6 +12,10 @@
         file: "{{ playbook_dir }}/../components.lock.yml"
         name: components_lock
 
+    - name: Encode the reviewed component lock for controller-independent verification
+      ansible.builtin.set_fact:
+        verify_components_lock_b64: "{{ lookup('file', playbook_dir ~ '/../components.lock.yml') | b64encode }}"
+
     - name: Build the declarative Keycloak realm inventory input for verification
       ansible.builtin.set_fact:
         verify_keycloak_realms_input_json: >-
@@ -48,7 +52,7 @@
       ansible.builtin.script:
         cmd: >-
           {{ playbook_dir }}/../scripts/verify_state.py
-          --lock {{ playbook_dir }}/../components.lock.yml
+          --lock-b64 {{ verify_components_lock_b64 }}
           --paperclip-url http://127.0.0.1:{{ paperclip_port | default(3100) }}
           --keycloak-url http://127.0.0.1:{{ keycloak_port | default(8081) }}
           --agentgateway-url http://127.0.0.1:{{ agentgateway_port | default(3000) }}
@@ -59,7 +63,7 @@
           --realm {{ keycloak_realm | default('paperclip') }}
           --realms-b64 {{ keycloak_realms_model | to_json | b64encode }}
           --token-file {{ paperclip_board_token_file | default('/etc/paperclip-provisioning/board-token.json') }}
-          --staging-ca-file {{ playbook_dir }}/../roles/podman_environment/files/staging-ca-roots.pem
+          --staging-ca-file /run/paperclip/config/staging-ca-roots.pem
           --letsencrypt-environment {{ letsencrypt_environment | default('staging') }}
           --runtime-dir /run/paperclip
           --network-mode {{ podman_network_mode | default('none') }}
@@ -80,7 +84,7 @@
       ansible.builtin.script:
         cmd: >-
           {{ playbook_dir }}/../scripts/verify_profile_a.py
-          --lock {{ playbook_dir }}/../components.lock.yml
+          --lock-b64 {{ verify_components_lock_b64 }}
           --keycloak-admin-url http://127.0.0.1:{{ keycloak_port | default(8081) }}
           --keycloak-public-url https://{{ keycloak_domain }}
           --realm {{ keycloak_realms_model.realms[0].name | default('paperclip') }}
@@ -90,7 +94,7 @@
           --agent-map /opt/paperclip-provisioning/{{ components_lock.components.adapter.version }}/agent-map.json
           --agents-dir /run/paperclip/agents
           --runtime-dir /run/paperclip
-          --staging-ca-file {{ playbook_dir }}/../roles/podman_environment/files/staging-ca-roots.pem
+          --staging-ca-file /run/paperclip/config/staging-ca-roots.pem
           --letsencrypt-environment {{ letsencrypt_environment | default('staging') }}
           --service-user {{ system_users_service_user | default('paperclip') }}
           --identity-b64 {{ keycloak_realms_model.shared | to_json | b64encode }}

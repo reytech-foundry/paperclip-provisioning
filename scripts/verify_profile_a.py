@@ -398,7 +398,9 @@ def token_request(token_url, assertion, scope, staging, ca_file):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--self-test", action="store_true")
-    p.add_argument("--lock")
+    lock_group = p.add_mutually_exclusive_group()
+    lock_group.add_argument("--lock")
+    lock_group.add_argument("--lock-b64")
     p.add_argument("--keycloak-admin-url", default="http://127.0.0.1:8081")
     p.add_argument("--keycloak-public-url")
     p.add_argument("--realm", default="paperclip")
