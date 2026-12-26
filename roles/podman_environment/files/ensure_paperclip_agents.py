@@ -21,7 +21,7 @@ import urllib.request
 
 SCHEMA = "paperclip-provisioning-agent-map/v1"
 DEFAULT_OPENCODE_LOCAL_MODEL = "openai/gpt-5.2-codex"
-MANAGED_OPENCODE_MODELS = ("agentgateway/architect", "agentgateway/default")
+MANAGED_OPENCODE_MODEL_RE = re.compile(r"^agentgateway/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
@@ -40,7 +40,7 @@ def resolve_new_agent_model(spec):
     if not isinstance(spec, dict) or "opencode_model" not in spec:
         return None
     value = spec.get("opencode_model")
-    if value not in MANAGED_OPENCODE_MODELS:
+    if not isinstance(value, str) or not MANAGED_OPENCODE_MODEL_RE.fullmatch(value):
         raise SystemExit(
             f"paperclip_id_map: agent {spec.get('agent_id')!r} has no authorized managed model alias"
         )

@@ -116,9 +116,14 @@ Feature-off installs keep v1.1.4 OpenCode configuration and the
 `openai/gpt-5.2-codex` new-agent fallback. With `llm.enabled: true`:
 
 - `roles/podman_environment/templates/opencode.json.j2` renders the staged
-  MCP block plus only the managed `agentgateway` facade, both aliases, the
-  bundled helper plugin and the agent's selected alias.
-  `bridge.json.j2` adds the matching `llm` block.
+  MCP block plus only the managed `agentgateway` facade, every exact alias from
+  the normalized model (`default` plus each grant alias), the bundled helper
+  plugin, the agent's selected alias, `timeout`/`headerTimeout`/`chunkTimeout:
+  false`, and auxiliary-call disable flags (`agent.title/summary/compaction
+  .disable: true`, `compaction.auto: false`). `bridge.json.j2` adds the
+  matching `llm` block with exact `allowedPaths` and
+  `requiredRoles`/`forbiddenRoles` derived from the realm's registered
+  specialized roles.
 - `initial-agents.json.j2` adds `opencode_model` per agent.
   `ensure_paperclip_agents.py` and `provision_paperclip.py` use it for new
   agents; a null/unknown selection fails closed.
@@ -129,9 +134,16 @@ Feature-off installs keep v1.1.4 OpenCode configuration and the
   required to update listed saved agents, and `--rollback --backup-in` restores
   the recorded prior adapter configuration. The example map is
   `roles/podman_environment/files/model-migration-map.example.json`.
+  Repeated plan/apply never overwrites an existing prior-selection backup, and
+  the supported extension sequence (including role assignment ordering and
+  provider-secret/path wiring) is in
+  [model-routing-extension-guide.md](model-routing-extension-guide.md).
 - Adapter-side validation/reconciliation of `OPENCODE_CONFIG` and
   `OPENCODE_CONFIG_CONTENT` is documented in
-  `paperclip-podman-adapter/docs/opencode-model-enrollment.md`.
+  `paperclip-podman-adapter/docs/opencode-model-enrollment.md`. Feature-on
+  sessions always emit reconciled `OPENCODE_CONFIG_CONTENT` and set
+  `OPENCODE_DISABLE_PROJECT_CONFIG=1` so project `.opencode` config/plugin
+  auto-discovery cannot bypass sanitization on pinned OpenCode 1.18.34.
 
 ### Role changes, renewal and revocation
 

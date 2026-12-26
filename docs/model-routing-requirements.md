@@ -105,9 +105,11 @@ OpenCode upgrades/forks/patches, and runtime plugin or package downloads.
   private key, CA and sanitized secret handling; mints only single-purpose
   `llm.infer` tokens with `private_key_jwt`, caches only in memory, coalesces
   refreshes and renews at 60 seconds.
-- `auth.loader` provider facade named `agentgateway` with only `architect` and
-  `default`; `enabled_providers: ["agentgateway"]`; no direct provider
-  credentials in OpenCode.
+- `auth.loader` provider facade named `agentgateway` with only the exact
+  registered managed aliases (initially `architect` and `default`; additions
+  follow [model-routing-extension-guide.md](model-routing-extension-guide.md));
+  `enabled_providers: ["agentgateway"]`; no direct provider credentials in
+  OpenCode.
 - Request injection only to the exact configured Agentgateway origin and
   allowlisted `/v1/models` and `/v1/chat/completions` paths; redirects and
   every other origin fail before token disclosure.
@@ -118,9 +120,13 @@ OpenCode upgrades/forks/patches, and runtime plugin or package downloads.
   model IDs and plugin overrides are rejected or removed.
 - Both retry layers (AI-SDK setting and outer session retry loop) must not
   replay non-idempotent chat requests after 401, 408, 429, 500/other 5xx,
-  timeout, connection failure or mid-stream failure. Existing read-only MCP
-  retry behavior stays separate. Feature-off preserves v1.1.4 behavior and
-  the old new-agent fallback.
+  timeout, connection failure or mid-stream failure. Primary OpenCode 1.18.34
+  calls use `maxRetries: 0`; the only auxiliary retry path (title) and
+  summary/compaction are disabled by staged config (`agent.title/summary/
+  compaction.disable: true`, `compaction.auto: false`) and provider timeout
+  options are staged `false`. Existing read-only MCP retry behavior stays
+  separate. Feature-off preserves v1.1.4 behavior and the old new-agent
+  fallback.
 
 ## Host and qualification prerequisites
 

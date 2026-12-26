@@ -14,21 +14,38 @@
 - name: Require gateway-only provider credentials and exact aliases when model access is enabled
   ansible.builtin.assert:
     that:
-      - opencode_moonshot_token | default('') | length > 0
-      - opencode_deepseek_token | default('') | length > 0
-      - "'architect' in agentgateway_llm_models"
-      - "'default' in agentgateway_llm_models"
+      - >-
+        (keycloak_realms_model.llm.default_grant.alias | default('default'))
+        in agentgateway_llm_models
+      - >-
+        (agentgateway_llm_models.keys() | list | sort)
+        == (([keycloak_realms_model.llm.default_grant.alias | default('default')]
+             + (keycloak_realms_model.llm.model_grants | default([])
+                | map(attribute='alias') | list))
+            | unique | sort)
       - >-
         (keycloak_realms_model.llm.model_grants | default([])
          | map(attribute='alias') | unique | list
          | reject('in', agentgateway_llm_models.keys() | list) | list) | length == 0
-      - agentgateway_llm_models.keys() | select('search', '[*]') | list | length == 0
-      - agentgateway_llm_models.values() | map(attribute='upstream_model') | select('search', '[*]') | list | length == 0
-      - agentgateway_llm_models.values() | map(attribute='api_key_env') | list | sort == ['DEEPSEEK_API_KEY', 'MOONSHOT_API_KEY']
+      - >-
+        agentgateway_llm_models.keys()
+        | reject('match', '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$') | list | length == 0
+      - agentgateway_llm_models.keys() | select('search', '[*?]') | list | length == 0
+      - agentgateway_llm_models.values() | map(attribute='upstream_model') | select('search', '[*?]') | list | length == 0
+      - >-
+        (agentgateway_llm_provider_secrets_map | default({}) | list | sort)
+        == (agentgateway_llm_models.values()
+            | map(attribute='api_key_env') | unique | sort)
+      - >-
+        agentgateway_llm_provider_secrets_map | default({}) | list
+        | reject('match', '^[A-Z][A-Z0-9_]*$') | list | length == 0
+      - >-
+        (agentgateway_llm_provider_secrets_map | default({}) | dict2items
+         | rejectattr('value', 'match', '^\\S+$') | list) | length == 0
     fail_msg: >-
-      Model access requires gateway-only MOONSHOT_API_KEY and DEEPSEEK_API_KEY
-      vault values, the exact architect/default aliases, and no wildcard or
-      unregistered grant alias.
+      Model access requires gateway-only vault-backed provider credentials for
+      every alias api_key_env, exact registered aliases only (no wildcard or
+      unregistered grant alias), and no missing provider secret value.
   when: agentgateway_llm_enabled | bool
   no_log: true
   quiet: true
