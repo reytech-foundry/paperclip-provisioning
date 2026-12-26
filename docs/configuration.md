@@ -22,6 +22,7 @@ configuration file. SSH private-key contents never enter either file.
 | `restricted_egress_*` | restricted_egress only | Provider paths/subnet/gateway/proxy/token settings and operator helper options; see below |
 | `initial_agents` | yes for verification (legacy mode) | Legacy single-realm entries: `agent_id` (inventory/Keycloak slug), `agent_name`, `target`, optional `paperclip_agent_id` (saved Paperclip UUID; otherwise resolved or created unbound before staging). Per-agent credential trees are staged under the resolved Paperclip UUID. Must be omitted when `keycloak_realms` is present. The installer accepts an empty list, but `verify.yml` requires at least one declared agent so binding/readiness checks are non-vacuous |
 | `agent_identity` | no | Shared non-secret defaults (`client_id_prefix`, `claim_namespace`, `gateway_audience`) for both modes, plus the legacy single-realm `executor_role`, `service_targets` and `tool_rules`. In legacy mode provisioning validates the installed helper bridge schema: each service target requires `name`, `serviceAudience`, `scope` and non-empty `permissions`; `executionServiceClient` defaults to `<serviceAudience>-client`; empty or missing per-target `tool_rules` default to `{target: <name>, tool: <name>, permission: <first permission>}`. The legacy execution/service-target/tool-rule fields must be omitted when `keycloak_realms` is present |
+| `llm` | no | Opt-in model-access identity contract, disabled by default (`enabled: false`, no `model_grants`). When enabled, adds the optional `llm.infer` scope to each declared per-agent client and generates the `default` grant/exclusion contract from the deny-by-default `model_grants` matrix. See "Model access identity contract" below |
 | `agentgateway_mcp_targets`, `agentgateway_env_secrets_map` | no | Empty by default |
 | `agentgateway_ui_enabled`, `company_import_enabled`, `dns_acme_enabled`, `restricted_egress_enabled` | no | Disabled by default |
 | `component_mirror_base_url`, `runtime_image_registry_mirror` | test only | Approved controlled mirror and local registry fixture; leave empty for canonical release assets |
@@ -100,6 +101,114 @@ memory and expire within 120 seconds. Removing an inventory item never deletes
 a realm, role, unrelated client, user or Keycloak data. Revocation of a
 compromised key still requires a reviewed re-enrollment change (see
 [operations.md](operations.md)).
+
+### Model access identity contract (opt-in)
+
+Model access is disabled by default and is inert when disabled: no
+`llm.infer` client scope is created or attached, no LLM token profile is
+accepted, and MCP Profile-A tokens keep their existing claims. Enable it only
+on the reviewed disposable installation. The input is:
+
+```yaml
+llm:
+  enabled: false            # opt-in; false preserves prior behavior
+  model_grants: []          # deny-by-default specialized alias grants
+```
+
+When enabled, every declared per-agent client receives the optional
+`llm.infer` client scope (`include.in.token.scope: "true"`, no MCP
+service-audience, namespace, target or permission mapper). The existing MCP
+service-audience and namespace mappers move from the per-agent client into its
+optional target client scope; the gateway-audience and realm-role mappers stay
+on the client. A token requested with only the target scope is the unchanged
+MCP Profile-A profile; a token requested with only `llm.infer` is the
+single-purpose LLM token profile; a token with both scopes is rejected by both
+paths.
+
+`llm.model_grants` is the deny-by-default **model grant matrix**. Each entry
+maps one realm, one exact non-`default` managed model alias, one specialized
+realm role, and explicitly listed per-agent Keycloak client IDs:
+
+```yaml
+llm:
+  enabled: true
+  model_grants:
+    - realm: paperclip
+      alias: architect
+      specialized_role: architect
+      clients: ["pc-agent-cto"]
+```
+
+The target-scope namespace mapper reads the per-agent signed namespace from
+the service-account user attribute `paperclip_mcp_namespace`; provisioning
+reconciles that attribute for each declared agent and preserves unrelated
+attributes. Because Keycloak 26 ignores unmanaged user attributes by default,
+provisioning declares `paperclip_mcp_namespace` as a managed attribute in the
+realm's declarative user profile (admin view/edit only) while preserving the
+existing profile attributes and groups.
+
+The realm must declare `specialized_role` in `roles`, the role must differ
+from the realm `execution_role` and must grant no MCP tools, and every listed
+client must exist in that realm and hold that role. A client may appear in
+only one grant so each managed identity has one authorized and selected alias.
+The `default` alias is reserved and is never accepted as an input grant alias:
+provisioning generates the default authorization contract for each realm from
+the execution role and the exclusion of **all** registered specialized model
+roles in that realm (initially `architect`). An enrolled agent receives
+`default` only when it holds the execution role and no registered specialized
+model role. Assigning a registered specialized role without listing the client
+in its grant denies both that alias and `default`.
+
+Initial CTO-only disposable-test membership example (add the role and agent to
+the `paperclip` realm from the declarative example above; no other agent gets
+`architect`):
+
+```yaml
+keycloak_realms:
+  - name: paperclip
+    execution_role: executor
+    service_targets:
+      - name: echo
+        serviceAudience: svc-echo
+        scope: target:echo
+        permissions: [echo.read, echo.write]
+    roles:
+      - name: executor
+        description: Base Profile-A execution role
+      - name: architect
+        description: CTO-only architect model role; grants no MCP tools
+      - name: echo_reader
+        description: Read-only echo access
+        tools:
+          - target: echo
+            tool: echo
+            permission: echo.read
+    agents:
+      - agent_id: cto
+        agent_name: Disposable Test CTO
+        target: echo
+        roles: [executor, architect, echo_reader]
+      - agent_id: worker
+        agent_name: Disposable Test Worker
+        target: echo
+        roles: [executor, echo_reader]
+
+llm:
+  enabled: true
+  model_grants:
+    - realm: paperclip
+      alias: architect
+      specialized_role: architect
+      clients: [pc-agent-cto]
+```
+
+In this example `pc-agent-cto` is the only architect and receives the
+specialized alias `architect`; `pc-agent-worker` receives only the
+generated `default` alias. The exact `llm.infer` scope, mapper placement,
+feature-off invariance, combined-scope rejection and default-exclusion contract
+are verified by `tests/model_access_contract_test.py` and
+`scripts/verify_profile_a.py`. See
+[ADR 0002](adr/0002-model-access-identity-contract.md) for the decision.
 
 ### Two-realm example
 
