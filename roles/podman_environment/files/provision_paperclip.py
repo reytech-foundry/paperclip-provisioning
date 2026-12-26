@@ -5,7 +5,7 @@ from pathlib import Path
 
 ATTEMPT_RE = re.compile(r"^pc-eg-[a-f0-9]{8}$")
 DEFAULT_OPENCODE_LOCAL_MODEL = "openai/gpt-5.2-codex"
-MANAGED_OPENCODE_MODELS = ("agentgateway/architect", "agentgateway/default")
+MANAGED_OPENCODE_MODEL_RE = re.compile(r"^agentgateway/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 OPENCODE_MODEL_RE = re.compile(r"^[^/\s]+/\S+$")
 TERMINAL_LEASE_STATUSES = ("released", "destroyed", "expired", "failed")
 SYSFS_NET_DIR = Path("/sys/class/net")
@@ -125,7 +125,7 @@ def resolve_new_agent_model(spec):
     if not isinstance(spec, dict) or "opencode_model" not in spec:
         return None
     value = spec.get("opencode_model")
-    if value not in MANAGED_OPENCODE_MODELS:
+    if not isinstance(value, str) or not MANAGED_OPENCODE_MODEL_RE.fullmatch(value):
         raise SystemExit(
             f"paperclip_api: agent {spec.get('agent_id')!r} has no authorized managed model alias"
         )

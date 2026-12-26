@@ -23,7 +23,7 @@ import urllib.request
 
 MAP_SCHEMA = "paperclip-provisioning-model-migration/v1"
 BACKUP_SCHEMA = "paperclip-provisioning-model-migration-backup/v1"
-MANAGED_MODELS = ("agentgateway/architect", "agentgateway/default")
+MANAGED_MODEL_RE = re.compile(r"^agentgateway/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 MODEL_RE = re.compile(r"^[^/\s]+/\S+$")
 UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
@@ -84,8 +84,11 @@ def load_map(path):
         if prior is not None and (not isinstance(prior, str) or not MODEL_RE.fullmatch(prior)):
             raise SystemExit(f"model_migration: entries[{index}].from must be a provider/model or null")
         target = entry.get("to")
-        if target not in MANAGED_MODELS:
-            raise SystemExit(f"model_migration: entries[{index}].to must be one of {', '.join(MANAGED_MODELS)}")
+        if not isinstance(target, str) or not MANAGED_MODEL_RE.fullmatch(target):
+            raise SystemExit(
+                f"model_migration: entries[{index}].to must be agentgateway/<exact-alias> matching "
+                "^agentgateway/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            )
         if prior == target:
             raise SystemExit(f"model_migration: entries[{index}] from and to are identical")
         normalized.append({"agent_id": agent_id, "agent_slug": slug, "from": prior, "to": target})
@@ -103,6 +106,58 @@ def write_backup(path, agents):
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
     return doc
+
+
+def read_existing_backup(path):
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"model_migration: existing backup is unreadable; refusing to overwrite: {exc}")
+    if (
+        not isinstance(doc, dict)
+        or doc.get("schema") != BACKUP_SCHEMA
+        or not isinstance(doc.get("agents"), dict)
+    ):
+        raise SystemExit("model_migration: existing backup has an invalid schema; refusing to overwrite")
+    return doc["agents"]
+
+
+def preserve_backup(path, agents):
+    """Record prior selections without ever overwriting an existing record.
+
+    Only entries that are about to change are recorded. A repeated plan/apply
+    after migration sees ``already_current`` entries and keeps the original
+    pre-migration backup byte-for-byte so rollback still restores the original
+    selection.
+    """
+    existing = read_existing_backup(path)
+    merged = dict(existing)
+    for agent_id, record in agents.items():
+        if agent_id not in merged:
+            merged[agent_id] = record
+    if not merged:
+        return existing
+    if merged == existing and os.path.exists(path):
+        return existing
+    write_backup(path, merged)
+    return merged
+
+
+def backup_record(item):
+    return {
+        "agent_name": str(item["agent"].get("name") or ""),
+        "agent_slug": item["agent_slug"],
+        "adapterConfig": (
+            item["agent"].get("adapterConfig")
+            if isinstance(item["agent"].get("adapterConfig"), dict)
+            else {}
+        ),
+        "model": item["prior_model"],
+        "migrated_to": item["to"],
+    }
 
 
 def resolve_company(api, token, company_id=None):
@@ -150,20 +205,11 @@ def plan_entries(entries, agents):
 
 def apply(api, token, planned, backup_path):
     backup_agents = {
-        item["agent_id"]: {
-            "agent_name": str(item["agent"].get("name") or ""),
-            "agent_slug": item["agent_slug"],
-            "adapterConfig": (
-                item["agent"].get("adapterConfig")
-                if isinstance(item["agent"].get("adapterConfig"), dict)
-                else {}
-            ),
-            "model": item["prior_model"],
-            "migrated_to": item["to"],
-        }
+        item["agent_id"]: backup_record(item)
         for item in planned
+        if item["action"] == "change"
     }
-    write_backup(backup_path, backup_agents)
+    preserve_backup(backup_path, backup_agents)
     changed = 0
     for item in planned:
         if item["action"] != "change":
@@ -247,15 +293,10 @@ def main():
         print(f"model_migration=applied entries={len(planned)} changed={1 if changed else 0} patched={changed}")
     else:
         if args.backup_out:
-            write_backup(args.backup_out, {
-                item["agent_id"]: {
-                    "agent_name": str(item["agent"].get("name") or ""),
-                    "agent_slug": item["agent_slug"],
-                    "adapterConfig": item["agent"].get("adapterConfig") if isinstance(item["agent"].get("adapterConfig"), dict) else {},
-                    "model": item["prior_model"],
-                    "migrated_to": item["to"],
-                }
+            preserve_backup(args.backup_out, {
+                item["agent_id"]: backup_record(item)
                 for item in planned
+                if item["action"] == "change"
             })
         print(f"model_migration=plan entries={len(planned)} would_change={to_change} changed=0")
 

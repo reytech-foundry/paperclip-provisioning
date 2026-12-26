@@ -66,10 +66,25 @@ def inventory(enabled=False):
                 "roles": [
                     {"name": "executor", "description": "Base role"},
                     {"name": "architect", "description": "Architect model role"},
+                    {
+                        "name": "echo_reader",
+                        "description": "Read-only echo access",
+                        "tools": [{"target": "echo", "tool": "echo", "permission": "echo.read"}],
+                    },
                 ],
                 "agents": [
-                    {"agent_id": "cto1", "agent_name": "CTO One", "target": "echo", "roles": ["executor", "architect"]},
-                    {"agent_id": "worker1", "agent_name": "Worker One", "target": "echo", "roles": ["executor"]},
+                    {
+                        "agent_id": "cto1",
+                        "agent_name": "CTO One",
+                        "target": "echo",
+                        "roles": ["executor", "architect", "echo_reader"],
+                    },
+                    {
+                        "agent_id": "worker1",
+                        "agent_name": "Worker One",
+                        "target": "echo",
+                        "roles": ["executor", "echo_reader"],
+                    },
                 ],
             }
         ],
@@ -122,6 +137,7 @@ def test_feature_on_renders_exact_facade_aliases_and_plugin():
     ctx = {
         "keycloak_realms_model": model,
         "agentgateway_domain": "gateway.example",
+        "agentgateway_issuer": "https://keycloak.example/realms/paperclip",
         "letsencrypt_environment": "production",
     }
     oc = json.loads(render("opencode.json.j2", item=cto, **ctx))
@@ -129,10 +145,21 @@ def test_feature_on_renders_exact_facade_aliases_and_plugin():
     assert set(oc["provider"]) == {"agentgateway"}
     provider = oc["provider"]["agentgateway"]
     assert provider["npm"] == "@ai-sdk/openai-compatible"
-    assert provider["options"] == {"baseURL": "https://gateway.example/v1"}
+    assert provider["options"] == {
+        "baseURL": "https://gateway.example/v1",
+        "timeout": False,
+        "headerTimeout": False,
+        "chunkTimeout": False,
+    }
     assert set(provider["models"]) == {"architect", "default"}
     assert oc["model"] == "agentgateway/architect"
     assert oc["small_model"] == "agentgateway/architect"
+    assert oc["agent"] == {
+        "title": {"disable": True},
+        "summary": {"disable": True},
+        "compaction": {"disable": True},
+    }
+    assert oc["compaction"] == {"auto": False}
     assert oc["plugin"] == [[
         "/opt/keycloak-mcp-helper/dist/plugin/opencode-agentgateway-auth.js",
         {"configPath": "/run/paperclip/config/bridge.json"},
@@ -150,12 +177,14 @@ def test_feature_on_renders_exact_facade_aliases_and_plugin():
         "scope": "llm.infer",
         "gatewayOrigin": "https://gateway.example",
         "allowedPaths": ["/v1/models", "/v1/chat/completions"],
-        "expectedArchitect": True,
+        "requiredRoles": ["architect"],
+        "forbiddenRoles": [],
     }
     bridge_worker = json.loads(render(
         "bridge.json.j2", item={**worker, "kid": "k", "identity": worker["identity"]}, **ctx
     ))
-    assert bridge_worker["llm"]["expectedArchitect"] is False
+    assert bridge_worker["llm"]["requiredRoles"] == []
+    assert bridge_worker["llm"]["forbiddenRoles"] == ["architect"]
 
     initial = json.loads(render("initial-agents.json.j2", **ctx))
     by_id = {entry["agent_id"]: entry for entry in initial}
@@ -255,12 +284,28 @@ def test_migration_map_validates_plans_applies_and_backs_up_prior_models():
             assert backup["agents"][UUID_A]["adapterConfig"] == {"model": "openai/gpt-5.2-codex", "temperature": 0.1}
             assert stat.S_IMODE(backup_path.stat().st_mode) == 0o600
 
-            # Idempotent second apply records no PATCHes or changes.
+            # Idempotent second apply records no PATCHes or changes and must
+            # preserve the original pre-migration backup.
             calls["patch"].clear()
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 MIGRATE.main()
             assert "patched=0" in out.getvalue() and calls["patch"] == []
+            backup_after_apply = backup_path.read_text(encoding="utf-8")
+            assert json.loads(backup_after_apply)["agents"][UUID_A]["model"] == "openai/gpt-5.2-codex"
+
+            # Repeated plan mode with --backup-out also preserves the original backup.
+            out = io.StringIO()
+            sys.argv = [
+                "migrate_agent_models.py",
+                "--base-url", "http://127.0.0.1:3100",
+                "--token-file", str(token_file),
+                "--map", str(map_path),
+                "--backup-out", str(backup_path),
+            ]
+            with contextlib.redirect_stdout(out):
+                MIGRATE.main()
+            assert backup_path.read_text(encoding="utf-8") == backup_after_apply
 
             # Rollback restores exactly the recorded prior adapterConfig.
             out = io.StringIO()
@@ -286,7 +331,9 @@ def test_migration_refuses_mismatched_current_or_unknown_agent():
     with tempfile.TemporaryDirectory() as td:
         bad = Path(td) / "bad.json"
         cases = [
-            {"schema": MIGRATE.MAP_SCHEMA, "entries": [{**entries[0], "to": "agentgateway/other"}]},
+            {"schema": MIGRATE.MAP_SCHEMA, "entries": [{**entries[0], "to": "agentgateway/*"}]},
+            {"schema": MIGRATE.MAP_SCHEMA, "entries": [{**entries[0], "to": "other/model"}]},
+            {"schema": MIGRATE.MAP_SCHEMA, "entries": [{**entries[0], "to": "agentgateway/"}]},
             {"schema": MIGRATE.MAP_SCHEMA, "entries": [{**entries[0], "extra": "x"}]},
             {"schema": MIGRATE.MAP_SCHEMA, "entries": []},
             {"schema": MIGRATE.MAP_SCHEMA, "entries": [{**entries[0], "agent_id": "not-uuid"}]},
@@ -312,3 +359,28 @@ def test_migration_refuses_mismatched_current_or_unknown_agent():
         assert "is not present" in str(exc)
     else:
         raise AssertionError("missing agent must fail closed")
+
+
+def main():
+    tests = [
+        (name, fn)
+        for name, fn in sorted(globals().items())
+        if name.startswith("test_") and callable(fn)
+    ]
+    assert tests, "no model enrollment tests discovered"
+    failed = []
+    for name, fn in tests:
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001 - test runner reports all failures
+            failed.append(name)
+            print(f"FAIL model_enrollment_test.{name}: {type(exc).__name__}: {exc}")
+        else:
+            print(f"PASS model_enrollment_test.{name}")
+    if failed:
+        raise SystemExit(f"model_enrollment_test: {len(failed)} failed: {', '.join(failed)}")
+    print(f"model_enrollment_test=pass tests={len(tests)}")
+
+
+if __name__ == "__main__":
+    main()

@@ -2,6 +2,7 @@
 {%- set llm_cfg = (keycloak_realms_model.llm if (keycloak_realms_model is defined and keycloak_realms_model.llm is defined) else none) -%}
 {%- set llm_enabled = ((llm_cfg.enabled | default(false)) == true) if llm_cfg is not none else false -%}
 {%- if llm_enabled -%}
+{%- set managed_aliases = (([llm_cfg.default_grant.alias] + (llm_cfg.model_grants | default([]) | map(attribute='alias') | list)) | unique | sort) -%}
 {%- set out = [] -%}
 {%- for spec in model -%}
 {%- set matches = llm_cfg.agents | selectattr('agent_id', 'equalto', spec.agent_id) | list -%}
@@ -10,7 +11,7 @@
 {%- for entry_key, entry_value in spec.items() -%}
 {%- set _ = entry.update({entry_key: entry_value}) -%}
 {%- endfor -%}
-{%- set _ = entry.update({'opencode_model': ('agentgateway/' ~ selected) if selected in ['architect', 'default'] else none}) -%}
+{%- set _ = entry.update({'opencode_model': ('agentgateway/' ~ selected) if selected in managed_aliases else none}) -%}
 {%- set _ = out.append(entry) -%}
 {%- endfor -%}
 {{ out | to_json }}

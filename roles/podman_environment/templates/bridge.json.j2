@@ -8,6 +8,8 @@
 {%- set llm_enabled = ((llm_cfg.enabled | default(false)) == true) if llm_cfg is not none else false -%}
 {%- set llm_matches = (llm_cfg.agents | selectattr('agent_id', 'equalto', item.agent_id) | list) if (llm_enabled and llm_cfg is not none) else [] -%}
 {%- set selected_alias = llm_matches[0].selected_alias if llm_matches | length > 0 else none -%}
+{%- set allowed_path_entries = (agentgateway_llm_allowed_paths if (agentgateway_llm_allowed_paths is defined and agentgateway_llm_allowed_paths) else [{'method': 'GET', 'path': '/v1/models'}, {'method': 'POST', 'path': '/v1/chat/completions'}]) -%}
+{%- set allowed_paths = allowed_path_entries | map(attribute='path') | list -%}
 {
   "issuer": {{ realm_issuer | to_json }},
   "tokenEndpoint": {{ (realm_issuer ~ '/protocol/openid-connect/token') | to_json }},
@@ -30,7 +32,21 @@
   "llm": {
     "scope": "llm.infer",
     "gatewayOrigin": {{ ('https://' ~ agentgateway_domain) | to_json }},
-    "allowedPaths": ["/v1/models", "/v1/chat/completions"],
-    "expectedArchitect": {{ 'true' if selected_alias == 'architect' else 'false' }}
+    "allowedPaths": {{ allowed_paths | to_json }},
+{% set agent_client_id = bridge_identity.client_id_prefix ~ item.agent_id %}
+{%- set matching_grants = [] -%}
+{%- for grant in (llm_cfg.model_grants | default([])) -%}
+{%-   if selected_alias and grant.alias == selected_alias and (item.realm is defined and grant.realm == item.realm) and (grant.clients | selectattr('client_id', 'equalto', agent_client_id) | list | length > 0) -%}
+{%-     set _ = matching_grants.append(grant) -%}
+{%-   endif -%}
+{%- endfor -%}
+{%- set required_roles = [matching_grants[0].specialized_role] if matching_grants | length > 0 else [] -%}
+{%- set realm_roles = (llm_cfg.specialized_roles[item.realm] if (llm_cfg.specialized_roles is defined and item.realm is defined and item.realm in llm_cfg.specialized_roles) else []) -%}
+{%- set forbidden_roles = [] -%}
+{%- for role in realm_roles -%}
+{%-   if role not in required_roles -%}{%- set _ = forbidden_roles.append(role) -%}{%- endif -%}
+{%- endfor -%}
+    "requiredRoles": {{ required_roles | to_json }},
+    "forbiddenRoles": {{ forbidden_roles | to_json }}
   }{% endif %}
 }
