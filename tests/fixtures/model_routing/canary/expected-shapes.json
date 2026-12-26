@@ -1,0 +1,41 @@
+{
+  "non_streaming": {
+    "choice_fields": [
+      "index",
+      "message",
+      "finish_reason"
+    ],
+    "message_roles": [
+      "assistant"
+    ],
+    "required_fields": [
+      "id",
+      "object",
+      "choices",
+      "usage"
+    ]
+  },
+  "streaming": {
+    "choice_fields": [
+      "index",
+      "delta"
+    ],
+    "required_sse_objects": [
+      "chat.completion.chunk"
+    ],
+    "terminator": "data: [DONE]"
+  },
+  "tool_call": {
+    "required_choice_message_fields": [
+      "tool_calls"
+    ],
+    "tool_call_shape": {
+      "function": {
+        "arguments": "JSON string containing text=SYNTHETIC_TOOL_OK",
+        "name": "fixture_echo"
+      },
+      "type": "function"
+    },
+    "tool_execution": "disabled; response is inspected only"
+  }
+}

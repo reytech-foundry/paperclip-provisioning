@@ -120,6 +120,7 @@ $PYTHON tests/declarative_realms_wiring_test.py
 $PYTHON tests/model_access_contract_test.py
 $PYTHON tests/model_enrollment_test.py
 $PYTHON tests/model_routing_extension_test.py
+$PYTHON tests/model_routing_qualification_test.py
 $PYTHON tests/agentgateway_llm_routing_test.py
 $PYTHON tests/realm_stream_contract_test.py
 $PYTHON tests/helper_contract_test.py

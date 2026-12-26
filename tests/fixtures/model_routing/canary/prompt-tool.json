@@ -1,0 +1,12 @@
+{
+  "messages": [
+    {
+      "content": "You are a synthetic qualification fixture. Request the supplied synthetic no-op tool shape only. Never execute or describe real data.",
+      "role": "system"
+    },
+    {
+      "content": "Create a fixture_echo tool call with text SYNTHETIC_TOOL_OK.",
+      "role": "user"
+    }
+  ]
+}

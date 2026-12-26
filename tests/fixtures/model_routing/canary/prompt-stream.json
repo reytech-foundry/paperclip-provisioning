@@ -1,0 +1,12 @@
+{
+  "messages": [
+    {
+      "content": "You are a synthetic qualification fixture. Return fixed synthetic text only. Do not use external retrieval.",
+      "role": "system"
+    },
+    {
+      "content": "Reply with exactly SYNTHETIC_STREAM_OK.",
+      "role": "user"
+    }
+  ]
+}

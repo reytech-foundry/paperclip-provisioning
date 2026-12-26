@@ -1,0 +1,22 @@
+{
+  "function": {
+    "description": "Synthetic no-op fixture tool for shape testing only; never executed.",
+    "name": "fixture_echo",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "enum": [
+            "SYNTHETIC_TOOL_OK"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  "type": "function"
+}
