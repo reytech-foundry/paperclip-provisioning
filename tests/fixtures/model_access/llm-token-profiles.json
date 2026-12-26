@@ -1,0 +1,183 @@
+{
+  "issuer": "https://keycloak.example.test/realms/paperclip",
+  "client_id": "pc-agent-alpha1",
+  "agent_id": "alpha1",
+  "gateway_audience": "agentgateway",
+  "service_audience": "svc-echo",
+  "target": "echo",
+  "target_scope": "target:echo",
+  "llm_scope": "llm.infer",
+  "claim_namespace": "paperclip",
+  "executor_role": "executor",
+  "permissions": [
+    "echo.read"
+  ],
+  "now": 1800000000,
+  "mcp_token": {
+    "iss": "https://keycloak.example.test/realms/paperclip",
+    "sub": "service-account-alpha1",
+    "aud": [
+      "agentgateway",
+      "svc-echo"
+    ],
+    "jti": "11111111111111111111111111111111",
+    "iat": 1800000000,
+    "exp": 1800000120,
+    "azp": "pc-agent-alpha1",
+    "scope": "target:echo",
+    "realm_access": {
+      "roles": [
+        "executor",
+        "echo_reader"
+      ]
+    },
+    "paperclip": {
+      "agent_id": "alpha1",
+      "targets": [
+        "echo"
+      ],
+      "permissions": [
+        "echo.read"
+      ]
+    }
+  },
+  "llm_token": {
+    "iss": "https://keycloak.example.test/realms/paperclip",
+    "sub": "service-account-alpha1",
+    "aud": [
+      "agentgateway"
+    ],
+    "jti": "22222222222222222222222222222222",
+    "iat": 1800000000,
+    "exp": 1800000120,
+    "azp": "pc-agent-alpha1",
+    "scope": "llm.infer",
+    "realm_access": {
+      "roles": [
+        "executor",
+        "echo_reader"
+      ]
+    }
+  },
+  "architect_llm_token": {
+    "iss": "https://keycloak.example.test/realms/paperclip",
+    "sub": "service-account-cto1",
+    "aud": [
+      "agentgateway"
+    ],
+    "jti": "33333333333333333333333333333333",
+    "iat": 1800000000,
+    "exp": 1800000120,
+    "azp": "pc-agent-cto1",
+    "scope": "llm.infer",
+    "realm_access": {
+      "roles": [
+        "executor",
+        "architect"
+      ]
+    }
+  },
+  "combined_token": {
+    "iss": "https://keycloak.example.test/realms/paperclip",
+    "sub": "service-account-alpha1",
+    "aud": [
+      "agentgateway",
+      "svc-echo"
+    ],
+    "jti": "44444444444444444444444444444444",
+    "iat": 1800000000,
+    "exp": 1800000120,
+    "azp": "pc-agent-alpha1",
+    "scope": "llm.infer target:echo",
+    "realm_access": {
+      "roles": [
+        "executor",
+        "echo_reader"
+      ]
+    },
+    "paperclip": {
+      "agent_id": "alpha1",
+      "targets": [
+        "echo"
+      ],
+      "permissions": [
+        "echo.read"
+      ]
+    }
+  },
+  "llm_invalid_tokens": {
+    "missing_sub": {
+      "sub": null
+    },
+    "missing_jti": {
+      "jti": null
+    },
+    "missing_iat": {
+      "iat": null
+    },
+    "missing_exp": {
+      "exp": null
+    },
+    "lifetime_over_120": {
+      "exp": 1800000121
+    },
+    "wrong_issuer": {
+      "iss": "https://keycloak.example.test/realms/other"
+    },
+    "mcp_audience_present": {
+      "aud": [
+        "agentgateway",
+        "svc-echo"
+      ]
+    },
+    "extra_audience": {
+      "aud": [
+        "agentgateway",
+        "other"
+      ]
+    },
+    "wrong_azp": {
+      "azp": "pc-agent-beta1"
+    },
+    "target_scope_only": {
+      "scope": "target:echo"
+    },
+    "combined_scope": {
+      "scope": "target:echo llm.infer"
+    },
+    "missing_executor_role": {
+      "realm_access": {
+        "roles": [
+          "echo_reader"
+        ]
+      }
+    },
+    "unexpected_architect_role": {
+      "realm_access": {
+        "roles": [
+          "executor",
+          "architect"
+        ]
+      }
+    },
+    "mcp_namespace_present": {
+      "paperclip": {
+        "agent_id": "alpha1",
+        "targets": [
+          "echo"
+        ],
+        "permissions": [
+          "echo.read"
+        ]
+      }
+    },
+    "forbidden_claim": {
+      "ctx": {
+        "environment": "prod"
+      }
+    },
+    "wrong_subject": {
+      "sub": "other-subject"
+    }
+  }
+}
