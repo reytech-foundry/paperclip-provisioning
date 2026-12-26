@@ -979,3 +979,20 @@
   register: podman_environment_provision
   changed_when: "'changed=0' not in podman_environment_provision.stdout"
   become: true
+
+- name: Plan or apply the reviewed disposable-host per-agent model migration map
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/migrate_agent_models.py
+      --base-url {{ podman_environment_paperclip_api_url }}
+      --token-file {{ podman_environment_paperclip_board_token_file }}
+      --map {{ podman_environment_model_migration_map }}
+      --backup-out {{ podman_environment_model_migration_backup_dir }}/prior-models-{{ lookup('pipe', 'date -u +%Y%m%dT%H%M%SZ') }}.json
+      {{ '--apply' if (podman_environment_model_migration_apply | bool) else '' }}
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  register: podman_environment_model_migration
+  changed_when: "'changed=1' in podman_environment_model_migration.stdout"
+  no_log: true
+  when:
+    - (keycloak_realms_model.llm.enabled | default(false)) | bool
+    - podman_environment_model_migration_map | length > 0

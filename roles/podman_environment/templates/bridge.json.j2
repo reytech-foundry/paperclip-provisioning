@@ -4,6 +4,10 @@
 {% else %}
 {% set realm_issuer = agentgateway_issuer %}
 {% endif %}
+{%- set llm_cfg = (keycloak_realms_model.llm if (keycloak_realms_model is defined and keycloak_realms_model.llm is defined) else none) -%}
+{%- set llm_enabled = ((llm_cfg.enabled | default(false)) == true) if llm_cfg is not none else false -%}
+{%- set llm_matches = (llm_cfg.agents | selectattr('agent_id', 'equalto', item.agent_id) | list) if (llm_enabled and llm_cfg is not none) else [] -%}
+{%- set selected_alias = llm_matches[0].selected_alias if llm_matches | length > 0 else none -%}
 {
   "issuer": {{ realm_issuer | to_json }},
   "tokenEndpoint": {{ (realm_issuer ~ '/protocol/openid-connect/token') | to_json }},
@@ -22,5 +26,11 @@
     "executorRole": {{ bridge_identity.executor_role | to_json }},
     "serviceTargets": {{ bridge_identity.service_targets | to_json }},
     "toolRules": {{ bridge_identity.tool_rules | default([]) | to_json }}
-  }
+  }{% if llm_enabled %},
+  "llm": {
+    "scope": "llm.infer",
+    "gatewayOrigin": {{ ('https://' ~ agentgateway_domain) | to_json }},
+    "allowedPaths": ["/v1/models", "/v1/chat/completions"],
+    "expectedArchitect": {{ 'true' if selected_alias == 'architect' else 'false' }}
+  }{% endif %}
 }

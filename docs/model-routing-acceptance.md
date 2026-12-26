@@ -77,6 +77,18 @@ inventory is [model-routing-registry.yml](model-routing-registry.yml).
     guide on a fake-only fixture and confirms an unregistered role/alias/path
     stays denied without adding a third real provider or model.
 
+### Adapter and provisioning enrollment checks (Task 4)
+
+| Check | Expected |
+|---|---|
+| Feature-off templates | Staged `opencode.json` has only `$schema`/`mcp`; `bridge.json` has no `llm`; `initial-agents.json` has no `opencode_model`; new-agent creation stays `openai/gpt-5.2-codex` |
+| Feature-on staged config | Only `enabled_providers: ["agentgateway"]`, only the `agentgateway` OpenAI-compatible facade at the exact gateway `/v1` origin, exactly `architect` and `default` models, bundled absolute plugin path, selected alias for `model`, `small_model` and each agent |
+| Config precedence | Direct providers, provider credentials, arbitrary models, plugin overrides and agent/mode provider overrides in `OPENCODE_CONFIG_CONTENT` are stripped; global/small/agent/legacy-mode/saved selections resolve to the selected alias; unrelated settings and other MCP servers preserved; staged `mcp.agentgateway` cannot be replaced; `OPENCODE_AUTH_CONTENT` is the non-secret placeholder; provider key env vars removed |
+| Image/helper bundle | Helper tarball contains `dist/bin/keycloak-mcp-bridge.js` and `dist/plugin/opencode-agentgateway-auth.js`; Containerfile imports plugin offline; build refuses a tarball missing the plugin; no vendored helper source or runtime downloads |
+| New-agent defaults | Feature-off keeps old fallback; feature-on creates `agentgateway/default` or `agentgateway/architect` only; missing/null alias fails closed |
+| Migration/backup | Plan verifies `from`, writes mode-0600 prior backup; apply updates only listed agents, preserves other `adapterConfig` fields, is idempotent, refuses mismatched/missing agents; rollback restores prior selections; feature-off performs no migration |
+| Restricted egress/CA | Sandbox has only the agent's own read-only config/secrets bind; no provider keys in config/mounts/env; gateway path uses existing egress allowlist; redirects/other origins refused before bearer disclosure; `networkMode: none` fails closed |
+
 ## Evidence contents
 
 Sanitized only: exact component versions/commits/digests, fake and real render
