@@ -23,7 +23,8 @@ configuration file. SSH private-key contents never enter either file.
 | `initial_agents` | yes for verification (legacy mode) | Legacy single-realm entries: `agent_id` (inventory/Keycloak slug), `agent_name`, `target`, optional `paperclip_agent_id` (saved Paperclip UUID; otherwise resolved or created unbound before staging). Per-agent credential trees are staged under the resolved Paperclip UUID. Must be omitted when `keycloak_realms` is present. The installer accepts an empty list, but `verify.yml` requires at least one declared agent so binding/readiness checks are non-vacuous |
 | `agent_identity` | no | Shared non-secret defaults (`client_id_prefix`, `claim_namespace`, `gateway_audience`) for both modes, plus the legacy single-realm `executor_role`, `service_targets` and `tool_rules`. In legacy mode provisioning validates the installed helper bridge schema: each service target requires `name`, `serviceAudience`, `scope` and non-empty `permissions`; `executionServiceClient` defaults to `<serviceAudience>-client`; empty or missing per-target `tool_rules` default to `{target: <name>, tool: <name>, permission: <first permission>}`. The legacy execution/service-target/tool-rule fields must be omitted when `keycloak_realms` is present |
 | `llm` | no | Opt-in model-access identity contract, disabled by default (`enabled: false`, no `model_grants`). When enabled, adds the optional `llm.infer` scope to each declared per-agent client and generates the `default` grant/exclusion contract from the deny-by-default `model_grants` matrix. See "Model access identity contract" below |
-| `agentgateway_mcp_targets`, `agentgateway_env_secrets_map` | no | Empty by default |
+| `agentgateway_mcp_targets`, `agentgateway_env_secrets_map` | no | Empty by default. When `llm.enabled` is true, the existing vault placeholders `opencode_moonshot_token` and `opencode_deepseek_token` are additionally mapped only to the gateway-only `MOONSHOT_API_KEY` and `DEEPSEEK_API_KEY` variables; missing values prevent enablement. See [model-routing-requirements.md](model-routing-requirements.md) |
+| `agentgateway_llm_models`, `agentgateway_llm_allowed_paths`, `agentgateway_llm_base_url_overrides` | no | Role defaults for the exact model/provider/path/policy registry (initially only `architect` and `default`). `agentgateway_llm_base_url_overrides` is for hermetic fake renders only; leave empty in real renders. Extend only through [model-routing-extension-guide.md](model-routing-extension-guide.md) |
 | `agentgateway_ui_enabled`, `company_import_enabled`, `dns_acme_enabled`, `restricted_egress_enabled` | no | Disabled by default |
 | `component_mirror_base_url`, `runtime_image_registry_mirror` | test only | Approved controlled mirror and local registry fixture; leave empty for canonical release assets |
 | `component_cosign_public_key_path`, `component_helper_cosign_public_key_path` | no | Public cosign verification keys; default to the tracked `release/` keys. Relative filenames are staged from `release/`; absolute target paths are accepted for an approved mirror |
@@ -90,6 +91,24 @@ own realm issuer/token endpoint and its own realm JWKS file; no shared JWKS
 from another realm is reused. Existing hosts running in legacy mode keep the
 single-realm normalized behavior. See [verification.md](verification.md) and
 [troubleshooting.md](troubleshooting.md) for checks and failure examples.
+
+### Model routing gateway configuration (REYA-445)
+
+When `llm.enabled` is true, `roles/agentgateway/templates/config.yaml.j2`
+renders an opt-in top-level `llm` section alongside MCP on the shared `default`
+listener. It declares only the exact `architect` (Moonshot custom completions)
+and `default` (native DeepSeek) aliases with independent strict per-realm JWT
+policies, authorization-aware model listing and an exact
+`GET /v1/models` + `POST /v1/chat/completions` path allowlist. The MCP
+authorization rule additionally requires each agent's exact target scope, so
+MCP-only and LLM-only tokens cannot cross paths. Feature-off rendering has no
+`llm` section and no provider environment mapping. The exact registry is
+[model-routing-registry.yml](model-routing-registry.yml); requirements,
+operation, extension and acceptance live in
+[model-routing-requirements.md](model-routing-requirements.md),
+[model-routing-operator-guide.md](model-routing-operator-guide.md),
+[model-routing-extension-guide.md](model-routing-extension-guide.md) and
+[model-routing-acceptance.md](model-routing-acceptance.md).
 
 ### Role changes, renewal and revocation
 

@@ -11,6 +11,28 @@
     fail_msg: "Agentgateway requires declared realms with an issuer and HTTPS JWKS URL, an audience and a pinned binary SHA-256"
     quiet: true
 
+- name: Require gateway-only provider credentials and exact aliases when model access is enabled
+  ansible.builtin.assert:
+    that:
+      - opencode_moonshot_token | default('') | length > 0
+      - opencode_deepseek_token | default('') | length > 0
+      - "'architect' in agentgateway_llm_models"
+      - "'default' in agentgateway_llm_models"
+      - >-
+        (keycloak_realms_model.llm.model_grants | default([])
+         | map(attribute='alias') | unique | list
+         | reject('in', agentgateway_llm_models.keys() | list) | list) | length == 0
+      - agentgateway_llm_models.keys() | select('search', '[*]') | list | length == 0
+      - agentgateway_llm_models.values() | map(attribute='upstream_model') | select('search', '[*]') | list | length == 0
+      - agentgateway_llm_models.values() | map(attribute='api_key_env') | list | sort == ['DEEPSEEK_API_KEY', 'MOONSHOT_API_KEY']
+    fail_msg: >-
+      Model access requires gateway-only MOONSHOT_API_KEY and DEEPSEEK_API_KEY
+      vault values, the exact architect/default aliases, and no wildcard or
+      unregistered grant alias.
+  when: agentgateway_llm_enabled | bool
+  no_log: true
+  quiet: true
+
 - name: Ensure the Agentgateway config directory exists
   ansible.builtin.file:
     path: "{{ agentgateway_conf_dir }}"
@@ -67,6 +89,7 @@
       - "{{ agentgateway_conf_dir }}/config.yaml"
   environment: >-
     {{ (agentgateway_env_secrets_map | default({}, true)) | combine(
+         agentgateway_llm_provider_secrets_map | default({}, true)) | combine(
          {'SSL_CERT_FILE': agentgateway_conf_dir ~ '/staging-ca-roots.pem'}
          if (letsencrypt_environment | default('staging')) == 'staging' else {}) }}
   changed_when: false

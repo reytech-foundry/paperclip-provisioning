@@ -118,6 +118,7 @@ $PYTHON tests/integrated_mcp_bridge_test.py
 $PYTHON tests/declarative_realms_schema_test.py
 $PYTHON tests/declarative_realms_wiring_test.py
 $PYTHON tests/model_access_contract_test.py
+$PYTHON tests/agentgateway_llm_routing_test.py
 $PYTHON tests/realm_stream_contract_test.py
 $PYTHON tests/helper_contract_test.py
 $PYTHON tests/controller_local_path_test.py

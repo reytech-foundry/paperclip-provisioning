@@ -23,7 +23,13 @@ It installs and connects:
   assigned realm with Profile-A access-token mappers.
 - Agentgateway as the single MCP gateway with one strict JWT provider per
   declared realm that validates issuer, audience, execution role, expiry and
-  role-derived tool permissions before forwarding to backend services.
+  role-derived tool permissions before forwarding to backend services. When the
+  opt-in `llm` feature is enabled it also serves the exact `architect` and
+  `default` model aliases on the shared listener with independent strict
+  per-realm LLM JWT policies, exact path allowlisting, authorization-aware
+  model listing and gateway-only provider credentials (see
+  [ADR 0003](adr/0003-agentgateway-exact-model-routing.md) and
+  [model-routing-registry.yml](model-routing-registry.yml)).
 - Optional initial agent enrollment, including per-agent RSA keypairs, per-realm
   JWKS, staged bridge configuration, Paperclip agent binding and environment selection.
 

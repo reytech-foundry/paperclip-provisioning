@@ -31,7 +31,9 @@ not substitutes.
   editing Ansible tasks or generated JSON.
 - The inventory remains provider- and model-neutral. Role names are realm
   claims and MCP grants; they do not select models or model routes.
-- A future model-routing proposal can consume the same realm and role claims,
-  but it needs its own plan and approval.
+- Model access is governed by
+  [ADR 0002](0002-model-access-identity-contract.md), which consumes the same
+  realm and role claims through separate single-purpose token scopes and a
+  deny-by-default model grant matrix without changing MCP tool authorization.
 - One agent still has one bridge and one fixed target, matching the locked
   helper v1.0.1 contract; no helper change is required.
