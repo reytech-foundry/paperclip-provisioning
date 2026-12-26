@@ -87,6 +87,68 @@ def validate_payload(payload, exp):
         errors.append("FORBIDDEN_CLAIM")
     return errors
 
+def validate_llm_payload(payload, exp):
+    """Validate the single-purpose LLM token profile.
+
+    Only the LLM scope and identity/role/temporal claims are accepted. The
+    MCP target namespace claim, service audience, and combined scopes are
+    rejected so a token cannot satisfy both profiles at once.
+    """
+    errors = []
+    if payload.get("iss") != exp["issuer"]:
+        errors.append("ISS_MISMATCH")
+    subject = payload.get("sub")
+    if not isinstance(subject, str) or not subject:
+        errors.append("SUB_MISSING")
+    elif exp.get("expected_sub") and subject != exp["expected_sub"]:
+        errors.append("SUB_MISMATCH")
+    jti = payload.get("jti")
+    if not isinstance(jti, str) or not (16 <= len(jti) <= 128):
+        errors.append("JTI_INVALID")
+    iat, expc = payload.get("iat"), payload.get("exp")
+    if not isinstance(iat, int) or iat < 0:
+        errors.append("IAT_INVALID")
+    if not isinstance(expc, int) or expc < 0:
+        errors.append("EXP_INVALID")
+    if isinstance(iat, int) and isinstance(expc, int):
+        if expc - iat <= 0 or expc - iat > 120:
+            errors.append("LIFETIME_INVALID")
+    if "nbf" in payload:
+        nbf = payload.get("nbf")
+        if not isinstance(nbf, int) or nbf < 0:
+            errors.append("NBF_INVALID")
+        elif isinstance(iat, int) and nbf > iat + 15:
+            errors.append("NBF_AFTER_IAT")
+    aud = payload.get("aud")
+    gateway_audience = exp["gateway_audience"]
+    if not (isinstance(aud, list) and len(aud) == 1 and aud[0] == gateway_audience):
+        errors.append("AUD_INVALID")
+    if payload.get("azp") != exp["client_id"]:
+        errors.append("AZP_INVALID")
+    if payload.get("scope") != exp["scope"]:
+        errors.append("SCOPE_INVALID")
+    if exp["claim_namespace"] in payload:
+        errors.append("MCP_NAMESPACE_PRESENT")
+    roles = (payload.get("realm_access") or {}).get("roles") if isinstance(payload.get("realm_access"), dict) else None
+    if not isinstance(roles, list) or exp["executor_role"] not in roles:
+        errors.append("EXECUTOR_ROLE_MISSING")
+    for required_role in exp.get("required_roles", []):
+        if not isinstance(roles, list) or required_role not in roles:
+            errors.append("ROLE_MISSING")
+    for forbidden_role in exp.get("forbidden_roles", []):
+        if isinstance(roles, list) and forbidden_role in roles:
+            errors.append("ROLE_UNEXPECTED")
+    expected_architect = exp.get("expected_architect")
+    if expected_architect is True:
+        if not isinstance(roles, list) or "architect" not in roles:
+            errors.append("ARCHITECT_ROLE_MISSING")
+    elif expected_architect is False:
+        if isinstance(roles, list) and "architect" in roles:
+            errors.append("ARCHITECT_ROLE_UNEXPECTED")
+    if find_forbidden(payload):
+        errors.append("FORBIDDEN_CLAIM")
+    return errors
+
 def validate_integration_config(bridge, opencode, *, expected_target, expected_agent_id, expected_client_id):
     """Validate helper bridge.json and OpenCode MCP config for one enrolled agent.
 
@@ -286,6 +348,67 @@ def self_test():
     bad_opencode = {"mcp": {}}
     if not any(e.startswith("opencode_") for e in validate_integration_config(bridge, bad_opencode, **ctx)):
         raise SystemExit("self-test failed: missing MCP entry accepted")
+
+    llm_exp = {
+        "issuer": exp["issuer"],
+        "client_id": exp["client_id"],
+        "gateway_audience": exp["gateway_audience"],
+        "scope": "llm.infer",
+        "executor_role": "executor",
+        "required_roles": [],
+        "forbidden_roles": ["architect"],
+        "expected_architect": False,
+        "expected_sub": "agent-sub",
+        "claim_namespace": exp["claim_namespace"],
+    }
+    llm_base = {
+        "iss": exp["issuer"], "sub": "agent-sub", "aud": ["agentgateway"],
+        "jti": "b" * 32, "iat": now, "exp": now + 120, "azp": exp["client_id"],
+        "scope": "llm.infer", "realm_access": {"roles": ["executor"]},
+    }
+    def expect_llm(name, mutate, expected_exp=None, should_pass=False):
+        payload = json.loads(json.dumps(llm_base))
+        mutate(payload)
+        errs = validate_llm_payload(payload, expected_exp or llm_exp)
+        if (len(errs) == 0) != should_pass:
+            raise SystemExit(f"self-test failed llm: {name}: {errs}")
+    expect_llm("valid", lambda p: None, should_pass=True)
+    expect_llm("combined_scope", lambda p: p.__setitem__("scope", "llm.infer target:echo"))
+    expect_llm("target_scope_only", lambda p: p.__setitem__("scope", "target:echo"))
+    expect_llm("mcp_audience", lambda p: p.__setitem__("aud", ["agentgateway", "svc-echo"]))
+    expect_llm("aud_missing", lambda p: p.__setitem__("aud", []))
+    expect_llm("missing_namespace_ok", lambda p: None, should_pass=True)
+    expect_llm("namespace_claim_present", lambda p: p.__setitem__("paperclip", {"agent_id": "alpha1"}))
+    expect_llm("missing_sub", lambda p: p.pop("sub", None))
+    expect_llm("wrong_subject", lambda p: p.__setitem__("sub", "other-subject"))
+    expect_llm("missing_jti", lambda p: p.pop("jti", None))
+    expect_llm("lifetime_121", lambda p: p.__setitem__("exp", now + 121))
+    expect_llm("executor_missing", lambda p: p.__setitem__("realm_access", {"roles": []}))
+    expect_llm("cross_agent_azp", lambda p: p.__setitem__("azp", "pc-agent-beta"))
+    expect_llm("architect_unexpected", lambda p: p.__setitem__("realm_access", {"roles": ["executor", "architect"]}))
+    expect_llm(
+        "architect_expected",
+        lambda p: p.__setitem__("realm_access", {"roles": ["executor", "architect"]}),
+        expected_exp={**llm_exp, "expected_architect": True, "forbidden_roles": []},
+        should_pass=True,
+    )
+    expect_llm(
+        "architect_missing_when_expected",
+        lambda p: None,
+        expected_exp={**llm_exp, "expected_architect": True, "forbidden_roles": []},
+    )
+    expect_llm("forbidden_role", lambda p: p.__setitem__("realm_access", {"roles": ["executor", "other_specialist"]}),
+               expected_exp={**llm_exp, "forbidden_roles": ["other_specialist"]})
+    # Cross-profile isolation: an MCP token cannot satisfy the LLM profile and
+    # an LLM token cannot satisfy Profile-A; a combined token satisfies neither.
+    if not validate_llm_payload(base, llm_exp):
+        raise SystemExit("self-test failed: MCP token accepted as LLM profile")
+    if not validate_payload(llm_base, exp):
+        raise SystemExit("self-test failed: LLM token accepted as Profile-A")
+    combined = json.loads(json.dumps(base))
+    combined["scope"] = "target:echo llm.infer"
+    if not validate_payload(combined, exp) or not validate_llm_payload(combined, llm_exp):
+        raise SystemExit("self-test failed: combined-scope token accepted")
     print("profile_a_self_test=pass")
 
 def http(url, method="GET", token=None, data=None):
@@ -637,35 +760,54 @@ def main():
         check(f"{aid}_public_key_matches", norm_pem(attrs.get("jwt.credential.public.key")) == norm_pem(pub))
         mappers = c.get("protocolMappers") or []
         by_name = {m.get("name"): m for m in mappers}
-        check(f"{aid}_only_profile_a_mappers", set(by_name) == {
-            "profile-a-gateway-audience", "profile-a-service-audience",
-            "profile-a-executor-role", "profile-a-namespace"})
+        check(f"{aid}_only_profile_a_client_mappers", set(by_name) == {
+            "profile-a-gateway-audience", "profile-a-executor-role"})
         gw = by_name.get("profile-a-gateway-audience", {})
-        svc = by_name.get("profile-a-service-audience", {})
         role = by_name.get("profile-a-executor-role", {})
-        ns = by_name.get("profile-a-namespace", {})
         check(f"{aid}_gateway_audience_mapper", (gw.get("config") or {}).get("included.custom.audience") == realm_identity["gateway_audience"])
-        check(f"{aid}_service_audience_mapper", (svc.get("config") or {}).get("included.custom.audience") == tdef["serviceAudience"])
         check(f"{aid}_executor_role_mapper", (role.get("config") or {}).get("claim.name") == "realm_access.roles")
-        try:
-            ns_value = json.loads((ns.get("config") or {}).get("claim.value", "{}"))
-        except ValueError:
-            ns_value = {}
-        check(f"{aid}_namespace_mapper", (ns.get("config") or {}).get("claim.name") == realm_identity["claim_namespace"]
-              and (ns.get("config") or {}).get("jsonType.label") == "JSON"
-              and ns_value == {"agent_id": aid, "targets": [target_name], "permissions": expected_permissions})
         check(f"{aid}_target_scope_optional", tdef["scope"] in (c.get("optionalClientScopes") or []))
         check(f"{aid}_default_scopes_cleared", set(c.get("defaultClientScopes") or []) <= {"service_account"})
-        # verify target client scope exists
+        # verify target client scope exists with the MCP service-audience and
+        # dynamic namespace mappers, while the client no longer carries them.
         st_scopes, scopes = kget(f"/admin/realms/{realm}/client-scopes")
-        check(f"{aid}_target_scope_exists", any(s.get("name") == tdef["scope"] and s.get("protocol") == "openid-connect" for s in (scopes or [])))
-        # service account executor role mapping
+        target_scope = next((s for s in (scopes or []) if isinstance(s, dict) and s.get("name") == tdef["scope"] and s.get("protocol") == "openid-connect"), None)
+        check(f"{aid}_target_scope_exists", target_scope is not None)
+        scope_attributes = (target_scope or {}).get("attributes") or {}
+        check(f"{aid}_target_scope_include_in_token_scope", scope_attributes.get("include.in.token.scope") == "true")
+        target_mappers = []
+        if target_scope is not None and target_scope.get("id"):
+            st_tm, mapped = kget(f"/admin/realms/{realm}/client-scopes/{urllib.parse.quote(target_scope['id'])}/protocol-mappers/models")
+            target_mappers = mapped if st_tm == 200 and isinstance(mapped, list) else []
+        target_by_name = {m.get("name"): m for m in target_mappers if isinstance(m, dict)}
+        check(f"{aid}_target_scope_mappers", set(target_by_name) == {
+            "profile-a-service-audience", "profile-a-namespace"})
+        svc_scope = target_by_name.get("profile-a-service-audience", {})
+        ns_scope = target_by_name.get("profile-a-namespace", {})
+        check(f"{aid}_service_audience_mapper", (svc_scope.get("config") or {}).get("included.custom.audience") == tdef["serviceAudience"])
+        check(f"{aid}_namespace_mapper", (ns_scope.get("protocolMapper") == "oidc-usermodel-attribute-mapper"
+              and (ns_scope.get("config") or {}).get("user.attribute") == "paperclip_mcp_namespace"
+              and (ns_scope.get("config") or {}).get("claim.name") == realm_identity["claim_namespace"]
+              and (ns_scope.get("config") or {}).get("jsonType.label") == "JSON"))
+        # service account executor role mapping and dynamic namespace attribute
         st_sa, sa = kget(f"/admin/realms/{realm}/clients/{c['id']}/service-account-user")
         sa_id = sa.get("id") if isinstance(sa, dict) else None
         st_rm, rms = kget(f"/admin/realms/{realm}/users/{sa_id}/role-mappings/realm") if sa_id else (0, None)
         assigned_names = {r.get("name") for r in (rms or []) if isinstance(r, dict)}
         check(f"{aid}_service_account_executor_role", st_sa == 200 and executor in assigned_names)
         check(f"{aid}_service_account_roles", st_sa == 200 and set(expected_roles) <= assigned_names)
+        st_user, sa_user = kget(f"/admin/realms/{realm}/users/{sa_id}") if sa_id else (0, None)
+        sa_attrs = (sa_user or {}).get("attributes") if isinstance(sa_user, dict) else {}
+        ns_attr_values = sa_attrs.get("paperclip_mcp_namespace") if isinstance(sa_attrs, dict) else None
+        ns_attr_value = None
+        if isinstance(ns_attr_values, list) and len(ns_attr_values) == 1:
+            try:
+                ns_attr_value = json.loads(ns_attr_values[0])
+            except ValueError:
+                ns_attr_value = None
+        check(f"{aid}_service_account_namespace_attribute",
+              st_user == 200 and ns_attr_value == {
+                  "agent_id": aid, "targets": [target_name], "permissions": expected_permissions})
 
         expected = {
             "issuer": issuer, "agent_id": aid, "client_id": client_id,
@@ -702,6 +844,73 @@ def main():
                     time.sleep(wait)
                 code, _ = gateway_mcp_initialize(gateway_url, expired_token, staging, a.staging_ca_file)
                 check(f"{aid}_gateway_expired_token_rejected_exp_plus_1s", code in (401, 403))
+        llm_model = (model or {}).get("llm") or {}
+        llm_enabled = bool(llm_model.get("enabled"))
+        llm_agent = next(
+            (entry for entry in llm_model.get("agents", [])
+             if isinstance(entry, dict) and entry.get("realm") == realm and entry.get("agent_id") == aid),
+            None,
+        )
+        optional_scopes = c.get("optionalClientScopes") or []
+        if llm_enabled:
+            check(f"{aid}_llm_scope_optional", "llm.infer" in optional_scopes)
+            llm_scope_doc = next(
+                (s for s in (scopes or []) if isinstance(s, dict) and s.get("name") == "llm.infer" and s.get("protocol") == "openid-connect"),
+                None,
+            )
+            check(f"{aid}_llm_scope_exists", llm_scope_doc is not None)
+            llm_scope_attrs = (llm_scope_doc or {}).get("attributes") or {}
+            check(f"{aid}_llm_scope_include_in_token_scope", llm_scope_attrs.get("include.in.token.scope") == "true")
+            llm_scope_mappers = []
+            if llm_scope_doc is not None and llm_scope_doc.get("id"):
+                st_lm, mapped = kget(f"/admin/realms/{realm}/client-scopes/{urllib.parse.quote(llm_scope_doc['id'])}/protocol-mappers/models")
+                llm_scope_mappers = mapped if st_lm == 200 and isinstance(mapped, list) else []
+            check(f"{aid}_llm_scope_no_mappers", isinstance(llm_scope_mappers, list) and len(llm_scope_mappers) == 0)
+            if llm_agent is not None and llm_agent.get("enrolled"):
+                specialized_roles = (llm_model.get("specialized_roles") or {}).get(realm, [])
+                grant = next(
+                    (g for g in llm_model.get("model_grants", [])
+                     if isinstance(g, dict) and g.get("realm") == realm
+                     and any(cl.get("client_id") == client_id for cl in g.get("clients", []))),
+                    None,
+                )
+                expected_architect = bool(
+                    grant is not None and grant.get("alias") == "architect" and grant.get("specialized_role") == "architect"
+                )
+                expected_llm = {
+                    "issuer": issuer,
+                    "client_id": client_id,
+                    "gateway_audience": realm_identity["gateway_audience"],
+                    "scope": "llm.infer",
+                    "executor_role": executor,
+                    "required_roles": [r for r in expected_roles if r not in (executor, "architect")],
+                    "forbidden_roles": [r for r in specialized_roles if r != "architect" and r not in expected_roles],
+                    "expected_architect": expected_architect,
+                    "expected_sub": sa_id,
+                    "claim_namespace": realm_identity["claim_namespace"],
+                }
+                llm_assertion = build_assertion(key_file, kid, client_id, token_url, int(time.time()))
+                llm_code, llm_body = token_request(token_url, llm_assertion, "llm.infer", staging, a.staging_ca_file)
+                check(f"{aid}_llm_token_request_ok", llm_code == 200 and isinstance(llm_body, dict) and "access_token" in llm_body)
+                if llm_code == 200 and isinstance(llm_body, dict) and "access_token" in llm_body:
+                    llm_payload = json.loads(b64u_dec(llm_body["access_token"].split(".")[1]))
+                    llm_errors = validate_llm_payload(llm_payload, expected_llm)
+                    check(f"{aid}_llm_profile_claims", not llm_errors)
+                    if llm_errors:
+                        print(f"llm_profile_claim_errors[{aid}]=" + ",".join(llm_errors), file=sys.stderr)
+                    check(f"{aid}_llm_token_rejected_by_profile_a", bool(validate_payload(llm_payload, expected)))
+                combined_assertion = build_assertion(key_file, kid, client_id, token_url, int(time.time()))
+                combined_scope = tdef["scope"] + " llm.infer"
+                combined_code, combined_body = token_request(
+                    token_url, combined_assertion, combined_scope, staging, a.staging_ca_file
+                )
+                check(f"{aid}_combined_scope_token_request_ok", combined_code == 200 and isinstance(combined_body, dict) and "access_token" in combined_body)
+                if combined_code == 200 and isinstance(combined_body, dict) and "access_token" in combined_body:
+                    combined_payload = json.loads(b64u_dec(combined_body["access_token"].split(".")[1]))
+                    check(f"{aid}_combined_token_rejected_by_profile_a", bool(validate_payload(combined_payload, expected)))
+                    check(f"{aid}_combined_token_rejected_by_llm", bool(validate_llm_payload(combined_payload, expected_llm)))
+        else:
+            check(f"{aid}_llm_scope_disabled_absent", "llm.infer" not in optional_scopes)
         # replay must fail closed
         rcode, rbody = token_request(token_url, good, tdef["scope"], staging, a.staging_ca_file)
         check(f"{aid}_assertion_replay_rejected", rcode in (400, 401))

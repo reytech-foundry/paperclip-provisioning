@@ -21,11 +21,30 @@ import urllib.request
 
 SCHEMA = "paperclip-provisioning-agent-map/v1"
 DEFAULT_OPENCODE_LOCAL_MODEL = "openai/gpt-5.2-codex"
+MANAGED_OPENCODE_MODEL_RE = re.compile(r"^agentgateway/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
 OPENCODE_MODEL_RE = re.compile(r"^[^/\s]+/\S+$")
+
+
+def resolve_new_agent_model(spec):
+    """Return the feature-on selected model or the legacy default.
+
+    The feature-on initial-agents document carries ``opencode_model`` (possibly
+    null for an agent with no authorized alias). When that key is present the
+    value must be one of the two managed aliases; a null or unknown value fails
+    closed instead of silently falling back to a direct provider.
+    """
+    if not isinstance(spec, dict) or "opencode_model" not in spec:
+        return None
+    value = spec.get("opencode_model")
+    if not isinstance(value, str) or not MANAGED_OPENCODE_MODEL_RE.fullmatch(value):
+        raise SystemExit(
+            f"paperclip_id_map: agent {spec.get('agent_id')!r} has no authorized managed model alias"
+        )
+    return value
 
 
 def build_new_agent_body(name, role="engineer", adapter_type="opencode_local",
@@ -101,7 +120,7 @@ def validate_specs(initial_agents):
                     f"paperclip_id_map: duplicate paperclip_agent_id for {slug!r}"
                 )
             seen_explicit.add(explicit)
-        specs.append({"slug": slug, "name": name, "explicit": explicit})
+        specs.append({"slug": slug, "name": name, "explicit": explicit, "spec": spec})
     return specs
 
 
@@ -188,7 +207,9 @@ def main():
             if matches:
                 entry = matches[0]
         if entry is None:
-            body = build_new_agent_body(spec["name"])
+            selected_model = resolve_new_agent_model(spec.get("spec"))
+            adapter_config = {"model": selected_model} if selected_model is not None else None
+            body = build_new_agent_body(spec["name"], adapter_config=adapter_config)
             _, created = http("POST", api + f"/api/companies/{company_path}/agents", token, body)
             entry = created.get("agent", created)
             mutated = True

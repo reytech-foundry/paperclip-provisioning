@@ -1,0 +1,17 @@
+{
+  "schema": "paperclip-provisioning-model-migration/v1",
+  "entries": [
+    {
+      "agent_id": "00000000-0000-4000-8000-000000000000",
+      "agent_slug": "cto1",
+      "from": "openai/gpt-5.2-codex",
+      "to": "agentgateway/architect"
+    },
+    {
+      "agent_id": "11111111-1111-4111-8111-111111111111",
+      "agent_slug": "worker1",
+      "from": "openai/gpt-5.2-codex",
+      "to": "agentgateway/default"
+    }
+  ]
+}

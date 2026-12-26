@@ -69,6 +69,8 @@ non-vacuously.
 
 ## Required configuration
 
+Model routing (exact `architect`/`default` aliases, gateway-only credentials and deny-by-default extension) is documented in `docs/model-routing-registry.yml` and the `docs/model-routing-*.md` guides.
+
 See `docs/configuration.md` for the complete neutral inventory/vault reference,
 `docs/verification.md` and `docs/troubleshooting.md` for checks and failure
 examples, and `docs/glossary.md` plus `docs/adr/` for domain terms and decisions.

@@ -25,7 +25,8 @@
       {{ {'keycloak_realms': keycloak_realms,
           'keycloak_realm': '',
           'agent_identity': agent_identity | default({}),
-          'initial_agents': initial_agents | default([])} | to_json }}
+          'initial_agents': initial_agents | default([]),
+          'llm': llm | default({})} | to_json }}
   when:
     - keycloak_realms_model is not defined
     - keycloak_realms is defined
@@ -35,7 +36,8 @@
     podman_environment_realms_input_json: >-
       {{ {'keycloak_realm': keycloak_realm | default('paperclip'),
           'agent_identity': agent_identity | default({}),
-          'initial_agents': initial_agents | default([])} | to_json }}
+          'initial_agents': initial_agents | default([]),
+          'llm': llm | default({})} | to_json }}
   when:
     - keycloak_realms_model is not defined
     - keycloak_realms is not defined
@@ -651,10 +653,58 @@
     attributes:
       include.in.token.scope: "true"
       display.on.consent.screen: "false"
+    protocol_mappers_behavior: exact
+    protocol_mappers:
+      - name: profile-a-service-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        config:
+          included.custom.audience: "{{ item.target_def.serviceAudience }}"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          lightweight.claim: "false"
+      - name: profile-a-namespace
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-attribute-mapper
+        config:
+          user.attribute: "paperclip_mcp_namespace"
+          claim.name: "{{ keycloak_realms_model.shared.claim_namespace }}"
+          jsonType.label: JSON
+          multivalued: "false"
+          aggregate.attrs: "false"
+          access.token.claim: "true"
+          id.token.claim: "false"
+          introspection.token.claim: "true"
+          userinfo.token.claim: "false"
     state: present
   loop: "{{ podman_environment_realm_targets | default([]) }}"
   loop_control:
     label: "{{ item.realm }}:{{ item.target_def.scope }}"
+  no_log: true
+
+- name: Create or reconcile the optional llm.infer client scope when model access is enabled
+  when:
+    - (keycloak_realms_model.agents | default([])) | length > 0
+    - (keycloak_realms_model.llm.enabled | default(false)) | bool
+  middleware_automation.keycloak.keycloak_client_scope:
+    auth_keycloak_url: "{{ keycloak_internal_url | default('http://127.0.0.1:8081') }}"
+    auth_realm: "{{ keycloak_admin_realm | default('master') }}"
+    auth_username: "{{ keycloak_admin_user }}"
+    auth_password: "{{ keycloak_admin_password }}"
+    validate_certs: false
+    realm: "{{ item.name }}"
+    name: "llm.infer"
+    protocol: openid-connect
+    attributes:
+      include.in.token.scope: "true"
+      display.on.consent.screen: "false"
+    protocol_mappers_behavior: exact
+    protocol_mappers: []
+    state: present
+  loop: "{{ keycloak_realms_model.realms }}"
+  loop_control:
+    label: "{{ item.name }}:llm.infer"
   no_log: true
 
 - name: Create or reconcile signed-JWT Keycloak clients for declared agents
@@ -668,7 +718,7 @@
     realm: "{{ item.realm }}"
     client_id: "{{ item.identity.client_id_prefix }}{{ item.agent_id }}"
     name: "Paperclip agent {{ item.agent_name | default(item.agent_id) }}"
-    description: "Profile-A signed-JWT client for declared Paperclip agent {{ item.agent_id }}"
+    description: "Signed-JWT client for declared Paperclip agent {{ item.agent_id }}"
     enabled: true
     protocol: openid-connect
     public_client: false
@@ -681,8 +731,8 @@
     consent_required: false
     client_scopes_behavior: idempotent
     default_client_scopes: []
-    optional_client_scopes:
-      - "{{ item.target_def.scope }}"
+    optional_client_scopes: >-
+      {{ [item.target_def.scope] + (['llm.infer'] if (keycloak_realms_model.llm.enabled | default(false)) | bool else []) }}
     attributes:
       access.token.lifespan: "120"
       use.jwks.url: "false"
@@ -699,16 +749,6 @@
           id.token.claim: "false"
           introspection.token.claim: "true"
           lightweight.claim: "false"
-      - name: profile-a-service-audience
-        protocol: openid-connect
-        protocolMapper: oidc-audience-mapper
-        consentRequired: false
-        config:
-          included.custom.audience: "{{ item.target_def.serviceAudience }}"
-          access.token.claim: "true"
-          id.token.claim: "false"
-          introspection.token.claim: "true"
-          lightweight.claim: "false"
       - name: profile-a-executor-role
         protocol: openid-connect
         protocolMapper: oidc-usermodel-realm-role-mapper
@@ -721,23 +761,29 @@
           id.token.claim: "false"
           introspection.token.claim: "true"
           userinfo.token.claim: "false"
-      - name: profile-a-namespace
-        protocol: openid-connect
-        protocolMapper: oidc-hardcoded-claim-mapper
-        consentRequired: false
-        config:
-          claim.name: "{{ item.identity.claim_namespace }}"
-          claim.value: "{{ {'agent_id': item.agent_id, 'targets': [item.target], 'permissions': (item.permissions | default([]))} | to_json }}"
-          jsonType.label: JSON
-          access.token.claim: "true"
-          id.token.claim: "false"
-          introspection.token.claim: "true"
-          lightweight.claim: "false"
     state: present
   loop: "{{ podman_environment_enrolled_agents | default([]) }}"
   loop_control:
     label: "{{ item.agent_id }}"
   no_log: true
+
+- name: Assign each declared agent's MCP namespace claim to its service-account profile
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/configure_service_account_claims.py
+      --base-url {{ keycloak_internal_url | default('http://127.0.0.1:8081') }}
+      --admin-realm {{ keycloak_admin_realm | default('master') }}
+      --admin-user {{ keycloak_admin_user }}
+      --model-b64 {{ keycloak_realms_model | to_json | b64encode }}
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  environment:
+    KEYCLOAK_ADMIN_PASSWORD: "{{ keycloak_admin_password }}"
+  register: podman_environment_service_account_claims
+  changed_when: "'changed=1' in podman_environment_service_account_claims.stdout"
+  no_log: true
+  when:
+    - (keycloak_realms_model.agents | default([])) | length > 0
+    - not ansible_check_mode
 
 - name: Allow the assigned realm roles in each client scope with fullScopeAllowed disabled
   when: (keycloak_realms_model.agents | default([])) | length > 0
@@ -933,3 +979,20 @@
   register: podman_environment_provision
   changed_when: "'changed=0' not in podman_environment_provision.stdout"
   become: true
+
+- name: Plan or apply the reviewed disposable-host per-agent model migration map
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/migrate_agent_models.py
+      --base-url {{ podman_environment_paperclip_api_url }}
+      --token-file {{ podman_environment_paperclip_board_token_file }}
+      --map {{ podman_environment_model_migration_map }}
+      --backup-out {{ podman_environment_model_migration_backup_dir }}/prior-models-{{ lookup('pipe', 'date -u +%Y%m%dT%H%M%SZ') }}.json
+      {{ '--apply' if (podman_environment_model_migration_apply | bool) else '' }}
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  register: podman_environment_model_migration
+  changed_when: "'changed=1' in podman_environment_model_migration.stdout"
+  no_log: true
+  when:
+    - (keycloak_realms_model.llm.enabled | default(false)) | bool
+    - podman_environment_model_migration_map | length > 0

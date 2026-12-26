@@ -11,6 +11,45 @@
     fail_msg: "Agentgateway requires declared realms with an issuer and HTTPS JWKS URL, an audience and a pinned binary SHA-256"
     quiet: true
 
+- name: Require gateway-only provider credentials and exact aliases when model access is enabled
+  ansible.builtin.assert:
+    that:
+      - >-
+        (keycloak_realms_model.llm.default_grant.alias | default('default'))
+        in agentgateway_llm_models
+      - >-
+        (agentgateway_llm_models.keys() | list | sort)
+        == (([keycloak_realms_model.llm.default_grant.alias | default('default')]
+             + (keycloak_realms_model.llm.model_grants | default([])
+                | map(attribute='alias') | list))
+            | unique | sort)
+      - >-
+        (keycloak_realms_model.llm.model_grants | default([])
+         | map(attribute='alias') | unique | list
+         | reject('in', agentgateway_llm_models.keys() | list) | list) | length == 0
+      - >-
+        agentgateway_llm_models.keys()
+        | reject('match', '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$') | list | length == 0
+      - agentgateway_llm_models.keys() | select('search', '[*?]') | list | length == 0
+      - agentgateway_llm_models.values() | map(attribute='upstream_model') | select('search', '[*?]') | list | length == 0
+      - >-
+        (agentgateway_llm_provider_secrets_map | default({}) | list | sort)
+        == (agentgateway_llm_models.values()
+            | map(attribute='api_key_env') | unique | sort)
+      - >-
+        agentgateway_llm_provider_secrets_map | default({}) | list
+        | reject('match', '^[A-Z][A-Z0-9_]*$') | list | length == 0
+      - >-
+        (agentgateway_llm_provider_secrets_map | default({}) | dict2items
+         | rejectattr('value', 'match', '^\\S+$') | list) | length == 0
+    fail_msg: >-
+      Model access requires gateway-only vault-backed provider credentials for
+      every alias api_key_env, exact registered aliases only (no wildcard or
+      unregistered grant alias), and no missing provider secret value.
+  when: agentgateway_llm_enabled | bool
+  no_log: true
+  quiet: true
+
 - name: Ensure the Agentgateway config directory exists
   ansible.builtin.file:
     path: "{{ agentgateway_conf_dir }}"
@@ -67,6 +106,7 @@
       - "{{ agentgateway_conf_dir }}/config.yaml"
   environment: >-
     {{ (agentgateway_env_secrets_map | default({}, true)) | combine(
+         agentgateway_llm_provider_secrets_map | default({}, true)) | combine(
          {'SSL_CERT_FILE': agentgateway_conf_dir ~ '/staging-ca-roots.pem'}
          if (letsencrypt_environment | default('staging')) == 'staging' else {}) }}
   changed_when: false

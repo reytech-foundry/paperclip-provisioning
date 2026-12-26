@@ -5,6 +5,7 @@ from pathlib import Path
 
 ATTEMPT_RE = re.compile(r"^pc-eg-[a-f0-9]{8}$")
 DEFAULT_OPENCODE_LOCAL_MODEL = "openai/gpt-5.2-codex"
+MANAGED_OPENCODE_MODEL_RE = re.compile(r"^agentgateway/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 OPENCODE_MODEL_RE = re.compile(r"^[^/\s]+/\S+$")
 TERMINAL_LEASE_STATUSES = ("released", "destroyed", "expired", "failed")
 SYSFS_NET_DIR = Path("/sys/class/net")
@@ -112,6 +113,23 @@ def switch_active_plugin(api, token, plugin_id, current, package_path):
             + json.dumps({k: (updated or {}).get(k) for k in ("packagePath", "version", "status")})
         )
     return updated, True
+
+
+def resolve_new_agent_model(spec):
+    """Return the feature-on selected managed model, or None for feature-off.
+
+    When the rendered initial-agents document carries ``opencode_model`` the
+    value must be one of the two managed aliases; null or unknown fails closed
+    rather than falling back to a direct provider.
+    """
+    if not isinstance(spec, dict) or "opencode_model" not in spec:
+        return None
+    value = spec.get("opencode_model")
+    if not isinstance(value, str) or not MANAGED_OPENCODE_MODEL_RE.fullmatch(value):
+        raise SystemExit(
+            f"paperclip_api: agent {spec.get('agent_id')!r} has no authorized managed model alias"
+        )
+    return value
 
 
 def build_new_agent_body(name, role="engineer", adapter_type="opencode_local",
@@ -474,10 +492,12 @@ def main():
             else:
                 entry = existing
             if entry is None:
+                selected_model = resolve_new_agent_model(spec)
                 body = build_new_agent_body(
                     spec.get("agent_name") or aid,
                     role=spec.get("role") or "engineer",
                     adapter_type=spec.get("adapter_type") or "opencode_local",
+                    adapter_config=({"model": selected_model} if selected_model is not None else None),
                     default_environment_id=env_id,
                 )
                 _, created_agent = http("POST", api + f"/api/companies/{company_id}/agents", token, body)
