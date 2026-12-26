@@ -1,3 +1,7 @@
+{%- set llm_cfg = (keycloak_realms_model.llm if (keycloak_realms_model is defined and keycloak_realms_model.llm is defined) else none) -%}
+{%- set llm_enabled = ((llm_cfg.enabled | default(false)) == true) if llm_cfg is not none else false -%}
+{%- set llm_matches = (llm_cfg.agents | selectattr('agent_id', 'equalto', item.agent_id) | list) if (llm_enabled and llm_cfg is not none and item is defined) else [] -%}
+{%- set selected_alias = llm_matches[0].selected_alias if llm_matches | length > 0 else none -%}
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
@@ -13,5 +17,33 @@
       },
       "enabled": true
     }
-  }
+  }{% if llm_enabled %},
+  "plugin": [
+    [
+      "/opt/keycloak-mcp-helper/dist/plugin/opencode-agentgateway-auth.js",
+      {
+        "configPath": "/run/paperclip/config/bridge.json"
+      }
+    ]
+  ],
+  "enabled_providers": ["agentgateway"],
+  "provider": {
+    "agentgateway": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Agentgateway",
+      "options": {
+        "baseURL": {{ ('https://' ~ agentgateway_domain ~ '/v1') | to_json }}
+      },
+      "models": {
+        "architect": {
+          "name": "Architect"
+        },
+        "default": {
+          "name": "Default"
+        }
+      }
+    }
+  }{% if selected_alias and selected_alias in ['architect', 'default'] %},
+  "model": {{ ('agentgateway/' ~ selected_alias) | to_json }},
+  "small_model": {{ ('agentgateway/' ~ selected_alias) | to_json }}{% endif %}{% endif %}
 }

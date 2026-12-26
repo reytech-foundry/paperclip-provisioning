@@ -110,6 +110,29 @@ operation, extension and acceptance live in
 [model-routing-extension-guide.md](model-routing-extension-guide.md) and
 [model-routing-acceptance.md](model-routing-acceptance.md).
 
+### Model enrollment, new-agent defaults and migration (REYA-446)
+
+Feature-off installs keep v1.1.4 OpenCode configuration and the
+`openai/gpt-5.2-codex` new-agent fallback. With `llm.enabled: true`:
+
+- `roles/podman_environment/templates/opencode.json.j2` renders the staged
+  MCP block plus only the managed `agentgateway` facade, both aliases, the
+  bundled helper plugin and the agent's selected alias.
+  `bridge.json.j2` adds the matching `llm` block.
+- `initial-agents.json.j2` adds `opencode_model` per agent.
+  `ensure_paperclip_agents.py` and `provision_paperclip.py` use it for new
+  agents; a null/unknown selection fails closed.
+- Optional `model_migration_map` / `model_migration_apply` inventory inputs
+  drive `roles/podman_environment/files/migrate_agent_models.py`. The map
+  (`paperclip-provisioning-model-migration/v1`) is explicit and denied by
+  default; plan mode records a mode-0600 prior-selection backup; `--apply` is
+  required to update listed saved agents, and `--rollback --backup-in` restores
+  the recorded prior adapter configuration. The example map is
+  `roles/podman_environment/files/model-migration-map.example.json`.
+- Adapter-side validation/reconciliation of `OPENCODE_CONFIG` and
+  `OPENCODE_CONFIG_CONTENT` is documented in
+  `paperclip-podman-adapter/docs/opencode-model-enrollment.md`.
+
 ### Role changes, renewal and revocation
 
 Assigning or removing a role and re-running `playbooks/install.yml` reconciles
