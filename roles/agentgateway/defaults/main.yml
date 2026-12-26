@@ -24,3 +24,36 @@ agentgateway_mcp_targets: []
 agentgateway_env_secrets_map: {}
 agentgateway_allowlist:
   "{{ initial_agents | default([]) | map(attribute='agent_id') | map('regex_replace', '^', agentgateway_client_id_prefix) | list }}"
+# Opt-in LLM model registry. The public alias, upstream model ID, provider type,
+# supported request formats, base URL and gateway-only environment variable are
+# exact and deny-by-default. There is no wildcard, arbitrary model ID, virtual
+# model or automatic fallback. Extend only through the reviewed extension guide.
+agentgateway_llm_enabled: "{{ ((keycloak_realms_model.llm.enabled | default(false)) if (keycloak_realms_model is defined and keycloak_realms_model.llm is defined) else (llm.enabled if (llm is defined and llm.enabled is defined) else false)) | bool }}"
+agentgateway_llm_models:
+  architect:
+    provider: custom
+    formats:
+      - completions
+    upstream_model: kimi-k3.1-pro
+    base_url: "https://api.moonshot.ai/v1"
+    api_key_env: MOONSHOT_API_KEY
+  default:
+    provider: deepseek
+    formats: []
+    upstream_model: deepseek-flash
+    base_url: ""
+    api_key_env: DEEPSEEK_API_KEY
+agentgateway_llm_base_url_overrides: {}
+agentgateway_llm_allowed_paths:
+  - method: GET
+    path: /v1/models
+  - method: POST
+    path: /v1/chat/completions
+agentgateway_llm_provider_secrets_map: >-
+  {{ {} if not (agentgateway_llm_enabled | bool) else {
+       'MOONSHOT_API_KEY': opencode_moonshot_token | default(''),
+       'DEEPSEEK_API_KEY': opencode_deepseek_token | default('')
+     } }}
+agentgateway_effective_env_secrets_map: >-
+  {{ (agentgateway_env_secrets_map | default({}, true)) | combine(
+       agentgateway_llm_provider_secrets_map | default({}, true)) }}

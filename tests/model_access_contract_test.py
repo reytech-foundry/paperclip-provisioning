@@ -1,0 +1,511 @@
+#!/usr/bin/env python3
+"""Host-free model-access identity contract tests (REYA-443)."""
+import copy
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_module(name, relative):
+    path = ROOT / relative
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+REALMS = load_module("model_access_normalize_realms", "roles/podman_environment/files/normalize_realms.py")
+VERIFY = load_module("model_access_verify_profile_a", "scripts/verify_profile_a.py")
+CLAIMS = load_module(
+    "model_access_service_account_claims",
+    "roles/podman_environment/files/configure_service_account_claims.py",
+)
+FIXTURE = ROOT / "tests/fixtures/model_access/llm-token-profiles.json"
+
+
+def shared():
+    return {
+        "client_id_prefix": "pc-agent-",
+        "claim_namespace": "paperclip",
+        "gateway_audience": "agentgateway",
+    }
+
+
+def model_document(llm=None, with_llm_key=True):
+    doc = {
+        "agent_identity": shared(),
+        "keycloak_realms": [
+            {
+                "name": "paperclip",
+                "execution_role": "executor",
+                "service_targets": [
+                    {
+                        "name": "echo",
+                        "serviceAudience": "svc-echo",
+                        "scope": "target:echo",
+                        "permissions": ["echo.read", "echo.write"],
+                    }
+                ],
+                "roles": [
+                    {"name": "executor", "description": "Base execution role"},
+                    {"name": "architect", "description": "CTO-only architect model role"},
+                    {"name": "reviewer", "description": "Additional specialized model role"},
+                    {
+                        "name": "echo_reader",
+                        "description": "Read-only echo access",
+                        "tools": [{"target": "echo", "tool": "echo", "permission": "echo.read"}],
+                    },
+                ],
+                "agents": [
+                    {
+                        "agent_id": "cto1",
+                        "agent_name": "CTO One",
+                        "target": "echo",
+                        "roles": ["executor", "architect", "echo_reader"],
+                    },
+                    {
+                        "agent_id": "lead1",
+                        "agent_name": "Lead One",
+                        "target": "echo",
+                        "roles": ["executor", "reviewer", "echo_reader"],
+                    },
+                    {
+                        "agent_id": "worker1",
+                        "agent_name": "Worker One",
+                        "target": "echo",
+                        "roles": ["executor", "echo_reader"],
+                    },
+                ],
+            },
+            {
+                "name": "research",
+                "execution_role": "executor",
+                "service_targets": [
+                    {
+                        "name": "echo",
+                        "serviceAudience": "svc-echo-research",
+                        "scope": "target:echo-research",
+                        "permissions": ["echo.read"],
+                    }
+                ],
+                "roles": [
+                    {"name": "executor", "description": "Base execution role"},
+                    {"name": "architect", "description": "Same role name, not registered in this realm"},
+                    {
+                        "name": "echo_reader",
+                        "description": "Read-only echo access",
+                        "tools": [{"target": "echo", "tool": "echo", "permission": "echo.read"}],
+                    },
+                ],
+                "agents": [
+                    {
+                        "agent_id": "builder1",
+                        "agent_name": "Builder One",
+                        "target": "echo",
+                        "roles": ["executor", "architect", "echo_reader"],
+                    }
+                ],
+            },
+        ],
+    }
+    if with_llm_key:
+        doc["llm"] = llm if llm is not None else disabled_llm()
+    return doc
+
+
+def disabled_llm():
+    return {"enabled": False, "model_grants": []}
+
+
+def enabled_llm():
+    return {
+        "enabled": True,
+        "model_grants": [
+            {
+                "realm": "paperclip",
+                "alias": "architect",
+                "specialized_role": "architect",
+                "clients": ["pc-agent-cto1"],
+            },
+            {
+                "realm": "paperclip",
+                "alias": "reviewer",
+                "specialized_role": "reviewer",
+                "clients": ["pc-agent-lead1"],
+            },
+        ],
+    }
+
+
+def expect_llm_fail(doc, fragment):
+    try:
+        REALMS.normalize_inventory(doc)
+    except ValueError as exc:
+        assert fragment in str(exc), (fragment, str(exc))
+        return
+    raise AssertionError("invalid model access input unexpectedly accepted: " + fragment)
+
+
+def test_feature_off_is_inert_and_validated():
+    absent = REALMS.normalize_inventory(model_document(with_llm_key=False))
+    disabled = REALMS.normalize_inventory(model_document())
+    configured_disabled = REALMS.normalize_inventory(model_document(enabled_llm() | {"enabled": False}))
+    for model in (absent, disabled, configured_disabled):
+        llm = model["llm"]
+        assert llm["enabled"] is False
+        assert llm["scope"] == "llm.infer"
+        assert llm["model_grants"] == []
+        assert llm["specialized_roles"] == {"paperclip": [], "research": []}
+        assert llm["default_grant"] == {"alias": "default", "realms": []}
+        assert all(entry["enrolled"] is False for entry in llm["agents"])
+        assert all(entry["llm_scope"] is None for entry in llm["agents"])
+        assert all(entry["authorized_aliases"] == [] for entry in llm["agents"])
+        assert all(entry["selected_alias"] is None for entry in llm["agents"])
+    assert [entry["agent_id"] for entry in disabled["llm"]["agents"]] == [
+        "cto1", "lead1", "worker1", "builder1",
+    ]
+    # Existing identity, tool-role and execution-role behavior is unchanged.
+    cto = next(a for a in absent["agents"] if a["agent_id"] == "cto1")
+    assert cto["roles"] == ["executor", "architect", "echo_reader"]
+    assert cto["tool_rules"] == [{"target": "echo", "tool": "echo", "permission": "echo.read"}]
+    assert cto["identity"]["executor_role"] == "executor"
+    # Even feature-off input is validated rather than silently accepted.
+    bad = model_document({"enabled": False, "model_grants": [{"realm": "paperclip", "alias": "default", "specialized_role": "architect", "clients": ["pc-agent-cto1"]}]})
+    expect_llm_fail(bad, "reserved")
+
+
+def test_feature_on_grants_default_exclusion_and_aliases():
+    model = REALMS.normalize_inventory(model_document(enabled_llm()))
+    llm = model["llm"]
+    assert llm["enabled"] is True
+    assert llm["scope"] == "llm.infer"
+    assert llm["model_grants"] == [
+        {
+            "realm": "paperclip",
+            "alias": "architect",
+            "specialized_role": "architect",
+            "clients": [{"agent_id": "cto1", "client_id": "pc-agent-cto1"}],
+        },
+        {
+            "realm": "paperclip",
+            "alias": "reviewer",
+            "specialized_role": "reviewer",
+            "clients": [{"agent_id": "lead1", "client_id": "pc-agent-lead1"}],
+        },
+    ]
+    assert llm["specialized_roles"] == {"paperclip": ["architect", "reviewer"], "research": []}
+    paperclip_default = next(r for r in llm["default_grant"]["realms"] if r["realm"] == "paperclip")
+    assert paperclip_default == {
+        "realm": "paperclip",
+        "execution_role": "executor",
+        "excluded_roles": ["architect", "reviewer"],
+        "clients": [{"agent_id": "worker1", "client_id": "pc-agent-worker1"}],
+    }
+    research_default = next(r for r in llm["default_grant"]["realms"] if r["realm"] == "research")
+    # A colliding role name in a realm where it is not registered as a
+    # specialized model role neither grants a model nor excludes default.
+    assert research_default["excluded_roles"] == []
+    assert research_default["clients"] == [{"agent_id": "builder1", "client_id": "pc-agent-builder1"}]
+    agents = {entry["agent_id"]: entry for entry in llm["agents"]}
+    assert agents["cto1"]["authorized_aliases"] == ["architect"]
+    assert agents["cto1"]["selected_alias"] == "architect"
+    assert agents["lead1"]["authorized_aliases"] == ["reviewer"]
+    assert agents["lead1"]["selected_alias"] == "reviewer"
+    assert agents["worker1"]["authorized_aliases"] == ["default"]
+    assert agents["worker1"]["selected_alias"] == "default"
+    assert agents["builder1"]["authorized_aliases"] == ["default"]
+    assert agents["builder1"]["selected_alias"] == "default"
+    assert all(entry["enrolled"] is True and entry["llm_scope"] == "llm.infer" for entry in agents.values())
+
+    # A registered specialized role assigned to a client that is not in its
+    # grant list is denied both the alias and default (role assignment alone
+    # does not enroll the client).
+    orphan = model_document(enabled_llm())
+    orphan["keycloak_realms"][0]["agents"].append({
+        "agent_id": "orphan1",
+        "agent_name": "Orphan One",
+        "target": "echo",
+        "roles": ["executor", "architect", "echo_reader"],
+    })
+    orphan_model = REALMS.normalize_inventory(orphan)
+    orphan_llm = {entry["agent_id"]: entry for entry in orphan_model["llm"]["agents"]}["orphan1"]
+    assert orphan_llm["authorized_aliases"] == []
+    assert orphan_llm["selected_alias"] is None
+    orphan_default = next(r for r in orphan_model["llm"]["default_grant"]["realms"] if r["realm"] == "paperclip")
+    assert {"agent_id": "orphan1", "client_id": "pc-agent-orphan1"} not in orphan_default["clients"]
+
+
+def test_invalid_model_grant_matrix_fails_closed():
+    base = model_document(enabled_llm())
+
+    def mutate(fn):
+        doc = copy.deepcopy(base)
+        fn(doc)
+        return doc
+
+    def grant(doc):
+        return doc["llm"]["model_grants"][0]
+
+    cases = [
+        (lambda d: d["llm"].__setitem__("enabled", "true"), "must be a boolean"),
+        (lambda d: d["llm"].__setitem__("extra", True), "unknown field"),
+        (lambda d: d["llm"].__setitem__("model_grants", {}), "must be a list"),
+        (lambda d: grant(d).__setitem__("alias", "default"), "reserved"),
+        (lambda d: grant(d).__setitem__("alias", "bad alias"), "must match"),
+        (lambda d: grant(d).__setitem__("realm", "missing"), "unknown realm"),
+        (lambda d: grant(d).__setitem__("specialized_role", "missing"), "unknown role"),
+        (lambda d: grant(d).__setitem__("specialized_role", "executor"), "must differ from the realm execution role"),
+        (lambda d: grant(d).__setitem__("clients", []), "must list explicit enrolled per-agent clients"),
+        (lambda d: grant(d).__setitem__("clients", ["pc-agent-missing"]), "unknown client"),
+        (lambda d: grant(d).__setitem__("clients", ["pc-agent-worker1"]), "does not hold specialized role"),
+        (lambda d: grant(d).__setitem__("clients", ["pc-agent-cto1", "pc-agent-cto1"]), "duplicate client"),
+        (lambda d: grant(d).__setitem__("extra", True), "unknown field"),
+        (lambda d: d["llm"]["model_grants"][1].__setitem__("alias", "architect"), "duplicate model grant"),
+        (lambda d: d["llm"]["model_grants"][1].__setitem__("specialized_role", "architect"), "already authorizes another model alias"),
+        (lambda d: d["llm"]["model_grants"][1].__setitem__("clients", ["pc-agent-cto1"]), "more than one model grant"),
+        (lambda d: d["keycloak_realms"][0]["roles"][1].__setitem__("tools", [{"target": "echo", "tool": "cloud", "permission": "echo.write"}]), "must not grant MCP tools"),
+        (
+            lambda d: d["keycloak_realms"][0]["agents"][1]["roles"].append("architect"),
+            "holds multiple specialized model roles",
+        ),
+    ]
+    for mutate_fn, fragment in cases:
+        expect_llm_fail(mutate(mutate_fn), fragment)
+
+    # Null/absent llm is the disabled default.
+    doc = copy.deepcopy(base)
+    doc["llm"] = None
+    assert REALMS.normalize_inventory(doc)["llm"]["enabled"] is False
+
+
+def test_keycloak_task_wiring_for_scope_and_mapper_placement():
+    tasks = yaml.safe_load((ROOT / "roles/podman_environment/tasks/main.yml").read_text(encoding="utf-8"))
+    by_name = {t.get("name"): t for t in tasks if isinstance(t, dict)}
+
+    target_scope = by_name["Create or reconcile the fixed target client scope for each declared agent"]
+    target_module = target_scope["middleware_automation.keycloak.keycloak_client_scope"]
+    assert target_module["protocol_mappers_behavior"] == "exact"
+    assert target_module["attributes"]["include.in.token.scope"] == "true"
+    mappers = {m["name"]: m for m in target_module["protocol_mappers"]}
+    assert set(mappers) == {"profile-a-service-audience", "profile-a-namespace"}
+    assert mappers["profile-a-service-audience"]["protocolMapper"] == "oidc-audience-mapper"
+    assert mappers["profile-a-service-audience"]["config"]["included.custom.audience"] == "{{ item.target_def.serviceAudience }}"
+    namespace = mappers["profile-a-namespace"]
+    assert namespace["protocolMapper"] == "oidc-usermodel-attribute-mapper"
+    assert namespace["config"]["user.attribute"] == "paperclip_mcp_namespace"
+    assert namespace["config"]["claim.name"] == "{{ keycloak_realms_model.shared.claim_namespace }}"
+    assert namespace["config"]["jsonType.label"] == "JSON"
+
+    llm_scope = by_name["Create or reconcile the optional llm.infer client scope when model access is enabled"]
+    llm_module = llm_scope["middleware_automation.keycloak.keycloak_client_scope"]
+    assert llm_module["name"] == "llm.infer"
+    assert llm_module["protocol_mappers"] == []
+    assert llm_module["protocol_mappers_behavior"] == "exact"
+    assert llm_module["attributes"]["include.in.token.scope"] == "true"
+    when = llm_scope["when"] if isinstance(llm_scope["when"], list) else [llm_scope["when"]]
+    assert any("keycloak_realms_model.llm.enabled" in str(entry) for entry in when)
+
+    client_task = by_name["Create or reconcile signed-JWT Keycloak clients for declared agents"]
+    client_module = client_task["middleware_automation.keycloak.keycloak_client"]
+    assert {m["name"] for m in client_module["protocol_mappers"]} == {
+        "profile-a-gateway-audience", "profile-a-executor-role",
+    }
+    assert client_module["full_scope_allowed"] is False
+    assert client_module["default_client_scopes"] == []
+    optional_expr = client_module["optional_client_scopes"]
+    assert "item.target_def.scope" in str(optional_expr) and "llm.infer" in str(optional_expr)
+    assert "keycloak_realms_model.llm.enabled" in str(optional_expr)
+    disabled_helper = load_module("model_access_disabled_helper", "tests/disabled_features_test.py")
+    item = {"target_def": {"scope": "target:echo"}}
+    disabled_rendered = yaml.safe_load(
+        disabled_helper.env.from_string(optional_expr).render(
+            item=item, keycloak_realms_model={"llm": {"enabled": False}}
+        )
+    )
+    enabled_rendered = yaml.safe_load(
+        disabled_helper.env.from_string(optional_expr).render(
+            item=item, keycloak_realms_model={"llm": {"enabled": True}}
+        )
+    )
+    assert disabled_rendered == ["target:echo"]
+    assert enabled_rendered == ["target:echo", "llm.infer"]
+
+    claims_task = by_name["Assign each declared agent's MCP namespace claim to its service-account profile"]
+    assert "configure_service_account_claims.py" in claims_task["ansible.builtin.script"]["cmd"]
+    for value in claims_task["environment"].values():
+        assert "keycloak_admin_password" in value
+
+    for rel in (
+        "playbooks/install.yml",
+        "playbooks/verify.yml",
+        "roles/keycloak/tasks/main.yml",
+        "roles/podman_environment/tasks/main.yml",
+    ):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert text.count("'llm': llm | default({})") == 2, rel
+
+
+def test_service_account_namespace_attribute_is_dynamic_and_idempotent():
+    agent = {
+        "agent_id": "alpha1",
+        "target": "echo",
+        "permissions": ["echo.read", "echo.write"],
+    }
+    user = {"id": "sa-id", "username": "service-account-pc-agent-alpha1", "attributes": {"unrelated": ["keep"]}}
+    updated, changed = CLAIMS.apply_namespace_attribute(user, agent)
+    assert changed is True
+    assert updated["attributes"]["unrelated"] == ["keep"]
+    assert json.loads(updated["attributes"][CLAIMS.NAMESPACE_ATTRIBUTE][0]) == {
+        "agent_id": "alpha1",
+        "targets": ["echo"],
+        "permissions": ["echo.read", "echo.write"],
+    }
+    assert CLAIMS.apply_namespace_attribute(updated, agent)[1] is False
+    assert "attributes" not in user or "paperclip_mcp_namespace" not in user["attributes"]
+
+    component = {
+        "id": "profile-id",
+        "config": {
+            "kc.user.profile.config": [
+                json.dumps({"attributes": [{"name": "username"}], "groups": []})
+            ]
+        },
+    }
+    merged, changed = CLAIMS.merge_namespace_attribute_profile(component)
+    assert changed is True
+    profile = json.loads(merged["config"]["kc.user.profile.config"][0])
+    assert profile["attributes"][0] == {"name": "username"}
+    managed = profile["attributes"][1]
+    assert managed["name"] == CLAIMS.NAMESPACE_ATTRIBUTE
+    assert managed["permissions"]["view"] == ["admin"]
+    assert managed["permissions"]["edit"] == ["admin"]
+    assert managed["multivalued"] is False
+    assert profile["groups"] == []
+    assert CLAIMS.merge_namespace_attribute_profile(merged)[1] is False
+
+
+
+def test_llm_token_validator_fixtures_and_combined_scope_rejection():
+    fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    now = fixture["now"]
+    mcp_expected = {
+        "issuer": fixture["issuer"],
+        "agent_id": fixture["agent_id"],
+        "client_id": fixture["client_id"],
+        "gateway_audience": fixture["gateway_audience"],
+        "service_audience": fixture["service_audience"],
+        "scope": fixture["target_scope"],
+        "target": fixture["target"],
+        "permissions": fixture["permissions"],
+        "executor_role": fixture["executor_role"],
+        "roles": ["executor", "echo_reader"],
+        "claim_namespace": fixture["claim_namespace"],
+    }
+    llm_expected = {
+        "issuer": fixture["issuer"],
+        "client_id": fixture["client_id"],
+        "gateway_audience": fixture["gateway_audience"],
+        "scope": fixture["llm_scope"],
+        "executor_role": fixture["executor_role"],
+        "required_roles": ["echo_reader"],
+        "forbidden_roles": [],
+        "expected_architect": False,
+        "expected_sub": "service-account-alpha1",
+        "claim_namespace": fixture["claim_namespace"],
+    }
+    mcp_token = fixture["mcp_token"]
+    llm_token = fixture["llm_token"]
+    assert VERIFY.validate_payload(mcp_token, mcp_expected) == []
+    assert VERIFY.validate_llm_payload(llm_token, llm_expected) == []
+    assert VERIFY.validate_llm_payload(mcp_token, llm_expected) != []
+    assert VERIFY.validate_payload(llm_token, mcp_expected) != []
+    combined = fixture["combined_token"]
+    assert VERIFY.validate_payload(combined, mcp_expected) != []
+    assert VERIFY.validate_llm_payload(combined, llm_expected) != []
+
+    architect_token = fixture["architect_llm_token"]
+    architect_expected = {
+        **llm_expected,
+        "client_id": "pc-agent-cto1",
+        "expected_sub": "service-account-cto1",
+        "required_roles": [],
+        "expected_architect": True,
+    }
+    assert VERIFY.validate_llm_payload(architect_token, architect_expected) == []
+    assert VERIFY.validate_llm_payload(architect_token, {**architect_expected, "expected_architect": False}) != []
+    missing_architect = copy.deepcopy(architect_token)
+    missing_architect["realm_access"]["roles"] = ["executor"]
+    assert VERIFY.validate_llm_payload(missing_architect, architect_expected) != []
+
+    base = fixture["llm_token"]
+    for name, mutation in fixture["llm_invalid_tokens"].items():
+        payload = copy.deepcopy(base)
+        for key, value in mutation.items():
+            if value is None:
+                payload.pop(key, None)
+            else:
+                payload[key] = copy.deepcopy(value)
+        errors = VERIFY.validate_llm_payload(payload, llm_expected)
+        assert errors, name
+
+    # Extra specialized roles are rejected unless their exact role is expected.
+    other_role = copy.deepcopy(base)
+    other_role["realm_access"]["roles"] = ["executor", "other_specialist"]
+    assert VERIFY.validate_llm_payload(
+        other_role,
+        {**llm_expected, "forbidden_roles": ["other_specialist"]},
+    ) != []
+    # Time is not compared to wall clock in pure payload validation, but
+    # structural temporal claims are bounded exactly as Profile-A is.
+    assert VERIFY.validate_llm_payload({**base, "iat": now - 121, "exp": now}, llm_expected) != []
+
+
+def test_identity_docs_and_glossary_contract():
+    glossary = (ROOT / "docs/glossary.md").read_text(encoding="utf-8")
+    for term in (
+        "Managed model alias",
+        "Architect role",
+        "Executor role",
+        "Specialized model role",
+        "Model grant matrix",
+        "Allowed gateway path",
+        "LLM scope",
+        "MCP Profile-A",
+        "LLM token profile",
+        "Gateway provider credential",
+    ):
+        assert f"**{term}**" in glossary, term
+    adr = (ROOT / "docs/adr/0002-model-access-identity-contract.md").read_text(encoding="utf-8")
+    for phrase in (
+        "llm.infer",
+        "combined",
+        "target client scope",
+        "model grant matrix",
+        "default",
+        "deny-by-default",
+    ):
+        assert phrase.lower() in adr.lower(), phrase
+    config = (ROOT / "docs/configuration.md").read_text(encoding="utf-8")
+    assert "model_grants" in config and "llm.infer" in config
+    assert "architect" in config and "CTO" in config
+
+
+def main():
+    test_feature_off_is_inert_and_validated()
+    test_feature_on_grants_default_exclusion_and_aliases()
+    test_invalid_model_grant_matrix_fails_closed()
+    test_keycloak_task_wiring_for_scope_and_mapper_placement()
+    test_service_account_namespace_attribute_is_dynamic_and_idempotent()
+    test_llm_token_validator_fixtures_and_combined_scope_rejection()
+    test_identity_docs_and_glossary_contract()
+    print("model_access_contract_tests=pass")
+
+
+if __name__ == "__main__":
+    main()

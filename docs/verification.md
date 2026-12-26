@@ -20,6 +20,18 @@ The host-free suite includes:
 - `tests/declarative_realms_wiring_test.py` — per-realm gateway providers,
   issuer-bound agent/role/tool authorization, per-agent bridge issuer/target
   and grants, per-realm JWKS staging and role reconciliation wiring.
+- `tests/model_access_contract_test.py` — opt-in `llm.model_grants`
+  deny-by-default matrix, generated `default` specialized-role exclusions,
+  feature-off inertness, target-scope MCP mapper placement, service-account
+  namespace attributes, LLM token-profile fixtures and combined-scope
+  rejection.
+- `tests/agentgateway_llm_routing_test.py` — feature-off/feature-on render
+  contracts, exact `architect`/`default` aliases and provider declarations,
+  real-vs-fake render semantic diff, MCP target-scope requirement, exact path
+  allowlist, gateway-only secret mapping, and (with pinned v1.6.0 binary)
+  fake-upstream routing, model-list filtering, streaming/tool-call shapes,
+  denial before provider calls, negative claims, multi-realm isolation and
+  failure injection without fallback.
 - `tests/helper_contract_test.py` — consumes the exact released
   `keycloak-mcp-helper` v1.0.1 package tarball (checksum verified from
   `components.lock.yml`; set `HELPER_PACKAGE` to an already downloaded verified
@@ -36,6 +48,7 @@ never a newer-only configuration field:
 ```sh
 export AGENTGATEWAY_BIN=/path/to/verified/agentgateway-v1.6.0
 python3 tests/declarative_realms_wiring_test.py
+python3 tests/agentgateway_llm_routing_test.py
 ```
 
 The check asserts the v1.6.0 version, runs `--validate-only` on the rendered

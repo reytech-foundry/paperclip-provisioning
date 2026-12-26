@@ -35,6 +35,18 @@ gateways:
   'gateway_audience': agentgateway_audience
 } %}
 {% endif %}
+{% set realm_map = {} %}
+{% for realm in realm_list %}
+{% set _ = realm_map.update({realm.name: realm}) %}
+{% endfor %}
+{% set llm_config = (keycloak_realms_model.llm | default({})) if keycloak_realms_model is defined else (llm | default({})) %}
+{% set llm_enabled = (llm_config.enabled | default(false)) | bool %}
+{% set llm_scope = llm_config.scope | default('llm.infer') %}
+{% set llm_models = agentgateway_llm_models | default({}) %}
+{% set llm_base_url_overrides = agentgateway_llm_base_url_overrides | default({}) %}
+{% set llm_allowed_paths = agentgateway_llm_allowed_paths | default([]) %}
+{% set llm_identity_guard = 'jwt.sub != "" && jwt.jti != "" && jwt.iat > 0 && jwt.exp > jwt.iat && jwt.exp - jwt.iat <= 120 && size(jwt.aud) == 1 && jwt.aud[0] == ' ~ (shared.gateway_audience | to_json) %}
+
 mcp:
   policies:
     # Strict signed-JWT authorization only; there is no static API-key fallback.
@@ -55,7 +67,6 @@ mcp:
 {% set allow_clauses = [] %}
 {% for realm in realm_list %}
 {% set realm_issuer = ('https://' ~ keycloak_domain ~ '/realms/' ~ realm.name) if keycloak_domain is defined else agentgateway_issuer %}
-{% set realm_jwks = (realm_issuer ~ '/protocol/openid-connect/certs') if keycloak_domain is defined else agentgateway_jwks_url %}
 {% set execution_role = realm.execution_role | default(agentgateway_executor_role | default('executor')) %}
 {% for agent in realm.agents | default([]) %}
 {% set client_id = shared.client_id_prefix ~ agent.agent_id %}
@@ -66,7 +77,12 @@ mcp:
 {% for grant in grants %}
 {% set _ = tool_clauses.append('(mcp.tool.name == ' ~ (grant.tool | to_json) ~ ' && ' ~ (grant.permission | to_json) ~ ' in jwt.' ~ claim_namespace ~ '.permissions)') %}
 {% endfor %}
+{% set matched_targets = realm.service_targets | default([]) | selectattr('name', 'equalto', agent.target) | list %}
+{% set target_scope = agent.target_def.scope if (agent.target_def is defined and agent.target_def.scope is defined) else (matched_targets[0].scope if matched_targets else '') %}
 {% set base = 'jwt.iss == ' ~ (realm_issuer | to_json) ~ ' && jwt.azp == ' ~ (client_id | to_json) ~ ' && ' ~ (execution_role | to_json) ~ ' in jwt.realm_access.roles && request.startTime < timestamp(jwt.exp)' %}
+{% if target_scope %}
+{% set base = base ~ ' && jwt.scope == ' ~ (target_scope | to_json) %}
+{% endif %}
 {% if tool_clauses %}
 {% set _ = allow_clauses.append('(' ~ base ~ ' && (mcp.methodName != "tools/call" || ' ~ (tool_clauses | join(' || ')) ~ '))') %}
 {% else %}
@@ -96,6 +112,105 @@ mcp:
             header:
               name: {{ t.header }}
               prefix: ""
+{% endif %}
+{% endfor %}
+{% endif %}
+{% if llm_enabled %}
+llm:
+  policies:
+    # Independent strict multi-realm JWT policy for LLM traffic. Token removal
+    # is the default; preserveToken and backend bearer passthrough are absent.
+    jwtAuth:
+      mode: strict
+      providers:
+{% for realm in realm_list %}
+{% set realm_issuer = ('https://' ~ keycloak_domain ~ '/realms/' ~ realm.name) if keycloak_domain is defined else agentgateway_issuer %}
+{% set realm_jwks = (realm_issuer ~ '/protocol/openid-connect/certs') if keycloak_domain is defined else agentgateway_jwks_url %}
+        - issuer: {{ realm_issuer | to_json }}
+          audiences:
+            - {{ shared.gateway_audience | to_json }}
+          jwks:
+            url: {{ realm_jwks | to_json }}
+{% endfor %}
+    authorization:
+      rules:
+{% set llm_path_clauses = [] %}
+{% for allowed in llm_allowed_paths %}
+{% set _ = llm_path_clauses.append('(request.method == ' ~ (allowed.method | to_json) ~ ' && request.path == ' ~ (allowed.path | to_json) ~ ')') %}
+{% endfor %}
+{% set llm_path_rule = '(' ~ (llm_path_clauses | join(' || ')) ~ ')' if llm_path_clauses else 'true' %}
+{% set llm_allow_clauses = [] %}
+{% for realm in realm_list %}
+{% set realm_issuer = ('https://' ~ keycloak_domain ~ '/realms/' ~ realm.name) if keycloak_domain is defined else agentgateway_issuer %}
+{% set execution_role = realm.execution_role | default(agentgateway_executor_role | default('executor')) %}
+{% for agent in realm.agents | default([]) %}
+{% set client_id = shared.client_id_prefix ~ agent.agent_id %}
+{% set clause = llm_identity_guard ~ ' && jwt.iss == ' ~ (realm_issuer | to_json) ~ ' && jwt.azp == ' ~ (client_id | to_json) ~ ' && jwt.scope == ' ~ (llm_scope | to_json) ~ ' && ' ~ (execution_role | to_json) ~ ' in jwt.realm_access.roles && request.startTime < timestamp(jwt.exp) && ' ~ llm_path_rule %}
+{% set _ = llm_allow_clauses.append('(' ~ clause ~ ')') %}
+{% endfor %}
+{% endfor %}
+{% if llm_allow_clauses %}
+        - require: {{ llm_allow_clauses | join(' || ') | to_json }}
+{% else %}
+        - require: "false"
+{% endif %}
+  models:
+{% for alias, model_def in llm_models.items() %}
+  - name: {{ alias | to_json }}
+{% if model_def.provider == 'custom' %}
+    provider:
+      custom:
+        formats:
+{% for fmt in model_def.formats | default(['completions']) %}
+          - type: {{ fmt }}
+{% endfor %}
+{% else %}
+    provider: {{ model_def.provider }}
+{% endif %}
+    params:
+      model: {{ model_def.upstream_model | to_json }}
+      apiKey: "${{ model_def.api_key_env }}"
+{% set override_url = llm_base_url_overrides.get(alias, '') %}
+{% set effective_base_url = override_url if override_url else (model_def.base_url | default('')) %}
+{% if effective_base_url %}
+      baseUrl: {{ effective_base_url | to_json }}
+{% endif %}
+    authorization:
+      rules:
+{% set grant_clauses = [] %}
+{% if alias == 'default' %}
+{% for default_realm in llm_config.default_grant.realms | default([]) %}
+{% set realm = realm_map.get(default_realm.realm) %}
+{% if realm is not none %}
+{% set realm_issuer = ('https://' ~ keycloak_domain ~ '/realms/' ~ realm.name) if keycloak_domain is defined else agentgateway_issuer %}
+{% set execution_role = default_realm.execution_role | default(realm.execution_role | default(agentgateway_executor_role | default('executor'))) %}
+{% set excluded_clauses = [] %}
+{% for excluded_role in default_realm.excluded_roles | default([]) %}
+{% set _ = excluded_clauses.append('!' ~ '(' ~ (excluded_role | to_json) ~ ' in jwt.realm_access.roles)') %}
+{% endfor %}
+{% for client in default_realm.clients | default([]) %}
+{% set clause = llm_identity_guard ~ ' && jwt.iss == ' ~ (realm_issuer | to_json) ~ ' && jwt.azp == ' ~ (client.client_id | to_json) ~ ' && jwt.scope == ' ~ (llm_scope | to_json) ~ ' && ' ~ (execution_role | to_json) ~ ' in jwt.realm_access.roles' ~ (' && ' ~ (excluded_clauses | join(' && ')) if excluded_clauses else '') ~ ' && request.startTime < timestamp(jwt.exp)' %}
+{% set _ = grant_clauses.append('(' ~ clause ~ ')') %}
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% else %}
+{% for grant in llm_config.model_grants | default([]) | selectattr('alias', 'equalto', alias) | list %}
+{% set realm = realm_map.get(grant.realm) %}
+{% if realm is not none %}
+{% set realm_issuer = ('https://' ~ keycloak_domain ~ '/realms/' ~ realm.name) if keycloak_domain is defined else agentgateway_issuer %}
+{% set execution_role = realm.execution_role | default(agentgateway_executor_role | default('executor')) %}
+{% for client in grant.clients | default([]) %}
+{% set clause = llm_identity_guard ~ ' && jwt.iss == ' ~ (realm_issuer | to_json) ~ ' && jwt.azp == ' ~ (client.client_id | to_json) ~ ' && jwt.scope == ' ~ (llm_scope | to_json) ~ ' && ' ~ (grant.specialized_role | to_json) ~ ' in jwt.realm_access.roles && ' ~ (execution_role | to_json) ~ ' in jwt.realm_access.roles && request.startTime < timestamp(jwt.exp)' %}
+{% set _ = grant_clauses.append('(' ~ clause ~ ')') %}
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% endif %}
+{% if grant_clauses %}
+        - require: {{ grant_clauses | join(' || ') | to_json }}
+{% else %}
+        - require: "false"
 {% endif %}
 {% endfor %}
 {% endif %}
