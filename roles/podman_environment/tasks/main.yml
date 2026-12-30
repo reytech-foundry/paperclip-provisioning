@@ -767,6 +767,25 @@
     label: "{{ item.agent_id }}"
   no_log: true
 
+- name: Remove stale llm.infer optional client scope attachments when model access is disabled
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/reconcile_llm_scope.py
+      --base-url {{ keycloak_internal_url | default('http://127.0.0.1:8081') }}
+      --admin-realm {{ keycloak_admin_realm | default('master') }}
+      --admin-user {{ keycloak_admin_user }}
+      --model-b64 {{ keycloak_realms_model | to_json | b64encode }}
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  environment:
+    KEYCLOAK_ADMIN_PASSWORD: "{{ keycloak_admin_password }}"
+  register: podman_environment_llm_scope_reconcile
+  changed_when: "'changed=1' in podman_environment_llm_scope_reconcile.stdout"
+  no_log: true
+  when:
+    - (keycloak_realms_model.agents | default([])) | length > 0
+    - not (keycloak_realms_model.llm.enabled | default(false)) | bool
+    - not ansible_check_mode
+
 - name: Assign each declared agent's MCP namespace claim to its service-account profile
   ansible.builtin.script:
     cmd: >-
