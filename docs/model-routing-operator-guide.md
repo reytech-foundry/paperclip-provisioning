@@ -106,17 +106,51 @@ Retain sanitized render hashes and the semantic diff, never secret values.
 
 ## 5. OpenCode configuration layers (owned with the adapter)
 
-Both configuration layers must enforce the gateway facade:
+The adapter validates and reconciles both configuration layers; detail and the
+exact adapter contract are in
+`paperclip-podman-adapter/docs/opencode-model-enrollment.md`.
 
-- Staged `OPENCODE_CONFIG` document and later-merged
-  `OPENCODE_CONFIG_CONTENT` from Paperclip.
-- Set `enabled_providers: ["agentgateway"]`; reconcile global `model`,
-  `small_model`, every `agent`/legacy `mode` override and saved
-  `adapterConfig.model` to the identity's selected alias.
-- Preserve existing MCP block and unrelated settings; reject/sanitize direct
-  provider definitions, credentials, arbitrary model IDs and plugin overrides.
-- Verify the bundled offline plugin loads without downloads and injects tokens
-  only to the exact gateway origin and allowed paths.
+- Staged `OPENCODE_CONFIG`: when `llm.enabled` is true,
+  `roles/podman_environment/templates/opencode.json.j2` keeps the existing
+  `mcp.agentgateway` block and adds the bundled absolute-path plugin
+  `/opt/keycloak-mcp-helper/dist/plugin/opencode-agentgateway-auth.js` with
+  `configPath: /run/paperclip/config/bridge.json`, `enabled_providers:
+  ["agentgateway"]`, only the `agentgateway` OpenAI-compatible provider facade
+  (`https://<agentgateway_domain>/v1`) with every exact alias from the
+  normalized model (initially `architect` and `default`; extensions per
+  [model-routing-extension-guide.md](model-routing-extension-guide.md)),
+  `timeout`/`headerTimeout`/`chunkTimeout: false`, auxiliary-call disable flags
+  (`agent.title/summary/compaction.disable: true`, `compaction.auto: false`),
+  and global `model`/`small_model` set to the agent's selected alias.
+  `bridge.json.j2` adds the `llm` block (`scope: llm.infer`, exact gateway
+  origin, exact allowed paths from `agentgateway_llm_allowed_paths` (default
+  `/v1/models` and `/v1/chat/completions`), and `requiredRoles`/`forbiddenRoles`
+  derived from the selected alias grant and other registered specialized roles).
+- Later-merged `OPENCODE_CONFIG_CONTENT`: at each managed execute the adapter
+  always emits a reconciled document even when Paperclip supplied none, sets
+  `OPENCODE_DISABLE_PROJECT_CONFIG=1` so project `.opencode` config/plugin
+  auto-discovery cannot override or bypass sanitization on OpenCode 1.18.34,
+  replaces any direct provider definitions, credentials, arbitrary model IDs,
+  plugin overrides and agent/mode `provider` overrides; forces
+  `enabled_providers`, the facade/options, the plugin entry, the staged MCP
+  `agentgateway` entry, the auxiliary-call disable flags, and global
+  `small_model`, every `agent` model, every legacy `mode` model and saved
+  `adapterConfig.model` selections to the identity's selected alias; preserves
+  unrelated settings and other MCP servers; sets the non-secret
+  `OPENCODE_AUTH_CONTENT` placeholder; and strips known direct provider key
+  environment variables.
+- Feature-off staged `opencode.json` remains the v1.1.4 MCP-only document and
+  the adapter passes `OPENCODE_CONFIG_CONTENT` through unchanged.
+- Image promotion: the helper release tarball installed only at
+  `/opt/keycloak-mcp-helper/` must contain both the compiled bridge and
+  `dist/plugin/opencode-agentgateway-auth.js`; `image/build.sh` and the
+  Containerfile import the plugin offline and fail closed if it is absent.
+  Update pins only through the reviewed private helper-sync flow after the
+  helper candidate is published; never vendor helper source or download plugins
+  at runtime.
+- Verify offline startup has no network/package-manager activity, requests are
+  injected only for the exact gateway origin and allowed paths, and redirects
+  or substituted endpoints fail before token disclosure.
 
 ## 6. Discovery, inference, renewal and denial checks
 
@@ -159,9 +193,43 @@ replayed after a 401. Check gateway metrics/logs for sanitized entries only.
 - **Upgrade:** component versions are pinned; this change does not upgrade
   Agentgateway or OpenCode. Roll out only through the reviewed candidate flow
   on the disposable host.
-- **Migration:** apply the reviewed per-agent migration map only after the
-  bounded canary passes; record prior OpenCode model selections before change.
-  Never batch-update the current Reytech server.
+- **New-agent defaults:** feature-off creation keeps the v1.1.4
+  `openai/gpt-5.2-codex` fallback in both provisioning creation paths
+  (`ensure_paperclip_agents.py` and `provision_paperclip.py`). When
+  `llm.enabled` is true, `initial-agents.json.j2` adds each agent's selected
+  `opencode_model` and both paths create new managed agents with
+  `agentgateway/default`, except enrolled architects with
+  `agentgateway/architect`. An agent with no authorized alias fails closed
+  instead of receiving a direct-provider fallback. Existing saved agents are
+  never rewritten implicitly.
+- **Migration:** after the bounded canary passes, copy
+  `roles/podman_environment/files/model-migration-map.example.json` to a
+  reviewed disposable-host map with each listed Paperclip agent UUID (or pass
+  `model_migration_map: /path/to/map.json` to the install) and run it in plan
+  mode first (`model_migration_apply` defaults to false). The map schema is
+  `paperclip-provisioning-model-migration/v1`; each entry lists `agent_id`
+  (Paperclip UUID), `agent_slug`, `from` prior model and `to` one of the two
+  managed selections. Plan mode verifies the current saved model matches
+  `from` and writes the prior-selection backup under the staged version's
+  `model-migration/` directory (mode 0600, schema
+  `paperclip-provisioning-model-migration-backup/v1`). Set
+  `model_migration_apply: true` only for the reviewed disposable host. The
+  script preserves unrelated `adapterConfig` fields, is idempotent, refuses
+  agents not in the map or with unexpected current models, and never
+  batch-updates the current Reytech server. Repeated plan/apply never
+  overwrites the original pre-migration backup. Restore prior selections after
+  stopping callers by running the candidate script (from the candidate
+  checkout `roles/podman_environment/files/migrate_agent_models.py`, for example
+  via `ansible -i inventory.yml -b -m script -a "<args>" <host>`) with the
+  required flags: `--base-url http://127.0.0.1:3100`
+  `--token-file /etc/paperclip-provisioning/board-token.json`
+  `--rollback --backup-in /opt/paperclip-provisioning/<adapter-version>/model-migration/prior-models-<UTC>.json`.
+  Rollback refuses if a saved model is no longer the migrated value.
+- **Adapter deployment:** the runtime image carries the bundled helper plugin;
+  the adapter reconciles both OpenCode layers at runtime. Deploy only exact
+  reviewed helper → adapter/runtime-image → provisioning candidates through
+  the verified private release flow; do not publish releases or touch the
+  current server from this task.
 - **Rollback (config-only):** stop callers, set `llm.enabled: false` (or remove
   the approved migration/grant), re-run installation to render feature-off
   configuration and remove `llm.infer` attachment and provider env mapping,
