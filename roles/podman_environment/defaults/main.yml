@@ -78,3 +78,11 @@ podman_environment_restricted_egress_token_helper_path: >-
 podman_environment_restricted_egress_token_ttl_seconds: "{{ restricted_egress_token_ttl_seconds | default(900) }}"
 podman_environment_restricted_egress_no_proxy: "{{ restricted_egress_no_proxy | default('127.0.0.1,localhost') }}"
 podman_environment_restricted_egress_elevation: "{{ restricted_egress_elevation | default(['sudo', '-n']) }}"
+
+# Optional reviewed per-agent model migration for a feature-on disposable host.
+# The map is explicit, denied by default (empty), and never changes agents not
+# listed. plan mode is the default; set model_migration_apply: true only on the
+# reviewed disposable host after the canary.
+podman_environment_model_migration_map: "{{ model_migration_map | default('') }}"
+podman_environment_model_migration_apply: "{{ model_migration_apply | default(false) }}"
+podman_environment_model_migration_backup_dir: "{{ podman_environment_stage_root }}/{{ podman_environment_adapter_version }}/model-migration"

@@ -95,7 +95,7 @@ jobs:
           permission-attestations: read
 
       - name: Check out provisioning main
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
@@ -110,8 +110,8 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check -r requirements/python.txt
-          ansible-galaxy collection install -r requirements/collections.yml
-          ansible-galaxy role install -r requirements/roles.yml
+          ansible-galaxy collection install --no-deps -r requirements/collections.yml
+          ansible-galaxy role install --no-deps -r requirements/roles.yml
 
       - name: Install pinned Cosign v2.5.2
         run: |

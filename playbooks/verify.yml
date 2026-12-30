@@ -22,7 +22,8 @@
           {{ {'keycloak_realms': keycloak_realms,
               'keycloak_realm': '',
               'agent_identity': agent_identity | default({}),
-              'initial_agents': initial_agents | default([])} | to_json }}
+              'initial_agents': initial_agents | default([]),
+              'llm': llm | default({})} | to_json }}
       when: keycloak_realms is defined
 
     - name: Build the legacy Keycloak realm inventory input for verification
@@ -30,7 +31,8 @@
         verify_keycloak_realms_input_json: >-
           {{ {'keycloak_realm': keycloak_realm | default('paperclip'),
               'agent_identity': agent_identity | default({}),
-              'initial_agents': initial_agents | default([])} | to_json }}
+              'initial_agents': initial_agents | default([]),
+              'llm': llm | default({})} | to_json }}
       when: keycloak_realms is not defined
 
     - name: Normalize and validate the Keycloak realm, role and agent schema for verification

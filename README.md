@@ -41,8 +41,8 @@ starts at `v1.0.0`. MIT is the only license.
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements/python.txt
-ansible-galaxy collection install -r requirements/collections.yml
-ansible-galaxy role install -r requirements/roles.yml
+ansible-galaxy collection install --no-deps -r requirements/collections.yml
+ansible-galaxy role install --no-deps -r requirements/roles.yml
 cp inventory.example.yml inventory.yml
 cp vault.example.yml vault.yml
 ansible-vault encrypt vault.yml
@@ -57,6 +57,16 @@ project-relative `collections_path`. This keeps them visible to delegated
 regardless of the current working directory. Do not relocate collections to a
 project-relative directory.
 
+Ansible dependencies are Git-pinned: each collection and role in
+`requirements/` installs from its exact HTTPS upstream repository at a full
+commit SHA, and both install commands use `--no-deps` so no Galaxy server is
+contacted. `fedora.linux_system_roles` is intentionally omitted as an unused
+metadata-only dependency. To bump a pin deliberately, update its repository
+URL/commit and tag comment in the requirements file, then run
+`sh tests/run-host-free.sh`; the requirements regression test rejects any
+non-Git, Galaxy-hosted or non-full-commit pin and any install command missing
+`--no-deps`.
+
 Edit `inventory.yml` (ignored) with real domains, SSH host/user/key option and
 TLS email. The tracked verification public keys under `release/` are staged
 automatically; canonical release assets are used by default, or set the
@@ -68,6 +78,8 @@ one declared `initial_agents` entry so declared-agent binding is checked
 non-vacuously.
 
 ## Required configuration
+
+Model routing (exact `architect`/`default` aliases, gateway-only credentials and deny-by-default extension) is documented in `docs/model-routing-registry.yml` and the `docs/model-routing-*.md` guides.
 
 See `docs/configuration.md` for the complete neutral inventory/vault reference,
 `docs/verification.md` and `docs/troubleshooting.md` for checks and failure

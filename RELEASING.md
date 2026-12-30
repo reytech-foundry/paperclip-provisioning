@@ -157,12 +157,23 @@ exists. The scoped GitHub App only creates Release Please branches, pull
 requests, labels, tags, drafts and component-sync pull requests; it has no
 environment secret access. Only a human can click **Publish release**.
 
+## Pinned Ansible dependencies
+
+`requirements/collections.yml` and `requirements/roles.yml` install Ansible
+dependencies directly from pinned upstream Git repositories at full commit SHAs
+with `--no-deps`; CI, release and promotion workflows must not contact a Galaxy
+server. To bump a dependency, deliberately update its HTTPS source and full
+commit SHA (plus the tag comment for auditability), then run the host-free
+checks. The requirements regression test that runs in the host-free and release
+checks rejects non-Git, Galaxy-hosted or non-full-commit pins and any install
+command missing `--no-deps`.
+
 ## Local checks
 
 ```sh
 pip install -r requirements/python.txt
-ansible-galaxy collection install -r requirements/collections.yml
-ansible-galaxy role install -r requirements/roles.yml
+ansible-galaxy collection install --no-deps -r requirements/collections.yml
+ansible-galaxy role install --no-deps -r requirements/roles.yml
 sh tests/run-host-free.sh
 python3 .github/scripts/scan_source.py
 python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
