@@ -101,8 +101,10 @@ with cancellation disabled, it:
    adapter manifest and `versions.txt`, rejecting mixed helper/image material.
 4. Updates every locked field in `components.lock.yml` (adapter archive/source
    digests, commits, runtime image digest/SBOM/inventories, helper values) with
-   canonical public URLs only, then runs provisioning host-free, release-tool
-   and extracted-archive checks on the synchronized tree.
+   canonical public URLs only, refreshes the locked bundle fixtures under
+   `tests/fixtures/locked-bundles/` from the verified adapter and helper release
+   bundles (exact SHA-256 match to the lock), then runs provisioning host-free,
+   release-tool and extracted-archive checks on the synchronized tree.
 5. Opens or updates **one** `component-sync/` pull request with before/after
    values, verification evidence, compatibility assessment and the Conventional
    title `fix(components): promote adapter X.Y.Z and helper A.B.C`. If a newer
