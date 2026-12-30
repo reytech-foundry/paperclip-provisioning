@@ -28,6 +28,10 @@ TARGET_KEYS = {"name", "serviceAudience", "scope", "permissions", "executionServ
 ROLE_KEYS = {"name", "description", "tools"}
 GRANT_KEYS = {"target", "tool", "permission"}
 AGENT_KEYS = {"agent_id", "agent_name", "target", "roles", "paperclip_agent_id", "role", "adapter_type"}
+LLM_SCOPE = "llm.infer"
+DEFAULT_MODEL_ALIAS = "default"
+LLM_KEYS = {"enabled", "model_grants"}
+LLM_GRANT_KEYS = {"realm", "alias", "specialized_role", "clients"}
 
 LEGACY_DEFAULTS = {
     "client_id_prefix": "pc-agent-",
@@ -322,6 +326,192 @@ def _normalize_realms_schema(raw_realms, shared):
     }
 
 
+def _normalize_llm(raw_llm, model):
+    """Validate the opt-in model grant matrix and generate the default contract.
+
+    The input is deny-by-default: only exact realm + alias + specialized role
+    + per-agent client entries grant a specialized model. The ``default`` alias
+    is never accepted as an input alias; it is generated only for explicitly
+    enrolled agents that hold the realm execution role and no registered
+    specialized model role. The contract is inert when the feature is disabled.
+    """
+    path = "llm"
+    if raw_llm is None:
+        raw_llm = {}
+    raw_llm = _mapping(raw_llm, path)
+    _unknown_keys(raw_llm, LLM_KEYS, path)
+    enabled = raw_llm.get("enabled", False)
+    if not isinstance(enabled, bool):
+        _fail(f"{path}.enabled", "must be a boolean")
+    raw_grants = raw_llm.get("model_grants", [])
+    raw_grants = _list(raw_grants, f"{path}.model_grants")
+
+    realms = {realm["name"]: realm for realm in model["realms"]}
+    clients_by_realm = {}
+    for realm in model["realms"]:
+        clients_by_realm[realm["name"]] = {
+            model["shared"]["client_id_prefix"] + agent["agent_id"]: agent
+            for agent in realm["agents"]
+        }
+
+    grants = []
+    seen_realm_alias = set()
+    seen_realm_role = set()
+    seen_clients = set()
+    for index, raw_grant in enumerate(raw_grants):
+        grant_path = f"{path}.model_grants[{index}]"
+        raw_grant = _mapping(raw_grant, grant_path)
+        _unknown_keys(raw_grant, LLM_GRANT_KEYS, grant_path)
+        realm_name = _non_empty(raw_grant.get("realm"), f"{grant_path}.realm")
+        if realm_name not in realms:
+            _fail(f"{grant_path}.realm", f"unknown realm {realm_name!r}")
+        realm = realms[realm_name]
+        alias = _ident(raw_grant.get("alias"), f"{grant_path}.alias")
+        if alias == DEFAULT_MODEL_ALIAS:
+            _fail(f"{grant_path}.alias", "'default' is reserved for the generated default grant")
+        if (realm_name, alias) in seen_realm_alias:
+            _fail(f"{grant_path}.alias", f"duplicate model grant for {realm_name!r}/{alias!r}")
+        seen_realm_alias.add((realm_name, alias))
+        role_name = _ident(raw_grant.get("specialized_role"), f"{grant_path}.specialized_role")
+        roles_by_name = {role["name"]: role for role in realm["roles"]}
+        if role_name not in roles_by_name:
+            _fail(f"{grant_path}.specialized_role", f"unknown role {role_name!r} in realm {realm_name!r}")
+        if role_name == realm["execution_role"]:
+            _fail(
+                f"{grant_path}.specialized_role",
+                "specialized model role must differ from the realm execution role",
+            )
+        if roles_by_name[role_name]["tools"]:
+            _fail(
+                f"{grant_path}.specialized_role",
+                "specialized model role must not grant MCP tools; role grants affect MCP only and specialized roles grant only their model alias",
+            )
+        if (realm_name, role_name) in seen_realm_role:
+            _fail(
+                f"{grant_path}.specialized_role",
+                f"role {role_name!r} already authorizes another model alias in realm {realm_name!r}",
+            )
+        seen_realm_role.add((realm_name, role_name))
+
+        raw_clients = _list(raw_grant.get("clients"), f"{grant_path}.clients")
+        if not raw_clients:
+            _fail(f"{grant_path}.clients", "must list explicit enrolled per-agent clients")
+        resolved_clients = []
+        seen_local = set()
+        for client_index, client_id in enumerate(raw_clients):
+            client_id = _non_empty(client_id, f"{grant_path}.clients[{client_index}]")
+            if client_id in seen_local:
+                _fail(f"{grant_path}.clients[{client_index}]", f"duplicate client {client_id!r}")
+            seen_local.add(client_id)
+            if client_id not in clients_by_realm[realm_name]:
+                _fail(
+                    f"{grant_path}.clients[{client_index}]",
+                    f"unknown client {client_id!r} in realm {realm_name!r}",
+                )
+            if client_id in seen_clients:
+                _fail(
+                    f"{grant_path}.clients[{client_index}]",
+                    f"client {client_id!r} is listed in more than one model grant; one selected alias per identity",
+                )
+            seen_clients.add(client_id)
+            agent = clients_by_realm[realm_name][client_id]
+            if role_name not in agent["roles"]:
+                _fail(
+                    f"{grant_path}.clients[{client_index}]",
+                    f"client {client_id!r} does not hold specialized role {role_name!r}",
+                )
+            resolved_clients.append({"agent_id": agent["agent_id"], "client_id": client_id})
+        grants.append({
+            "realm": realm_name,
+            "alias": alias,
+            "specialized_role": role_name,
+            "clients": resolved_clients,
+        })
+
+    registered_by_realm = {name: [] for name in realms}
+    for grant in grants:
+        registered_by_realm[grant["realm"]].append(grant["specialized_role"])
+    for realm in model["realms"]:
+        excluded = set(registered_by_realm[realm["name"]])
+        for agent in realm["agents"]:
+            held = [role for role in agent["roles"] if role in excluded]
+            if len(held) > 1:
+                _fail(
+                    f"keycloak_realms[{realm['name']}].agents[{agent['agent_id']}]",
+                    "holds multiple specialized model roles; one selected alias per identity",
+                )
+
+    grant_by_client = {
+        client["client_id"]: grant
+        for grant in grants
+        for client in grant["clients"]
+    }
+    if not enabled:
+        return {
+            "enabled": False,
+            "scope": LLM_SCOPE,
+            "model_grants": [],
+            "specialized_roles": {name: [] for name in realms},
+            "default_grant": {"alias": DEFAULT_MODEL_ALIAS, "realms": []},
+            "agents": [
+                {
+                    "realm": realm["name"],
+                    "agent_id": agent["agent_id"],
+                    "client_id": model["shared"]["client_id_prefix"] + agent["agent_id"],
+                    "enrolled": False,
+                    "llm_scope": None,
+                    "authorized_aliases": [],
+                    "selected_alias": None,
+                }
+                for realm in model["realms"]
+                for agent in realm["agents"]
+            ],
+        }
+
+    agents_llm = []
+    default_realms = []
+    for realm in model["realms"]:
+        excluded = sorted(registered_by_realm[realm["name"]])
+        excluded_set = set(excluded)
+        default_clients = []
+        for agent in realm["agents"]:
+            client_id = model["shared"]["client_id_prefix"] + agent["agent_id"]
+            grant = grant_by_client.get(client_id)
+            if grant is not None:
+                authorized = [grant["alias"]]
+                selected = grant["alias"]
+            elif any(role in excluded_set for role in agent["roles"]):
+                authorized = []
+                selected = None
+            else:
+                authorized = [DEFAULT_MODEL_ALIAS]
+                selected = DEFAULT_MODEL_ALIAS
+                default_clients.append({"agent_id": agent["agent_id"], "client_id": client_id})
+            agents_llm.append({
+                "realm": realm["name"],
+                "agent_id": agent["agent_id"],
+                "client_id": client_id,
+                "enrolled": True,
+                "llm_scope": LLM_SCOPE,
+                "authorized_aliases": authorized,
+                "selected_alias": selected,
+            })
+        default_realms.append({
+            "realm": realm["name"],
+            "execution_role": realm["execution_role"],
+            "excluded_roles": excluded,
+            "clients": default_clients,
+        })
+    return {
+        "enabled": True,
+        "scope": LLM_SCOPE,
+        "model_grants": grants,
+        "specialized_roles": {name: sorted(registered_by_realm[name]) for name in realms},
+        "default_grant": {"alias": DEFAULT_MODEL_ALIAS, "realms": default_realms},
+        "agents": agents_llm,
+    }
+
+
 def _legacy_non_empty(value, field):
     if not isinstance(value, str) or value.strip() == "":
         raise ValueError(f"{field} must be a non-empty string")
@@ -596,8 +786,11 @@ def normalize_inventory(inventory):
                 "cannot be combined with legacy enrollment field(s): " + ", ".join(conflicts),
             )
         shared = _normalize_shared(inventory.get("agent_identity"), "agent_identity")
-        return _normalize_realms_schema(inventory.get("keycloak_realms"), shared)
-    return _normalize_legacy(inventory)
+        model = _normalize_realms_schema(inventory.get("keycloak_realms"), shared)
+    else:
+        model = _normalize_legacy(inventory)
+    model["llm"] = _normalize_llm(inventory.get("llm"), model)
+    return model
 
 
 def main():

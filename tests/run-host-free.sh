@@ -107,6 +107,7 @@ if ! (cd /tmp && ansible-galaxy collection list community.general 2>/dev/null | 
   exit 1
 fi
 echo "collection_visibility=pass"
+$PYTHON tests/requirements_pinning_test.py
 $PYTHON tests/disabled_features_test.py
 $PYTHON tests/tampered_mirror_fixture_test.py
 $PYTHON tests/cosign_legacy_compat_test.py
@@ -117,6 +118,11 @@ $PYTHON tests/restricted_egress_render_test.py
 $PYTHON tests/integrated_mcp_bridge_test.py
 $PYTHON tests/declarative_realms_schema_test.py
 $PYTHON tests/declarative_realms_wiring_test.py
+$PYTHON tests/model_access_contract_test.py
+$PYTHON tests/model_enrollment_test.py
+$PYTHON tests/model_routing_extension_test.py
+$PYTHON tests/model_routing_qualification_test.py
+$PYTHON tests/agentgateway_llm_routing_test.py
 $PYTHON tests/realm_stream_contract_test.py
 $PYTHON tests/helper_contract_test.py
 $PYTHON tests/controller_local_path_test.py
