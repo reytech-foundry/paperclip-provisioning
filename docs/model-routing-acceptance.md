@@ -17,9 +17,9 @@ inventory is [model-routing-registry.yml](model-routing-registry.yml).
    no real-render `baseUrl`; no wildcard/fallback/virtual/direct OpenAI route.
 3. **Token profiles:** valid MCP Profile-A tokens retain audience, scope,
    namespace, role and permission claims and pass MCP discovery/tools; LLM-only
-   tokens have exact `llm.infer`, gateway-only audience, runtime claim guard,
-   required roles and no MCP target/tool claims; combined-scope tokens are
-   denied by both paths.
+   tokens have exact `llm.infer`, gateway-only audience (scalar string or
+   one-element array), runtime claim guard, required roles and no MCP
+   target/tool claims; combined-scope tokens are denied by both paths.
 4. **Authorization and model listing:** CTO architect token lists/calls only
    `architect`; ordinary executor lists/calls only `default`; model listing is
    filtered per caller and calls no provider. Architect+`default`,
@@ -106,7 +106,7 @@ private keys, assertions, real prompts or company data.
 |---|---|---|
 | Claims | 401/403 before model route | Check issuer/audience/expiry/temporal guard and non-empty `sub`/`jti`; compare against synthetic fixture, never print token |
 | Scope | MCP token on LLM or LLM token on MCP denied | Confirm exact single scope `llm.infer` vs exact target scope; combined scope must be denied on both |
-| Audience | 401 at jwtAuth or 403 model guard | Check LLM token `aud` is exactly the gateway audience and no MCP service audience |
+| Audience | 401 at jwtAuth or 403 model guard | Check LLM token `aud` is the scalar string or one-element array with exactly the gateway audience and no MCP service audience |
 | Role | Allowed identity denied or default unexpectedly denied | Check realm execution role, registered specialized role, model grant client list and per-realm default exclusions |
 | Route | 404 unknown model or 403 unlisted path | Compare requested alias/path to exact registry; no wildcard/fallback exists |
 | Provider | Sanitized 401/408/429/5xx without fallback | Inspect sanitized gateway logs/metrics and fake/canary attempt counts; check provider key mapping and exact model ID |

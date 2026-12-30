@@ -121,7 +121,10 @@ def validate_llm_payload(payload, exp):
             errors.append("NBF_AFTER_IAT")
     aud = payload.get("aud")
     gateway_audience = exp["gateway_audience"]
-    if not (isinstance(aud, list) and len(aud) == 1 and aud[0] == gateway_audience):
+    if not (
+        (isinstance(aud, str) and aud == gateway_audience)
+        or (isinstance(aud, list) and len(aud) == 1 and aud[0] == gateway_audience)
+    ):
         errors.append("AUD_INVALID")
     if payload.get("azp") != exp["client_id"]:
         errors.append("AZP_INVALID")
@@ -373,10 +376,14 @@ def self_test():
         if (len(errs) == 0) != should_pass:
             raise SystemExit(f"self-test failed llm: {name}: {errs}")
     expect_llm("valid", lambda p: None, should_pass=True)
+    expect_llm("scalar_audience_valid", lambda p: p.__setitem__("aud", "agentgateway"), should_pass=True)
+    expect_llm("scalar_audience_wrong", lambda p: p.__setitem__("aud", "other"))
+    expect_llm("scalar_audience_empty", lambda p: p.__setitem__("aud", ""))
     expect_llm("combined_scope", lambda p: p.__setitem__("scope", "llm.infer target:echo"))
     expect_llm("target_scope_only", lambda p: p.__setitem__("scope", "target:echo"))
     expect_llm("mcp_audience", lambda p: p.__setitem__("aud", ["agentgateway", "svc-echo"]))
     expect_llm("aud_missing", lambda p: p.__setitem__("aud", []))
+    expect_llm("aud_duplicate", lambda p: p.__setitem__("aud", ["agentgateway", "agentgateway"]))
     expect_llm("missing_namespace_ok", lambda p: None, should_pass=True)
     expect_llm("namespace_claim_present", lambda p: p.__setitem__("paperclip", {"agent_id": "alpha1"}))
     expect_llm("missing_sub", lambda p: p.pop("sub", None))

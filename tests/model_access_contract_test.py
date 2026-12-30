@@ -556,6 +556,12 @@ def test_llm_token_validator_fixtures_and_combined_scope_rejection():
     llm_token = fixture["llm_token"]
     assert VERIFY.validate_payload(mcp_token, mcp_expected) == []
     assert VERIFY.validate_llm_payload(llm_token, llm_expected) == []
+    scalar_llm = copy.deepcopy(llm_token)
+    scalar_llm["aud"] = fixture["gateway_audience"]
+    assert VERIFY.validate_llm_payload(scalar_llm, llm_expected) == []
+    wrong_scalar_llm = copy.deepcopy(scalar_llm)
+    wrong_scalar_llm["aud"] = "other-audience"
+    assert VERIFY.validate_llm_payload(wrong_scalar_llm, llm_expected) != []
     assert VERIFY.validate_llm_payload(mcp_token, llm_expected) != []
     assert VERIFY.validate_payload(llm_token, mcp_expected) != []
     combined = fixture["combined_token"]

@@ -66,7 +66,10 @@ OpenCode upgrades/forks/patches, and runtime plugin or package downloads.
   - **LLM token profile:** exact scope `llm.infer`, audience exactly the
     gateway audience, exact per-agent `azp`, issuer, subject, `jti`, `iat`,
     `exp`, lifetime ≤120s, execution role and only enrolled `architect` role;
-    no MCP target/tool claims. A combined-scope token is denied by both paths.
+    no MCP target/tool claims. Keycloak serializes a single audience as a
+    scalar `aud` string, so both that scalar and a one-element array are
+    accepted; any extra, duplicate or MCP service audience is rejected. A
+    combined-scope token is denied by both paths.
 - Proactive renewal at 60 seconds is performed in memory; assertions and bearer
   tokens are never persisted.
 - New realm roles have no authority until an exact alias grant is rendered by

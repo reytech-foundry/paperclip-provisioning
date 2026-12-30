@@ -45,7 +45,8 @@ gateways:
 {% set llm_models = agentgateway_llm_models | default({}) %}
 {% set llm_base_url_overrides = agentgateway_llm_base_url_overrides | default({}) %}
 {% set llm_allowed_paths = agentgateway_llm_allowed_paths | default([]) %}
-{% set llm_identity_guard = 'jwt.sub != "" && jwt.jti != "" && jwt.iat > 0 && jwt.exp > jwt.iat && jwt.exp - jwt.iat <= 120 && size(jwt.aud) == 1 && jwt.aud[0] == ' ~ (shared.gateway_audience | to_json) %}
+{% set llm_audience_claim = shared.gateway_audience | to_json %}
+{% set llm_identity_guard = 'jwt.sub != "" && jwt.jti != "" && jwt.iat > 0 && jwt.exp > jwt.iat && jwt.exp - jwt.iat <= 120 && (jwt.aud == ' ~ llm_audience_claim ~ ' || (size(jwt.aud) == 1 && jwt.aud[0] == ' ~ llm_audience_claim ~ '))' %}
 
 mcp:
   policies:

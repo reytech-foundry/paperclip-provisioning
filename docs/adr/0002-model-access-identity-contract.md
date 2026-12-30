@@ -39,8 +39,9 @@ The two accepted profiles are exact:
 - **MCP Profile-A:** `scope` is exactly the agent target scope; `aud` is the
   existing gateway plus fixed service audiences; the namespace agent/target/
   permission claims and execution role are present; tool rules are unchanged.
-- **LLM token profile:** `scope` is exactly `llm.infer`; `aud` contains the
-  gateway audience and no MCP service audience; issuer, subject, `azp`, `jti`,
+- **LLM token profile:** `scope` is exactly `llm.infer`; `aud` is the gateway
+  audience only (Keycloak emits it as a scalar string for one audience, accepted
+  alongside the one-element array form) and no MCP service audience; issuer, subject, `azp`, `jti`,
   `iat`, `exp` and lifetime are valid; the execution role is present;
   `architect` appears only for enrolled architects; no MCP target or tool
   permission claims are present.

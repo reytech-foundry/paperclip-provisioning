@@ -53,8 +53,9 @@
   client scope, while the gateway-audience and realm-role mappers stay on the
   per-agent client.
 - **LLM token profile** — the separate single-purpose LLM token: `scope` is
-  exactly `llm.infer`, `aud` contains only the gateway audience with no MCP
-  service audience, the per-agent `azp`, issuer, subject, `jti` and temporal
+  exactly `llm.infer`, `aud` contains only the gateway audience (as a scalar
+  string or one-element array, matching Keycloak's single-audience encoding)
+  with no MCP service audience, the per-agent `azp`, issuer, subject, `jti` and temporal
   claims are valid, the execution role is present, and `architect` appears
   only for enrolled architects with no MCP namespace/target/permission claim.
   A combined-scope token matches neither profile and is rejected by both
