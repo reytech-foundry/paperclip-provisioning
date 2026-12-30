@@ -38,7 +38,13 @@ The host-free suite includes:
   tarball to run offline). It parses rendered bridge configurations with the
   released helper, accepts additional non-execution roles, enforces the
   role-derived permission union and rejects wrong-realm issuer/JWKS, missing
-  execution roles and unmapped permissions.
+  execution roles and unmapped permissions. During coordinated staging a
+  component-sync lock can reference an unpublished helper draft while the
+  public release asset is still absent (HTTP 404); when the locked public tag
+  and synchronized bundle fixture are present the check reports
+  `helper_contract_tests=skip reason=locked_release_asset_unpublished`, and
+  the promotion receiver runs the full contract with `HELPER_PACKAGE` set to
+  the authenticated verified tarball.
 
 ## Pinned Agentgateway v1.6.0 validation
 
