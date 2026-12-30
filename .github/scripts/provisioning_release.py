@@ -30,6 +30,7 @@ ADAPTER_KEY_PATH = "release/paperclip-podman-adapter-cosign.pub"
 HELPER_KEY_PATH = "release/keycloak-mcp-helper-cosign.pub"
 ADAPTER_KEY_SHA = "5ea25bf3571479ae087df7b56c63fbc896121f4b710ffc8957123baf91602008"
 HELPER_KEY_SHA = "37f13c9dc614ae278201fe89850254f4c295742ee926daf022ea38be0bbb1cf2"
+BUILD_COSIGN_VERSION = "v2.5.2"
 FIXED_MTIME = 1767225600
 ARCHIVE_TOP = "provisioning"
 RELEASE_ALLOWLIST = {
@@ -454,7 +455,7 @@ def build_manifest(repo_root: Path, archive_bytes: bytes, version: str, tag: str
             "filename": f"paperclip-provisioning-{version}.tar.gz",
             "sha256": sha256_bytes(archive_bytes),
         },
-        "buildTools": {"cosign": "v2.5.2", "python": "3.12"},
+        "buildTools": {"cosign": BUILD_COSIGN_VERSION, "python": "3.12"},
         "components": {
             "adapter": {
                 "archiveSha256": adapter["archive"]["sha256"],

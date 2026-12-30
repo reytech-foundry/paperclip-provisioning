@@ -428,6 +428,62 @@ def test_ensure_agents_rejects_missing_explicit_uuid():
             sys.argv = original_argv
 
 
+def test_switch_active_plugin_replaces_rolled_back_adapter_path():
+    provision = load_module("r41_provision_plugin_switch", "roles/podman_environment/files/provision_paperclip.py")
+    with tempfile.TemporaryDirectory() as td:
+        staged = Path(td) / "1.0.4" / "extracted" / "environment-plugin"
+        (staged / "src").mkdir(parents=True)
+        (staged / "src" / "index.js").write_text("export {};\n")
+        (staged / "package.json").write_text(json.dumps({"name": "paperclip-podman-environment", "version": "1.0.4"}))
+        provision_id = "paperclip.podman-environment"
+        (staged / "plugin.manifest.json").write_text(json.dumps({
+            "id": provision_id,
+            "version": "1.0.4",
+            "entrypoints": {"worker": "src/index.js"},
+        }))
+        old_path = str(Path(td) / "1.0.3" / "extracted" / "environment-plugin")
+        state = {"plugin": {
+            "id": "plugin-uuid", "pluginKey": provision_id, "version": "1.0.3",
+            "packagePath": old_path, "status": "ready",
+        }, "calls": []}
+
+        def fake_http(method, url, token=None, body=None, expect=(200, 201)):
+            state["calls"].append((method, url, body))
+            if method == "GET" and url.endswith("/api/plugins"):
+                return 200, {"plugins": [dict(state["plugin"])]}
+            if method == "DELETE" and url.endswith("/api/plugins/plugin-uuid"):
+                state["plugin"]["status"] = "uninstalled"
+                return 204, None
+            if method == "POST" and url.endswith("/api/plugins/install"):
+                assert body == {"packageName": str(staged), "isLocalPath": True}, body
+                state["plugin"].update(
+                    packagePath=body["packageName"], version="1.0.4", status="ready"
+                )
+                return 200, {"plugin": dict(state["plugin"])}
+            raise AssertionError((method, url, body))
+
+        original_http = provision.http
+        provision.http = fake_http
+        try:
+            updated, changed = provision.switch_active_plugin(
+                "http://127.0.0.1:3100", "tok", "paperclip.podman-environment",
+                dict(state["plugin"]), str(staged),
+            )
+            assert changed is True
+            assert updated["version"] == "1.0.4"
+            assert updated["packagePath"] == str(staged)
+            assert [c[0] for c in state["calls"]] == ["DELETE", "POST", "GET"]
+            state["calls"].clear()
+            updated, changed = provision.switch_active_plugin(
+                "http://127.0.0.1:3100", "tok", "paperclip.podman-environment",
+                dict(state["plugin"]), str(staged),
+            )
+            assert changed is False
+            assert state["calls"] == []
+        finally:
+            provision.http = original_http
+
+
 def main():
     test_create_argv_has_exact_own_binds()
     test_symlinked_staged_tree_fails_closed()
@@ -436,6 +492,7 @@ def main():
     test_agent_create_body_matches_stock_model_validation()
     test_ensure_agents_reuses_existing_legacy_and_prebound_agents()
     test_ensure_agents_rejects_missing_explicit_uuid()
+    test_switch_active_plugin_replaces_rolled_back_adapter_path()
     print("activation_bind_tests=pass")
 
 

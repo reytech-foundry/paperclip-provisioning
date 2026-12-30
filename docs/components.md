@@ -15,10 +15,13 @@ controller-local paths, source checkouts and manual bundles.
 
 ## Verified consumption
 
-The installer provisions a pinned `cosign` v3.1.6 binary at
-`/usr/local/bin/cosign` with SHA-256 verification. Assets are downloaded over
-HTTPS (or the approved controlled test mirror), checksum-verified, and
-provenance-verified with cosign before extraction or
+The installer provisions a pinned `cosign` v2.5.2 binary at
+`/usr/local/bin/cosign` with SHA-256 verification
+(`bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734`). The pin
+and invocation match the legacy `.sig`/`.att` OCI image signature format used
+by the locked adapter release pipeline and the component promotion workflow.
+Assets are downloaded over HTTPS (or the approved controlled test mirror),
+checksum-verified, and provenance-verified with cosign before extraction or
 execution. Archives reject traversal, symlinks, hardlinks and unexpected files
 and are staged in versioned root-owned directories not writable by the service
 user. The OCI image is signature/provenance-verified with cosign, pulled only
@@ -59,10 +62,17 @@ the exact two-element set `aud = {gatewayAudience, serviceAudience}` (array orde
 nested occurrences) and `<namespace>.service` are rejected fail closed.
 
 Enrollment, helper configuration and Agentgateway authorization all consume
-the same `agent_identity` block. The helper config contains canonical
+the same normalized realm/role/agent model and shared non-secret
+`agent_identity` defaults. Each agent is assigned to exactly one realm and one
+fixed target; its role-derived tool grant union is rendered into the bridge
+rules, signed namespace permissions, Keycloak role assignments and Agentgateway
+authorization. Agentgateway uses one strict JWT provider per realm and binds the
+issuer, client ID, execution role, expiry and tool permissions. The helper
+config contains canonical
 `issuer`, `tokenEndpoint`, `clientId`, `agentId`, `kid`, `privateKeyPath`,
-`jwksFile`, `gatewayUrl` and fixed `target`. Private keys are host-local mode
-`0600` inside the per-agent tree; the realm JWKS is non-secret mode `0644`.
+`jwksFile`, `gatewayUrl` and fixed `target`. Private keys are host-local mode `0600`
+inside the per-agent tree; each agent receives the non-secret JWKS of its own
+realm at mode `0644` from a per-realm runtime copy (never another realm's file).
 Staged per-agent config trees live at `/run/paperclip/agents/<agentUuid>/{config,secrets}`,
 where `<agentUuid>` is the saved Paperclip agent UUID recorded in the verified
 `agent-map.json` for the inventory `agent_id` slug used by Keycloak and bridge
@@ -74,6 +84,18 @@ persistent bind mounts from `/var/lib/paperclip/runtime/{agents,config}`; a
 tmpfiles rule recreates the rootless runtime root at boot and the mount units
 run before `paperclip.service`, so keypairs, JWKS/CA files and helper configs
 survive service restarts and a full reboot without rerunning the installer.
+
+## Helper compatibility note
+
+The locked `keycloak-mcp-helper` v1.0.1 needs no change for multiple realms or
+multiple roles. One agent process has one bridge, one realm issuer/token
+endpoint/JWKS and one fixed target; realm-specific values are selected by
+provisioning when staging that agent's bridge. The helper already accepts
+additional realm roles alongside its configured execution role, while
+provisioning resolves the assigned roles' grants into the signed target and
+permission claims and rendered tool rules. A future requirement for one bridge
+to select dynamically among realms or multiple targets would be a new helper
+proposal, not part of this phase.
 
 ## Agentgateway token expiry
 
@@ -110,6 +132,11 @@ durable `pending_cleanup` lease and stale `pc-eg-*` attempt bridge by exact
 attempt id before re-probing. Upgrades stage a
 new versioned directory side by side and rebind the environment configuration
 to the new locked image/archive; no in-place overwrite is performed. Rollback
-restores the prior environment binding and removes enrolled clients, private
-keys, public JWKS/configuration and helper files without restoring any client
-secret or client-secret fallback.
+validates the retained prior version directory and Keycloak access before
+mutating the host, activates that directory's extracted adapter plugin through
+the Paperclip plugin API so a differing prior runtime image digest is validated
+by the matching adapter version, restores the prior environment config/default/
+bound agents with compensation back to the original plugin and environment on
+failure, and only then removes enrolled clients, private keys, public
+JWKS/configuration and helper files without restoring any client secret or
+client-secret fallback.

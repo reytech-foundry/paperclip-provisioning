@@ -28,10 +28,18 @@ def ansible_regex_replace(value, pattern, replacement=""):
     return re.sub(pattern, replacement, str(value))
 
 
+def ansible_combine(*dicts):
+    merged = {}
+    for item in dicts:
+        merged.update(item or {})
+    return merged
+
+
 env = Environment(trim_blocks=True, lstrip_blocks=False)
 env.filters["bool"] = ansible_bool
 env.filters["to_json"] = ansible_to_json
 env.filters["regex_replace"] = ansible_regex_replace
+env.filters["combine"] = ansible_combine
 
 
 def load_yaml(path):
@@ -135,8 +143,11 @@ def main():
     assert "ui-gateway" not in agw_text and "\nui:" not in agw_text
     policies = agw["mcp"]["policies"]
     assert policies["jwtAuth"]["mode"] == "strict"
-    assert policies["jwtAuth"]["audiences"] == ["agentgateway"]
-    assert policies["jwtAuth"]["jwks"]["url"].startswith("https://")
+    providers = policies["jwtAuth"]["providers"]
+    assert len(providers) == 1
+    assert providers[0]["issuer"].startswith("https://")
+    assert providers[0]["audiences"] == ["agentgateway"]
+    assert providers[0]["jwks"]["url"].startswith("https://")
     for forbidden in ("apiKey", "apiKeys", "static", "fallback"):
         assert forbidden not in policies, forbidden
     rules = policies["authorization"]["rules"]
@@ -148,9 +159,13 @@ def main():
     )
     expiry_cfg = yaml.safe_load(expiry_text)
     expiry_rules = expiry_cfg["mcp"]["policies"]["authorization"]["rules"]
-    assert expiry_rules == [{
-        "require": 'jwt.azp in ["pc-agent-alpha1"] && request.startTime < timestamp(jwt.exp)'
-    }], expiry_rules
+    assert len(expiry_rules) == 1
+    expr = expiry_rules[0]["require"]
+    assert 'jwt.iss == "https://keycloak.example.com/realms/paperclip"' in expr, expr
+    assert 'jwt.azp == "pc-agent-alpha1"' in expr, expr
+    assert '"executor" in jwt.realm_access.roles' in expr, expr
+    assert "request.startTime < timestamp(jwt.exp)" in expr, expr
+    assert "mcp.methodName" in expr, expr
     for forbidden in ("backendAuth", "value:", "client_secret", "api_key"):
         assert forbidden not in agw_text, forbidden
     env_text, _ = render("agentgateway", "agentgateway.env.j2")
@@ -237,6 +252,34 @@ def main():
     ):
         notify = find_task(agw_tasks, notify_name).get("notify")
         assert notify == "Restart agentgateway", (notify_name, notify)
+
+    # Validate-only must receive the same environment secrets the unit loads,
+    # while staying no_log so secret values are not logged.
+    validate_name = "Validate the rendered configuration with the pinned Agentgateway binary"
+    validate_task = find_task(agw_tasks, validate_name)
+    assert validate_task.get("no_log") is True, validate_name
+    validate_env_expr = validate_task.get("environment")
+    assert isinstance(validate_env_expr, str) and "agentgateway_env_secrets_map" in validate_env_expr
+    staging_ctx = merged_context(
+        "agentgateway",
+        {
+            "agentgateway_env_secrets_map": fixture_secrets,
+            "letsencrypt_environment": "staging",
+        },
+    )
+    staging_env = yaml.safe_load(env.from_string(validate_env_expr).render(**staging_ctx))
+    assert staging_env["AGW_ECHO_TOKEN"] == "test-fixture-token", staging_env
+    assert staging_env["AGW_ECHO_HEADER_TOKEN"] == "test-fixture-header-token", staging_env
+    assert staging_env["SSL_CERT_FILE"] == "/etc/agentgateway/staging-ca-roots.pem", staging_env
+    prod_ctx = merged_context(
+        "agentgateway",
+        {
+            "agentgateway_env_secrets_map": fixture_secrets,
+            "letsencrypt_environment": "production",
+        },
+    )
+    prod_env = yaml.safe_load(env.from_string(validate_env_expr).render(**prod_ctx))
+    assert prod_env == fixture_secrets, prod_env
 
     # No static API-key fallback credential is consumed by any role/playbook.
     for path in list((ROOT / "roles").rglob("*")) + list((ROOT / "playbooks").rglob("*")):
@@ -473,17 +516,17 @@ def main():
         "Prepare each declared initial agent certificate directory and RSA keypair",
         "Create or reconcile the fixed target client scope for each declared agent",
         "Create or reconcile signed-JWT Keycloak clients for declared agents",
-        "Allow the executor realm role in each client scope with fullScopeAllowed disabled",
-        "Assign the Profile-A executor realm role to each service account",
+        "Allow the assigned realm roles in each client scope with fullScopeAllowed disabled",
+        "Assign the Profile-A realm roles to each service account",
         "Render the canonical helper bridge configuration per agent",
         "Render the per-agent OpenCode configuration using the image helper only",
-        "Stage the realm JWKS and staging CA roots into every agent config tree",
+        "Stage each agent realm JWKS into its own config tree",
         "Stage the staging public CA roots into every agent config tree when in staging",
     ]
     for name in enrollment_tasks:
         task = find_task(pe_tasks, name)
         cond = when_text(task)
-        assert "initial_agents" in cond and "length > 0" in cond, (name, cond)
+        assert "keycloak_realms_model.agents" in cond and "length > 0" in cond, (name, cond)
     pe_tasks_text = (ROOT / "roles/podman_environment/tasks/main.yml").read_text(encoding="utf-8")
     assert "host_opencode=absent" in pe_tasks_text and "host_opendesign=absent" in pe_tasks_text
     assert "no host OpenCode" in pe_tasks_text.lower() or "host OpenCode" in pe_tasks_text
@@ -519,8 +562,11 @@ def main():
     assert "python3-venv" in readme and "cosign" in readme
     assert "./collections" not in readme or "project-relative" in readme
     sp_defaults = load_yaml(ROOT / "roles/system_packages/defaults/main.yml")
-    assert sp_defaults["system_packages_cosign_version"] == "3.1.6"
-    assert sp_defaults["system_packages_cosign_sha256"] == "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
+    assert sp_defaults["system_packages_cosign_version"] == "2.5.2"
+    assert sp_defaults["system_packages_cosign_sha256"] == "bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734"
+    components_doc = (ROOT / "docs/components.md").read_text(encoding="utf-8")
+    assert sp_defaults["system_packages_cosign_version"] in readme
+    assert sp_defaults["system_packages_cosign_version"] in components_doc
     sp_tasks = load_yaml(ROOT / "roles/system_packages/tasks/main.yml")
     cosign_task = find_task(sp_tasks, "Install pinned cosign for component provenance verification")
     assert "sha256:{{ system_packages_cosign_sha256 }}" == cosign_task["ansible.builtin.get_url"]["checksum"]

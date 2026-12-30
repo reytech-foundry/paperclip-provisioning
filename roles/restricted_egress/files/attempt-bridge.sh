@@ -141,7 +141,8 @@ if [ "$SUBCMD" = "podman" ]; then
 	[ -n "$SVC_UID" ] && [ -n "$SVC_GID" ] || refuse "service_user_unknown"
 	exec "$NSENTER_BIN" --net="$NETNS_DIR/$NETNS" -- \
 		"$SETPRIV_BIN" --reuid "$SVC_UID" --regid "$SVC_GID" --init-groups -- \
-		env HOME="/home/$SERVICE_USER" \
+		env USER="$SERVICE_USER" LOGNAME="$SERVICE_USER" \
+		HOME="/home/$SERVICE_USER" \
 		XDG_RUNTIME_DIR="/run/$SERVICE_USER" \
 		TMPDIR=/tmp \
 		PATH="$PATH" \

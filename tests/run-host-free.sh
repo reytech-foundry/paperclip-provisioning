@@ -94,7 +94,7 @@ fi
 echo "secret_scan=pass"
 # archive build, safe extraction, and forbidden content check
 mkdir -p "$tmp/build/provisioning"
-tar -C "$ROOT" --exclude=.git --exclude=vault.yml --exclude=inventory.yml --exclude=collections --exclude=.ansible --exclude='roles/geerlingguy.*' --exclude='roles/nginxinc.*' --exclude=__pycache__ --exclude='*.pyc' -cf - . | tar -C "$tmp/build/provisioning" -xf -
+tar -C "$ROOT" --exclude=.git --exclude=.paperclip --exclude=.paperclip-repositories --exclude=vault.yml --exclude=inventory.yml --exclude=collections --exclude=.ansible --exclude='roles/geerlingguy.*' --exclude='roles/nginxinc.*' --exclude=__pycache__ --exclude='*.pyc' -cf - . | tar -C "$tmp/build/provisioning" -xf -
 tar --sort=name --mtime='UTC 2026-01-01' --owner=0 --group=0 --numeric-owner -czf "$tmp/provisioning.tar.gz" -C "$tmp/build" provisioning
 $PYTHON roles/podman_environment/files/safe_extract.py --archive "$tmp/provisioning.tar.gz" --dest "$tmp/extract" --top provisioning --no-chown
 test -f "$tmp/extract/provisioning/components.lock.yml"
@@ -108,9 +108,19 @@ if ! (cd /tmp && ansible-galaxy collection list community.general 2>/dev/null | 
 fi
 echo "collection_visibility=pass"
 $PYTHON tests/disabled_features_test.py
+$PYTHON tests/tampered_mirror_fixture_test.py
+$PYTHON tests/cosign_legacy_compat_test.py
 $PYTHON tests/activation_bind_test.py
+$PYTHON tests/rollback_test.py
 $PYTHON tests/restricted_egress_test.py
 $PYTHON tests/restricted_egress_render_test.py
+$PYTHON tests/integrated_mcp_bridge_test.py
+$PYTHON tests/declarative_realms_schema_test.py
+$PYTHON tests/declarative_realms_wiring_test.py
+$PYTHON tests/realm_stream_contract_test.py
+$PYTHON tests/helper_contract_test.py
+$PYTHON tests/controller_local_path_test.py
+$PYTHON tests/verify_profile_a_token_argv_test.py
 $PYTHON scripts/verify_profile_a.py --self-test
 $PYTHON scripts/verify_state.py --self-test
 echo "host_free_checks=pass"

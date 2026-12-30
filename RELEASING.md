@@ -93,7 +93,9 @@ with cancellation disabled, it:
    the key-based Cosign plugin bundle with the tracked adapter key, the
    tampered-archive and wrong-key negative probes, the four GitHub file
    provenance attestations, and the immutable GHCR runtime image signature,
-   CycloneDX SBOM attestation and SLSA provenance.
+   CycloneDX SBOM attestation and SLSA provenance. This receiver pins Cosign
+   v2.5.2, matching the installer pin and the adapter release pipeline's legacy
+   `.sig`/`.att` runtime image signature format.
 3. Reads the helper version, canonical URL, tarball digest, source commit,
    bundle digest, key identity and installed inventory from the verified
    adapter manifest and `versions.txt`, rejecting mixed helper/image material.
