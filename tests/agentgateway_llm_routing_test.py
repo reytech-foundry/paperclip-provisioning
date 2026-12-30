@@ -189,7 +189,8 @@ def test_render_contracts():
     assert '"executor" in jwt.realm_access.roles' in global_rule
     assert 'jwt.sub != ""' in global_rule and 'jwt.jti != ""' in global_rule
     assert 'jwt.exp - jwt.iat <= 120' in global_rule
-    assert 'size(jwt.aud) == 1' in global_rule and 'jwt.aud[0] == "agentgateway"' in global_rule
+    assert 'jwt.aud == "agentgateway"' in global_rule
+    assert 'size(jwt.aud) == 1 && jwt.aud[0] == "agentgateway"' in global_rule
 
     models = {m["name"]: m for m in llm["models"]}
     assert list(models) == ["architect", "default"]
@@ -628,6 +629,9 @@ def test_fake_upstream_routing():
         issuer_res = ISSUER_BASE + "research"
         pc_cto = token_for(paperclip_key, issuer_pc, "pc-agent-cto", ["executor", "architect"])
         pc_worker = token_for(paperclip_key, issuer_pc, "pc-agent-worker", ["executor"])
+        pc_worker_scalar_aud = token_for(
+            paperclip_key, issuer_pc, "pc-agent-worker", ["executor"], aud=GATEWAY_AUDIENCE,
+        )
         res_builder = token_for(research_key, issuer_res, "pc-agent-builder", ["executor", "architect"])
         mcp_token = token_for(
             paperclip_key, issuer_pc, "pc-agent-worker", ["executor"], scope="target:echo",
@@ -659,8 +663,15 @@ def test_fake_upstream_routing():
         # 1. Model listing is authorization-aware and never calls a provider.
         assert models(pc_cto)[:2] == (200, ["architect"])
         assert models(pc_worker)[:2] == (200, ["default"])
+        assert models(pc_worker_scalar_aud)[:2] == (200, ["default"])
         assert models(res_builder)[:2] == (200, ["default"])
         assert moonshot.state.snapshot() == [] and deepseek.state.snapshot() == []
+
+        status, _, raw = chat(pc_worker_scalar_aud, "default")
+        assert status == 200, (status, raw[:300])
+        assert deepseek.state.snapshot()[-1]["model"] == DEEPSEEK_MODEL
+        assert moonshot.state.snapshot() == []
+        deepseek.state.reset()
 
         # 2. Exact routing, model IDs and provider-only credentials (non-streaming).
         status, _, raw = chat(pc_cto, "architect")
@@ -725,6 +736,8 @@ def test_fake_upstream_routing():
             ("expired", token_for(paperclip_key, issuer_pc, "pc-agent-worker", ["executor"], exp_offset=-10), "default", 403),
             ("wrong_issuer", token_for(paperclip_key, issuer_pc + "-wrong", "pc-agent-worker", ["executor"]), "default", 401),
             ("wrong_audience", token_for(paperclip_key, issuer_pc, "pc-agent-worker", ["executor"], aud=["other-audience"]), "default", 401),
+            ("wrong_scalar_audience", token_for(paperclip_key, issuer_pc, "pc-agent-worker", ["executor"], aud="other-audience"), "default", 401),
+            ("duplicate_gateway_audience", token_for(paperclip_key, issuer_pc, "pc-agent-worker", ["executor"], aud=[GATEWAY_AUDIENCE, GATEWAY_AUDIENCE]), "default", 403),
             ("missing_sub", token_for(paperclip_key, issuer_pc, "pc-agent-worker", ["executor"], override={"sub": None}), "default", 403),
             ("empty_sub", token_for(paperclip_key, issuer_pc, "pc-agent-worker", ["executor"], override={"sub": ""}), "default", 403),
             ("missing_jti", token_for(paperclip_key, issuer_pc, "pc-agent-worker", ["executor"], override={"jti": None}), "default", 403),

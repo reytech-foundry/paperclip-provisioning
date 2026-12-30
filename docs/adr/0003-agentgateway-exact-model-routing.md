@@ -62,7 +62,8 @@ role but was minted for LLM inference.
 The LLM policy requires an approved enrolled identity before model discovery or
 inference: exact realm issuer, exact per-agent `azp`, exact `llm.infer` scope,
 the realm execution role, the identity/temporal claim guard (non-empty `sub`
-and `jti`, positive `iat`, `aud` exactly the gateway audience, lifetime at most
+and `jti`, positive `iat`, `aud` exactly the gateway audience (scalar string or
+one-element array), lifetime at most
 120 seconds, unexpired at request start), and only an exact allowed path
 (`GET /v1/models` or `POST /v1/chat/completions`). Per-model rules additionally
 bind realm-specific roles and exact clients: `architect` requires a model
