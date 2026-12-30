@@ -8,6 +8,7 @@ agentgateway_user: "{{ system_users_agentgateway_user | default('agentgateway') 
 agentgateway_group: "{{ system_users_agentgateway_group | default('agentgateway') }}"
 agentgateway_home: "/home/{{ agentgateway_user }}"
 agentgateway_conf_dir: /etc/agentgateway
+agentgateway_system_ca_bundle: /etc/ssl/certs/ca-certificates.crt
 agentgateway_port: 3000
 agentgateway_admin_addr: "127.0.0.1:15000"
 agentgateway_stats_addr: "127.0.0.1:15020"

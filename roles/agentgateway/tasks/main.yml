@@ -87,10 +87,41 @@
   no_log: true
   notify: Restart agentgateway
 
-- name: Stage the staging-only CA roots for JWKS and upstream verification
+- name: Ensure the Agentgateway staging CA fragment directory exists
+  ansible.builtin.file:
+    path: "{{ agentgateway_conf_dir }}/staging-ca.d"
+    state: directory
+    owner: root
+    group: "{{ agentgateway_group }}"
+    mode: "0750"
+  when: (letsencrypt_environment | default("staging")) == "staging"
+
+- name: Stage the public system CA roots as a trust bundle fragment
+  ansible.builtin.copy:
+    src: "{{ agentgateway_system_ca_bundle }}"
+    dest: "{{ agentgateway_conf_dir }}/staging-ca.d/10-system-ca-roots.pem"
+    remote_src: true
+    owner: root
+    group: "{{ agentgateway_group }}"
+    mode: "0640"
+  when: (letsencrypt_environment | default("staging")) == "staging"
+  notify: Restart agentgateway
+
+- name: Stage the Let's Encrypt staging CA roots as a trust bundle fragment
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../roles/podman_environment/files/staging-ca-roots.pem"
+    dest: "{{ agentgateway_conf_dir }}/staging-ca.d/20-staging-ca-roots.pem"
+    owner: root
+    group: "{{ agentgateway_group }}"
+    mode: "0640"
+  when: (letsencrypt_environment | default("staging")) == "staging"
+  notify: Restart agentgateway
+
+- name: Assemble the staging CA trust bundle from public and staging roots
+  ansible.builtin.assemble:
+    src: "{{ agentgateway_conf_dir }}/staging-ca.d"
     dest: "{{ agentgateway_conf_dir }}/staging-ca-roots.pem"
+    delimiter: "\n"
     owner: root
     group: "{{ agentgateway_group }}"
     mode: "0640"
