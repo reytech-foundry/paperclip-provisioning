@@ -94,7 +94,7 @@ inventory is [model-routing-registry.yml](model-routing-registry.yml).
 
 Sanitized only: exact component versions/commits/digests, fake and real render
 hashes and semantic diff, migration map with prior-selection backup format,
-fixed real-request manifest and fixture hashes, allow/deny matrix results,
+fixed real-request manifest and fixture hashes (`tests/fixtures/model_routing/canary/manifest.json`), allow/deny matrix results,
 model-list results, failure-injection outcomes, upstream attempt counts,
 gateway/provider attempt reconciliation, review verdicts, rollback drill
 result and final host disposition. Never include provider keys, Keycloak JWTs,
