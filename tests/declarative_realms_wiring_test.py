@@ -170,7 +170,8 @@ def test_tasks_wire_per_realm_jwks_scopes_and_role_reconciliation():
     assert "reconcile_keycloak_roles.py" in tasks_text
     assert "realm: \"{{ item.realm }}\"" in tasks_text
     assert "role_names: \"{{ item.roles }}\"" in tasks_text
-    assert "item.permissions | default([])" in tasks_text
+    assert "paperclip_mcp_namespace" in tasks_text
+    assert "configure_service_account_claims.py" in tasks_text
     assert "realm: \"{{ keycloak_realm }}\"" not in tasks_text
     kc_tasks_text = (ROOT / "roles/keycloak/tasks/main.yml").read_text(encoding="utf-8")
     assert "loop: \"{{ keycloak_realms_model.realms }}\"" in kc_tasks_text

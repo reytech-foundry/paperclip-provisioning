@@ -1,0 +1,72 @@
+---
+# Exact model, provider, path and initial entitlement registry for
+# Agentgateway model routing. This file documents and pins the approved
+# initial implementation; it is not a live client configuration and contains
+# no credential values. Extend only through docs/model-routing-extension-guide.md.
+schema: paperclip-provisioning-model-routing-registry/v1
+status: initial-approved
+gateway:
+  component: agentgateway
+  version: "v1.6.0"
+  commit: "ea5608642b9d5c94c5baf5fd9f2f9849b808e963"
+  gateway_name: default
+  listener_bind: "127.0.0.1"
+public_paths:
+  - method: GET
+    path: /v1/models
+    purpose: authorization-aware model discovery
+  - method: POST
+    path: /v1/chat/completions
+    purpose: OpenAI-compatible Chat Completions, streaming and tool calls
+aliases:
+  - selection: agentgateway/architect
+    alias: architect
+    provider:
+      type: custom
+      formats:
+        - completions
+    upstream:
+      model_id: kimi-k3.1-pro
+      base_url: https://api.moonshot.ai/v1
+    credential:
+      gateway_env_var: MOONSHOT_API_KEY
+      vault_alias: opencode_moonshot_token
+    entitlement:
+      kind: specialized
+      specialized_role: architect
+      required_execution_role: executor
+      scope: llm.infer
+  - selection: agentgateway/default
+    alias: default
+    provider:
+      type: deepseek
+      formats:
+        - completions
+    upstream:
+      model_id: deepseek-flash
+      base_url: native-preset-default (https://api.deepseek.com/v1)
+      base_url_override_in_real_render: none
+    credential:
+      gateway_env_var: DEEPSEEK_API_KEY
+      vault_alias: opencode_deepseek_token
+    entitlement:
+      kind: generated-default
+      required_execution_role: executor
+      excluded_roles: all registered specialized model roles in the realm
+      scope: llm.infer
+initial_membership:
+  architect:
+    - identity: CTO service-account client
+      realm: paperclip
+      specialized_role: architect
+  default:
+    - identity: other enrolled execution-role service-account clients
+      realm: paperclip
+      condition: holds executor role and no registered specialized model role
+unsupported:
+  - wildcard alias or upstream model id
+  - arbitrary client-selectable upstream model id
+  - virtual, weighted, conditional or failover routes
+  - automatic provider fallback or same-model cross-provider retry
+  - direct OpenAI or direct provider route
+  - unlisted request paths or prefix forwarding
