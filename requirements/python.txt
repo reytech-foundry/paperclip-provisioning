@@ -1,4 +1,4 @@
-ansible-core==2.21.7
-ansible-lint==26.2.0
+ansible-core==2.22.1
+ansible-lint==26.11.1
 cryptography==45.0.7
-PyYAML==6.0.2
+PyYAML==6.0.5
