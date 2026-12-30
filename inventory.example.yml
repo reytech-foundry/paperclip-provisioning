@@ -170,6 +170,25 @@ all:
     #     agents: []
     # END keycloak_realms example
 
+    # --- Opt-in model access identity contract ---------------------------
+    # Disabled by default; leave `enabled: false` to preserve v1.1.4
+    # behavior. When enabled, each declared per-agent client receives the
+    # optional llm.infer scope and the generated default grant. Specialized
+    # model aliases require one explicit model_grants entry binding realm +
+    # exact alias + specialized_role + exact per-agent client IDs. The
+    # default alias is reserved and is generated with all registered
+    # specialized role exclusions. CTO-only disposable-test example:
+    # llm:
+    #   enabled: false
+    #   model_grants:
+    #     - realm: paperclip
+    #       alias: architect
+    #       specialized_role: architect
+    #       clients: ["pc-agent-cto"]
+    llm:
+      enabled: false
+      model_grants: []
+
     agentgateway_issuer: "https://{{ keycloak_domain }}/realms/{{ keycloak_realm }}"
     agentgateway_audience: "agentgateway"
     agentgateway_jwks_url: "https://{{ keycloak_domain }}/realms/{{ keycloak_realm }}/protocol/openid-connect/certs"

@@ -20,6 +20,11 @@ The host-free suite includes:
 - `tests/declarative_realms_wiring_test.py` — per-realm gateway providers,
   issuer-bound agent/role/tool authorization, per-agent bridge issuer/target
   and grants, per-realm JWKS staging and role reconciliation wiring.
+- `tests/model_access_contract_test.py` — opt-in `llm.model_grants`
+  deny-by-default matrix, generated `default` specialized-role exclusions,
+  feature-off inertness, target-scope MCP mapper placement, service-account
+  namespace attributes, LLM token-profile fixtures and combined-scope
+  rejection.
 - `tests/helper_contract_test.py` — consumes the exact released
   `keycloak-mcp-helper` v1.0.1 package tarball (checksum verified from
   `components.lock.yml`; set `HELPER_PACKAGE` to an already downloaded verified
