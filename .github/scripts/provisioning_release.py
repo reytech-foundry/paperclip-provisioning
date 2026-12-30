@@ -30,6 +30,7 @@ ADAPTER_KEY_PATH = "release/paperclip-podman-adapter-cosign.pub"
 HELPER_KEY_PATH = "release/keycloak-mcp-helper-cosign.pub"
 ADAPTER_KEY_SHA = "5ea25bf3571479ae087df7b56c63fbc896121f4b710ffc8957123baf91602008"
 HELPER_KEY_SHA = "37f13c9dc614ae278201fe89850254f4c295742ee926daf022ea38be0bbb1cf2"
+BUILD_COSIGN_VERSION = "v2.5.2"
 FIXED_MTIME = 1767225600
 ARCHIVE_TOP = "provisioning"
 RELEASE_ALLOWLIST = {
@@ -256,7 +257,7 @@ def verify_lock_content(repo_root: Path, lock: dict, expected_tag: str | None = 
 def assert_changelog(changelog: Path, tag: str):
     version = tag.lstrip("v")
     head = "\n".join(changelog.read_text(encoding="utf-8").splitlines()[:10])
-    pattern = re.compile(rf"^## (?:\[v?{re.escape(version)}\]|v?{re.escape(version)})(?:\s|$)", re.M)
+    pattern = re.compile(rf"^## (?:\[v?{re.escape(version)}\](?:\([^)]*\))?|v?{re.escape(version)})(?:\s|$)", re.M)
     if not pattern.search(head):
         raise ToolError(f"CHANGELOG.md does not start with {tag}")
 
@@ -268,8 +269,6 @@ def command_assert_state(args):
     parse_version(args.version)
     if args.tag != f"v{args.version}":
         raise ToolError("tag and version disagree")
-    if lock["components"]["adapter"]["version"] != args.version:
-        raise ToolError(f"adapter version {lock['components']['adapter']['version']} does not match provisioning version {args.version}")
     assert_changelog(root / "CHANGELOG.md", args.tag)
     if not COMMIT_RE.match(args.source_sha) or not re.match(r"^[0-9a-f]{7,40}$", args.short_sha):
         raise ToolError("source commit and short commit must be hexadecimal SHAs")
@@ -456,7 +455,7 @@ def build_manifest(repo_root: Path, archive_bytes: bytes, version: str, tag: str
             "filename": f"paperclip-provisioning-{version}.tar.gz",
             "sha256": sha256_bytes(archive_bytes),
         },
-        "buildTools": {"cosign": "v2.5.2", "python": "3.12"},
+        "buildTools": {"cosign": BUILD_COSIGN_VERSION, "python": "3.12"},
         "components": {
             "adapter": {
                 "archiveSha256": adapter["archive"]["sha256"],

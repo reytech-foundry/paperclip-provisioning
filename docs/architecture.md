@@ -18,12 +18,14 @@ It installs and connects:
 - The digest-pinned runtime image
   `ghcr.io/reytech-foundry/paperclip-podman-runtime`, which contains OpenCode
   and the `keycloak-mcp-helper` bridge. There is no host OpenCode installation.
-- Keycloak as the agent identity provider, with a signed-JWT client per
-  enrolled agent and Profile-A access-token mappers.
-- Agentgateway as the single MCP gateway that validates Profile-A tokens before
-  forwarding requests to backend services.
-- Optional initial agent enrollment, including per-agent RSA keypairs, staged
-  bridge configuration, Paperclip agent binding and environment selection.
+- Keycloak as the agent identity provider, with one or more declared realms,
+  realm roles and a signed-JWT service-account client per enrolled agent in its
+  assigned realm with Profile-A access-token mappers.
+- Agentgateway as the single MCP gateway with one strict JWT provider per
+  declared realm that validates issuer, audience, execution role, expiry and
+  role-derived tool permissions before forwarding to backend services.
+- Optional initial agent enrollment, including per-agent RSA keypairs, per-realm
+  JWKS, staged bridge configuration, Paperclip agent binding and environment selection.
 
 Everything is consumed from pinned releases: archive checksums and cosign
 provenance are verified, the runtime image is pulled only by digest, and the
@@ -158,10 +160,19 @@ How the identity works:
   for an access token of at most 120 seconds.
 - **The token carries the agent's authority:** `azp` is the agent's client ID,
   `aud` is exactly gateway plus target-service audience, `scope` is the fixed
-  target scope, the executor role is present, and the namespace claim carries
-  `agent_id`, `targets` and target-limited `permissions`. The bridge verifies
-  all of it against the realm JWKS before forwarding; Agentgateway independently
-  validates the token and enforces the strict expiry boundary.
+  target scope, the realm execution role is present (alongside any other
+  assigned realm roles), and the namespace claim carries `agent_id`, `targets`
+  and the role-derived `permissions` union. The bridge verifies all of it
+  against its own realm's JWKS before forwarding; Agentgateway independently
+  validates the token against the provider matching its issuer and enforces the
+  strict expiry boundary. Its authorization also binds the issuer, client ID,
+  execution role and tool->permission mapping, so a same-named role, key ID or
+  client in another realm is not accepted.
 - **No interactive or direct-access grants:** each client is service-account
-  only, `fullScopeAllowed` is false and only the declared target scope is
-  available.
+  only, `fullScopeAllowed` is false, all assigned realm roles are allowed in the
+  client scope, and only the declared target scope is available.
+- **Realm isolation and reconciliation:** each agent has one realm, one fixed
+  target and its own staged config/JWKS; role changes add or revoke grants on
+  reprovisioning. Stale managed role assignments are removed without deleting
+  realms, roles, users or clients. See the glossary, ADR, verification guide and
+  troubleshooting guide for the configuration contract.

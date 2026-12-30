@@ -41,6 +41,7 @@
           --keycloak-admin-user {{ keycloak_admin_user }}
           --realm {{ keycloak_realm | default('paperclip') }}
           --identity-b64 {{ agent_identity | to_json | b64encode }}
+          --plugin-id {{ components_lock.components.adapter.plugin_id }}
         executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
       environment:
         KEYCLOAK_ADMIN_PASSWORD: "{{ keycloak_admin_password }}"

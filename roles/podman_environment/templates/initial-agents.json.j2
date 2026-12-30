@@ -1,1 +1,1 @@
-{{ initial_agents | default([]) | to_json }}
+{{ ((keycloak_realms_model.agents if keycloak_realms_model is defined else initial_agents | default([]))) | to_json }}

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read-only verification of Paperclip, Keycloak, Agentgateway and the adapter."""
-import argparse, json, os, re, subprocess, sys, urllib.error, urllib.request, yaml
+import argparse, base64, json, os, re, subprocess, sys, urllib.error, urllib.request, yaml
 
 def fail(msg):
     print("verify=fail " + msg, file=sys.stderr)
@@ -93,13 +93,31 @@ def service_active(name):
     r = subprocess.run(["systemctl", "is-active", name], capture_output=True, text=True)
     return r.returncode == 0 and r.stdout.strip() == "active"
 
+def load_lock(path=None, lock_b64=None):
+    if lock_b64 is not None:
+        try:
+            raw = base64.b64decode(lock_b64, validate=True).decode("utf-8")
+        except Exception as exc:
+            raise ValueError("lock-b64 is malformed") from exc
+    elif path:
+        with open(path, encoding="utf-8") as fh:
+            raw = fh.read()
+    else:
+        raise ValueError("no lock supplied")
+    lock = yaml.safe_load(raw)
+    if not isinstance(lock, dict):
+        raise ValueError("lock must be a mapping")
+    return lock
+
 def main():
     if "--self-test" in sys.argv:
         self_test()
         return
     p = argparse.ArgumentParser()
     p.add_argument("--self-test", action="store_true")
-    p.add_argument("--lock", required=True)
+    lock_group = p.add_mutually_exclusive_group(required=True)
+    lock_group.add_argument("--lock")
+    lock_group.add_argument("--lock-b64")
     p.add_argument("--paperclip-url", required=True)
     p.add_argument("--keycloak-url", required=True)
     p.add_argument("--agentgateway-url", required=True)
@@ -107,7 +125,8 @@ def main():
     p.add_argument("--paperclip-domain", required=True)
     p.add_argument("--keycloak-domain", required=True)
     p.add_argument("--agentgateway-domain", required=True)
-    p.add_argument("--realm", required=True)
+    p.add_argument("--realm", default=None)
+    p.add_argument("--realms-b64", default=None)
     p.add_argument("--token-file", required=True)
     p.add_argument("--staging-ca-file", required=True)
     p.add_argument("--letsencrypt-environment", default="staging")
@@ -119,8 +138,17 @@ def main():
         self_test()
         return
     staging = a.letsencrypt_environment == "staging"
-    with open(a.lock, encoding="utf-8") as fh:
-        lock = yaml.safe_load(fh)
+    try:
+        lock = load_lock(a.lock, a.lock_b64)
+    except Exception as exc:
+        fail("invalid lock: " + str(exc))
+    if a.realms_b64:
+        model = json.loads(base64.b64decode(a.realms_b64).decode("utf-8"))
+        realm_names = [str(r.get("name")) for r in model.get("realms", []) if isinstance(r, dict) and r.get("name")]
+    else:
+        realm_names = [a.realm] if a.realm else []
+    if not realm_names:
+        fail("no declared Keycloak realm to verify")
     checks = {}
     checks["paperclip_service"] = service_active("paperclip")
     checks["agentgateway_service"] = service_active("agentgateway")
@@ -128,22 +156,42 @@ def main():
     checks["nginx_service"] = service_active("nginx")
     rc, out, err = https_get(a.paperclip_domain, "/", staging, a.staging_ca_file)
     checks["paperclip_https"] = rc == 0
-    rc, out, err = https_get(a.keycloak_domain, "/realms/" + a.realm + "/.well-known/openid-configuration", staging, a.staging_ca_file)
-    checks["keycloak_https"] = rc == 0
-    if rc == 0:
-        try:
-            disc = json.loads(out)
-            checks["keycloak_issuer"] = disc.get("issuer") == "https://" + a.keycloak_domain + "/realms/" + a.realm
-            checks["keycloak_token_endpoint"] = disc.get("token_endpoint") == "https://" + a.keycloak_domain + "/realms/" + a.realm + "/protocol/openid-connect/token"
-            checks["keycloak_jwks"] = disc.get("jwks_uri") == "https://" + a.keycloak_domain + "/realms/" + a.realm + "/protocol/openid-connect/certs"
-        except Exception:
+    checks["keycloak_https"] = True
+    checks["keycloak_issuer"] = True
+    checks["keycloak_token_endpoint"] = True
+    checks["keycloak_jwks"] = True
+    for realm_name in realm_names:
+        rc, out, err = https_get(a.keycloak_domain, "/realms/" + realm_name + "/.well-known/openid-configuration", staging, a.staging_ca_file)
+        checks[f"keycloak_{realm_name}_https"] = rc == 0
+        checks["keycloak_https"] = checks["keycloak_https"] and rc == 0
+        if rc == 0:
+            try:
+                disc = json.loads(out)
+                issuer = disc.get("issuer") == "https://" + a.keycloak_domain + "/realms/" + realm_name
+                token_ep = disc.get("token_endpoint") == "https://" + a.keycloak_domain + "/realms/" + realm_name + "/protocol/openid-connect/token"
+                jwks_uri = disc.get("jwks_uri") == "https://" + a.keycloak_domain + "/realms/" + realm_name + "/protocol/openid-connect/certs"
+                checks[f"keycloak_{realm_name}_issuer"] = issuer
+                checks[f"keycloak_{realm_name}_token_endpoint"] = token_ep
+                checks[f"keycloak_{realm_name}_jwks"] = jwks_uri
+                checks["keycloak_issuer"] = checks["keycloak_issuer"] and issuer
+                checks["keycloak_token_endpoint"] = checks["keycloak_token_endpoint"] and token_ep
+                checks["keycloak_jwks"] = checks["keycloak_jwks"] and jwks_uri
+            except Exception:
+                checks["keycloak_issuer"] = False
+        else:
             checks["keycloak_issuer"] = False
+            checks["keycloak_token_endpoint"] = False
+            checks["keycloak_jwks"] = False
     rc, out, err = https_get(a.agentgateway_domain, "/mcp", staging, a.staging_ca_file)
     checks["agentgateway_https_reachable"] = rc in (0, 22)  # 401/403 without token is expected
     st, metrics = get(a.agentgateway_metrics_url)
     checks["agentgateway_readiness"] = readiness_ok(st, metrics)
-    st, key = get(a.keycloak_url + "/realms/" + a.realm)
-    checks["keycloak_realm"] = st == 200 and isinstance(key, dict) and key.get("realm") == a.realm
+    checks["keycloak_realm"] = True
+    for realm_name in realm_names:
+        st, key = get(a.keycloak_url + "/realms/" + realm_name)
+        ok = st == 200 and isinstance(key, dict) and key.get("realm") == realm_name
+        checks[f"keycloak_realm_{realm_name}"] = ok
+        checks["keycloak_realm"] = checks["keycloak_realm"] and ok
     try:
         with open(a.token_file, encoding="utf-8") as fh:
             token = json.load(fh)["token"]

@@ -160,7 +160,7 @@ jobs:
             "$out/release-manifest.json"; do
             gh attestation verify "$subject" \
               --repo "$GITHUB_REPOSITORY" \
-              --signer-workflow "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml"
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
           done
 
       - name: Upload the exact three-asset set to the existing draft
@@ -227,7 +227,7 @@ jobs:
             "$work/readback/release-manifest.json"; do
             gh attestation verify "$subject" \
               --repo "$GITHUB_REPOSITORY" \
-              --signer-workflow "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml"
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
           done
 
       - name: Update the draft notes and re-assert the unpublished draft

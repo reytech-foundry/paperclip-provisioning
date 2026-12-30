@@ -93,7 +93,9 @@ with cancellation disabled, it:
    the key-based Cosign plugin bundle with the tracked adapter key, the
    tampered-archive and wrong-key negative probes, the four GitHub file
    provenance attestations, and the immutable GHCR runtime image signature,
-   CycloneDX SBOM attestation and SLSA provenance.
+   CycloneDX SBOM attestation and SLSA provenance. This receiver pins Cosign
+   v2.5.2, matching the installer pin and the adapter release pipeline's legacy
+   `.sig`/`.att` runtime image signature format.
 3. Reads the helper version, canonical URL, tarball digest, source commit,
    bundle digest, key identity and installed inventory from the verified
    adapter manifest and `versions.txt`, rejecting mixed helper/image material.
@@ -112,14 +114,16 @@ with cancellation disabled, it:
 A new helper is never promoted directly into provisioning by itself; it arrives
 only with the adapter/runtime image release whose lock and installed inventory
 contain that exact helper. For initial coordinated staging only, the verified
-unpublished adapter draft and a read-only GHCR credential may be used (set the
-optional `GHCR_READ_TOKEN` secret; the lock still records only the final
+unpublished adapter draft may be used (the lock still records only the final
 canonical public URLs and exact digests). Mirrors are never recorded in the
 lock. The receiver token requests `contents: write`, `pull-requests: write` and
 `attestations: read` for the scoped `reytech-release-automation` App; the
 App installation must grant **Attestations: Read** (the adapter receiver needs
-the same permission). If the GHCR package is private during staging, supply the
-read-only credential; later releases use the public package.
+the same permission). While the GHCR package is private during staging, the
+promotion job reads the immutable image with its own `GITHUB_TOKEN`
+(`packages: read`); add `paperclip-provisioning` with **Read** under the
+package's **Manage Actions access** (no PAT or extra secret is needed). Later
+releases use the public package.
 
 ## Required checks for dependency pull requests
 

@@ -1,0 +1,1 @@
+{"architecture":"","created":"0001-01-01T00:00:00Z","history":[{"created":"0001-01-01T00:00:00Z"},{"created":"0001-01-01T00:00:00Z"}],"os":"","rootfs":{"type":"layers","diff_ids":["sha256:894b08b7165069241443cc712b560824007cfc6973c032aa701c81b75b95ba26","sha256:d09deed4f02e88ac85e2c40ba24883f0d7f3f4ac2f66b0eb98117be6f3473642"]},"config":{}}

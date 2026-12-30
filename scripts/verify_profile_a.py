@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only verification of signed-JWT clients and Profile-A access tokens."""
-import argparse, base64, json, os, pwd, re, stat, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid, yaml
+import http.client as http_client
+import argparse, base64, json, os, pwd, re, ssl, stat, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid, yaml
 
 SAFE_AGENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -79,9 +80,124 @@ def validate_payload(payload, exp):
     roles = (payload.get("realm_access") or {}).get("roles") if isinstance(payload.get("realm_access"), dict) else None
     if not isinstance(roles, list) or exp["executor_role"] not in roles:
         errors.append("EXECUTOR_ROLE_MISSING")
+    for required_role in exp.get("roles", []):
+        if not isinstance(roles, list) or required_role not in roles:
+            errors.append("ROLE_MISSING")
     if find_forbidden(payload):
         errors.append("FORBIDDEN_CLAIM")
     return errors
+
+def validate_integration_config(bridge, opencode, *, expected_target, expected_agent_id, expected_client_id):
+    """Validate helper bridge.json and OpenCode MCP config for one enrolled agent.
+
+    Returns a list of error codes grouped by surface (``bridge_*`` or
+    ``opencode_*``) so callers can fail closed on either integration defect.
+    """
+    errors = []
+    if not isinstance(bridge, dict):
+        return ["bridge_not_object"]
+    for key in (
+        "issuer", "tokenEndpoint", "clientId", "agentId", "kid",
+        "privateKeyPath", "jwksFile", "gatewayUrl",
+    ):
+        if not isinstance(bridge.get(key), str) or not bridge.get(key):
+            errors.append(f"bridge_missing_{key}")
+    if bridge.get("clientId") != expected_client_id:
+        errors.append("bridge_client_id_mismatch")
+    if bridge.get("agentId") != expected_agent_id:
+        errors.append("bridge_agent_id_mismatch")
+    if bridge.get("target") != expected_target:
+        errors.append("bridge_target_mismatch")
+    if bridge.get("privateKeyPath") != "/run/paperclip/secrets/private-key.pem":
+        errors.append("bridge_private_key_path_mismatch")
+    if bridge.get("jwksFile") != "/run/paperclip/config/realm-jwks.json":
+        errors.append("bridge_jwks_path_mismatch")
+
+    identity = bridge.get("identity")
+    if not isinstance(identity, dict):
+        errors.append("bridge_identity_invalid")
+        identity = {}
+    targets = identity.get("serviceTargets")
+    if not isinstance(targets, list) or not targets:
+        errors.append("bridge_service_targets_missing")
+        targets = []
+    target_map = {}
+    for target in targets:
+        if not isinstance(target, dict):
+            errors.append("bridge_service_target_invalid")
+            continue
+        name = target.get("name")
+        if not isinstance(name, str) or not name:
+            errors.append("bridge_service_target_name_missing")
+            continue
+        permissions = target.get("permissions")
+        if not isinstance(permissions, list) or not permissions or not all(
+            isinstance(permission, str) and permission for permission in permissions
+        ):
+            errors.append(f"bridge_target_{name}_permissions_invalid")
+            permissions = []
+        for field in ("serviceAudience", "scope", "executionServiceClient"):
+            if not isinstance(target.get(field), str) or not target.get(field):
+                errors.append(f"bridge_target_{name}_missing_{field}")
+        target_map[name] = set(permissions)
+    if expected_target not in target_map:
+        errors.append("bridge_expected_target_missing")
+
+    rules = identity.get("toolRules")
+    if not isinstance(rules, list) or not rules:
+        errors.append("bridge_tool_rules_empty")
+        rules = []
+    seen_rules = set()
+    target_has_rule = set()
+    for rule in rules:
+        if not isinstance(rule, dict):
+            errors.append("bridge_tool_rule_invalid")
+            continue
+        target = rule.get("target")
+        tool = rule.get("tool")
+        permission = rule.get("permission")
+        if not all(isinstance(value, str) and value for value in (target, tool, permission)):
+            errors.append("bridge_tool_rule_field_missing")
+            continue
+        if target not in target_map:
+            errors.append(f"bridge_tool_rule_unknown_target_{target}")
+        elif permission not in target_map[target]:
+            errors.append(f"bridge_tool_rule_unmapped_permission_{target}_{tool}")
+        key = (target, tool)
+        if key in seen_rules:
+            errors.append(f"bridge_tool_rule_duplicate_{target}_{tool}")
+        seen_rules.add(key)
+        target_has_rule.add(target)
+    if expected_target not in target_has_rule:
+        errors.append("bridge_expected_target_tool_rule_missing")
+
+    if not isinstance(opencode, dict):
+        errors.append("opencode_not_object")
+        return errors
+    mcp = opencode.get("mcp")
+    entry = mcp.get("agentgateway") if isinstance(mcp, dict) else None
+    if not isinstance(entry, dict):
+        errors.append("opencode_mcp_agentgateway_missing")
+        return errors
+    if entry.get("enabled") is not True or entry.get("type") != "local":
+        errors.append("opencode_mcp_agentgateway_disabled")
+    command = entry.get("command")
+    if not (
+        isinstance(command, list)
+        and command
+        and all(isinstance(part, str) for part in command)
+        and any(part.endswith("/keycloak-mcp-bridge.js") for part in command)
+    ):
+        errors.append("opencode_mcp_agentgateway_command_invalid")
+    environment = entry.get("environment")
+    if not (
+        isinstance(environment, dict)
+        and isinstance(environment.get("KEYCLOAK_MCP_CONFIG"), str)
+        and environment["KEYCLOAK_MCP_CONFIG"].startswith("/run/paperclip/config/")
+    ):
+        errors.append("opencode_mcp_agentgateway_env_invalid")
+    return errors
+
 
 def self_test():
     now = 1800000000
@@ -125,6 +241,51 @@ def self_test():
     expect("scope_extra", lambda p: p.__setitem__("scope", "target:echo extra"))
     expect("lifetime_121", lambda p: p.__setitem__("exp", now + 121))
     expect("executor_missing", lambda p: p.__setitem__("realm_access", {"roles": []}))
+    bridge = {
+        "issuer": exp["issuer"],
+        "tokenEndpoint": exp["issuer"] + "/protocol/openid-connect/token",
+        "clientId": exp["client_id"],
+        "agentId": exp["agent_id"],
+        "kid": "kid-1",
+        "privateKeyPath": "/run/paperclip/secrets/private-key.pem",
+        "jwksFile": "/run/paperclip/config/realm-jwks.json",
+        "gatewayUrl": "https://gateway.example/mcp",
+        "target": "echo",
+        "identity": {
+            "clientIdPrefix": "pc-agent-",
+            "claimNamespace": "paperclip",
+            "gatewayAudience": "agentgateway",
+            "executorRole": "executor",
+            "serviceTargets": [{
+                "name": "echo",
+                "serviceAudience": "svc-echo",
+                "scope": "target:echo",
+                "executionServiceClient": "svc-echo-client",
+                "permissions": ["echo.read"],
+            }],
+            "toolRules": [{"target": "echo", "tool": "echo", "permission": "echo.read"}],
+        },
+    }
+    opencode = {"mcp": {"agentgateway": {
+        "type": "local",
+        "command": ["node", "/opt/keycloak-mcp-helper/dist/bin/keycloak-mcp-bridge.js"],
+        "environment": {"KEYCLOAK_MCP_CONFIG": "/run/paperclip/config/bridge.json"},
+        "enabled": True,
+    }}}
+    ctx = {"expected_target": "echo", "expected_agent_id": "alpha1", "expected_client_id": "pc-agent-alpha1"}
+    if validate_integration_config(bridge, opencode, **ctx):
+        raise SystemExit("self-test failed: valid integration config rejected")
+    bad_bridge = json.loads(json.dumps(bridge))
+    bad_bridge["identity"]["serviceTargets"][0].pop("executionServiceClient")
+    if not any(e.startswith("bridge_") for e in validate_integration_config(bad_bridge, opencode, **ctx)):
+        raise SystemExit("self-test failed: missing executionServiceClient accepted")
+    bad_bridge = json.loads(json.dumps(bridge))
+    bad_bridge["identity"]["toolRules"] = []
+    if "bridge_tool_rules_empty" not in validate_integration_config(bad_bridge, opencode, **ctx):
+        raise SystemExit("self-test failed: empty toolRules accepted")
+    bad_opencode = {"mcp": {}}
+    if not any(e.startswith("opencode_") for e in validate_integration_config(bridge, bad_opencode, **ctx)):
+        raise SystemExit("self-test failed: missing MCP entry accepted")
     print("profile_a_self_test=pass")
 
 def http(url, method="GET", token=None, data=None):
@@ -181,10 +342,43 @@ def craft_expired_token(fresh_token, key_path, exp):
     ).stdout
     return signing_input + "." + b64u_enc(signature)
 
-def gateway_mcp_initialize(gateway_url, token, staging, ca_file):
-    parsed = urllib.parse.urlparse(gateway_url)
+class _PinnedHTTPSConnection(http_client.HTTPSConnection):
+    def __init__(self, connect_host, port, *, server_hostname, **kwargs):
+        super().__init__(connect_host, port, **kwargs)
+        self._server_hostname = server_hostname
+
+    def connect(self):
+        http_client.HTTPConnection.connect(self)
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=self._server_hostname)
+
+def _post_pinned(url, body, headers, staging, ca_file, timeout=20):
+    parsed = urllib.parse.urlparse(url)
     host = parsed.hostname
+    if not host:
+        raise ValueError("URL missing host")
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("unsupported URL scheme")
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    target = urllib.parse.urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
+    default_port = 443 if parsed.scheme == "https" else 80
+    request_headers = dict(headers)
+    request_headers["Host"] = host if port == default_port else f"{host}:{port}"
+    if parsed.scheme == "https":
+        context = ssl.create_default_context(cafile=ca_file if staging else None)
+        conn = _PinnedHTTPSConnection(
+            "127.0.0.1", port, server_hostname=host, timeout=timeout, context=context,
+        )
+    else:
+        conn = http_client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        conn.request("POST", target, body=body, headers=request_headers)
+        response = conn.getresponse()
+        text = response.read().decode("utf-8", errors="replace")
+        return response.status, text
+    finally:
+        conn.close()
+
+def gateway_mcp_initialize(gateway_url, token, staging, ca_file):
     payload = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -195,53 +389,52 @@ def gateway_mcp_initialize(gateway_url, token, staging, ca_file):
             "clientInfo": {"name": "verify-profile-a", "version": "0"},
         },
     }
-    args = [
-        "curl", "-sS", "--max-time", "20",
-        "--resolve", f"{host}:{port}:127.0.0.1",
-        "-w", "\n%{http_code}", "-X", "POST", gateway_url,
-        "-H", "content-type: application/json",
-        "-H", "accept: application/json, text/event-stream",
-        "-H", "Authorization: Bearer " + token,
-        "--data-binary", json.dumps(payload, separators=(",", ":")),
-    ]
-    if staging:
-        args += ["--cacert", ca_file]
-    result = subprocess.run(args, capture_output=True, text=True)
-    if result.returncode != 0:
-        return None, result.stderr[:200]
-    body, _, code = result.stdout.rpartition("\n")
-    return (int(code) if code.isdigit() else None), body[:200]
+    headers = {
+        "content-type": "application/json",
+        "accept": "application/json, text/event-stream",
+        "Authorization": "Bearer " + token,
+    }
+    try:
+        code, body = _post_pinned(
+            gateway_url,
+            json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+            headers,
+            staging,
+            ca_file,
+        )
+    except Exception as exc:
+        return None, str(exc)[:200]
+    return code, body[:200]
 
 def token_request(token_url, assertion, scope, staging, ca_file):
-    parsed = urllib.parse.urlparse(token_url)
-    args = [
-        "curl", "-sS", "--max-time", "20",
-        "--resolve", f"{parsed.hostname}:443:127.0.0.1",
-        "-w", "\n%{http_code}", "-X", "POST", token_url,
-        "--data-urlencode", "grant_type=client_credentials",
-        "--data-urlencode", "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-        "--data-urlencode", "client_assertion=" + assertion,
+    fields = [
+        ("grant_type", "client_credentials"),
+        ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
+        ("client_assertion", assertion),
     ]
     if scope is not None:
-        args += ["--data-urlencode", "scope=" + scope]
-    if staging:
-        args += ["--cacert", ca_file]
-    out = subprocess.run(args, capture_output=True, text=True)
-    if out.returncode != 0:
-        return None, {"curl_error": out.stderr[:300]}
-    body, _, code = out.stdout.rpartition("\n")
+        fields.append(("scope", scope))
+    body = urllib.parse.urlencode(fields).encode("utf-8")
+    headers = {"content-type": "application/x-www-form-urlencoded"}
     try:
-        return int(code), json.loads(body) if body else None
+        code, raw = _post_pinned(token_url, body, headers, staging, ca_file)
+    except Exception as exc:
+        return None, {"http_error": str(exc)[:300]}
+    try:
+        return code, json.loads(raw) if raw else None
     except ValueError:
-        return int(code) if code.isdigit() else None, body[:300]
+        return code, raw[:300]
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--self-test", action="store_true")
-    p.add_argument("--lock")
+    lock_group = p.add_mutually_exclusive_group()
+    lock_group.add_argument("--lock")
+    lock_group.add_argument("--lock-b64")
     p.add_argument("--keycloak-admin-url", default="http://127.0.0.1:8081")
     p.add_argument("--keycloak-public-url")
     p.add_argument("--realm", default="paperclip")
+    p.add_argument("--realms-b64")
     p.add_argument("--admin-user", default="admin")
     p.add_argument("--initial-agents")
     p.add_argument("--agent-map", default="")
@@ -257,8 +450,19 @@ def main():
         self_test()
         return
     staging = a.letsencrypt_environment == "staging"
-    identity_blob = json.loads(base64.b64decode(a.identity_b64))
-    agent_identity = identity_blob.get("agent_identity", identity_blob)
+    if a.realms_b64:
+        model = json.loads(base64.b64decode(a.realms_b64).decode("utf-8"))
+        shared = model.get("shared", {})
+        realm_defs = {r["name"]: r for r in model.get("realms", []) if isinstance(r, dict)}
+    else:
+        model = None
+        shared = {}
+        realm_defs = {}
+    if a.identity_b64:
+        identity_blob = json.loads(base64.b64decode(a.identity_b64))
+        agent_identity = identity_blob.get("agent_identity", identity_blob)
+    else:
+        agent_identity = shared
     fail = []
 
     def check(name, cond):
@@ -273,7 +477,13 @@ def main():
         except OSError:
             return False
 
-    check("realm_jwks_mode_0644", mode_ok(os.path.join(a.runtime_dir, "config", "realm-jwks.json"), 0o644))
+    realm_names = sorted(realm_defs) if realm_defs else [a.realm]
+    for realm_name in realm_names:
+        check(f"realm_{realm_name}_jwks_mode_0644", mode_ok(
+            os.path.join(a.runtime_dir, "config", "realms", realm_name, "realm-jwks.json"), 0o644
+        ))
+    if model is None or model.get("legacy", False):
+        check("realm_jwks_mode_0644", mode_ok(os.path.join(a.runtime_dir, "config", "realm-jwks.json"), 0o644))
     if staging:
         check("staging_ca_mode_0644", mode_ok(os.path.join(a.runtime_dir, "config", "staging-ca-roots.pem"), 0o644))
 
@@ -299,6 +509,8 @@ def main():
 
     with open(a.initial_agents, encoding="utf-8") as fh:
         agents = json.load(fh)
+    if model is not None and model.get("agents"):
+        agents = model["agents"]
     agent_map = {}
     if a.agent_map:
         try:
@@ -327,19 +539,22 @@ def main():
     })
     admin = tok.get("access_token") if isinstance(tok, dict) else None
     check("kc_admin_token", st == 200 and bool(admin))
-    issuer = a.keycloak_public_url.rstrip("/") + "/realms/" + a.realm
-    token_url = issuer + "/protocol/openid-connect/token"
-    executor = agent_identity["executor_role"]
-    prefix = agent_identity["client_id_prefix"]
-
     for spec in agents:
         aid = spec["agent_id"]
+        realm = spec.get("realm") or a.realm
+        realm_identity = spec.get("identity") if isinstance(spec.get("identity"), dict) else agent_identity
+        issuer = a.keycloak_public_url.rstrip("/") + "/realms/" + realm
+        token_url = issuer + "/protocol/openid-connect/token"
+        executor = realm_identity["executor_role"]
+        prefix = realm_identity["client_id_prefix"]
+        expected_roles = spec.get("roles") or [executor]
         target_name = spec["target"]
-        matches = [t for t in agent_identity["service_targets"] if t["name"] == target_name]
+        matches = [t for t in realm_identity["service_targets"] if t["name"] == target_name]
         check(f"{aid}_target_defined", len(matches) == 1)
         if not matches:
             continue
         tdef = matches[0]
+        expected_permissions = spec.get("permissions") if "permissions" in spec else tdef.get("permissions", [])
         client_id = prefix + aid
         stage_entry = agent_map.get(aid) if isinstance(agent_map, dict) else None
         stage_id = str(stage_entry.get("paperclip_agent_id", "")).strip() if isinstance(stage_entry, dict) else ""
@@ -352,6 +567,37 @@ def main():
         check(f"{aid}_private_key_mode_0600", mode_ok(key_file, 0o600, svc_uid))
         for fname in ("realm-jwks.json", "public-key.pem", "kid.txt", "bridge.json", "opencode.json"):
             check(f"{aid}_config_{fname}_mode_0644", mode_ok(os.path.join(adir, "config", fname), 0o644))
+        try:
+            with open(os.path.join(adir, "config", "bridge.json"), encoding="utf-8") as fh:
+                bridge_doc = json.load(fh)
+            with open(os.path.join(adir, "config", "opencode.json"), encoding="utf-8") as fh:
+                opencode_doc = json.load(fh)
+            integration_errors = validate_integration_config(
+                bridge_doc,
+                opencode_doc,
+                expected_target=target_name,
+                expected_agent_id=aid,
+                expected_client_id=prefix + aid,
+            )
+        except (OSError, ValueError):
+            integration_errors = ["bridge_or_opencode_unreadable"]
+        bridge_realm_checks = (
+            isinstance(bridge_doc, dict)
+            and bridge_doc.get("issuer") == issuer
+            and bridge_doc.get("tokenEndpoint") == token_url
+            and bridge_doc.get("identity", {}).get("executorRole") == executor
+        )
+        realm_jwks_path = os.path.join(a.runtime_dir, "config", "realms", realm, "realm-jwks.json")
+        agent_jwks_path = os.path.join(adir, "config", "realm-jwks.json")
+        try:
+            bridge_realm_checks = bridge_realm_checks and (
+                open(realm_jwks_path, encoding="utf-8").read() == open(agent_jwks_path, encoding="utf-8").read()
+            )
+        except OSError:
+            bridge_realm_checks = False
+        check(f"{aid}_bridge_realm_issuer_and_jwks", bridge_realm_checks)
+        check(f"{aid}_bridge_config_schema", not [e for e in integration_errors if e.startswith("bridge_")])
+        check(f"{aid}_opencode_mcp_agentgateway", not [e for e in integration_errors if e.startswith("opencode_")])
         if staging:
             check(f"{aid}_staging_ca_mode_0644", mode_ok(os.path.join(adir, "config", "staging-ca-roots.pem"), 0o644))
         kid = open(kid_file, encoding="utf-8").read().strip() if os.path.exists(kid_file) else ""
@@ -368,7 +614,7 @@ def main():
                     return r.status, json.loads(r.read().decode())
             except urllib.error.HTTPError as e:
                 return e.code, None
-        st, clients = kget(f"/admin/realms/{a.realm}/clients?clientId={urllib.parse.quote(client_id)}")
+        st, clients = kget(f"/admin/realms/{realm}/clients?clientId={urllib.parse.quote(client_id)}")
         match = [c for c in (clients or []) if c.get("clientId") == client_id]
         check(f"{aid}_client_present_once", st == 200 and len(match) == 1)
         if not match:
@@ -398,33 +644,36 @@ def main():
         svc = by_name.get("profile-a-service-audience", {})
         role = by_name.get("profile-a-executor-role", {})
         ns = by_name.get("profile-a-namespace", {})
-        check(f"{aid}_gateway_audience_mapper", (gw.get("config") or {}).get("included.custom.audience") == agent_identity["gateway_audience"])
+        check(f"{aid}_gateway_audience_mapper", (gw.get("config") or {}).get("included.custom.audience") == realm_identity["gateway_audience"])
         check(f"{aid}_service_audience_mapper", (svc.get("config") or {}).get("included.custom.audience") == tdef["serviceAudience"])
         check(f"{aid}_executor_role_mapper", (role.get("config") or {}).get("claim.name") == "realm_access.roles")
         try:
             ns_value = json.loads((ns.get("config") or {}).get("claim.value", "{}"))
         except ValueError:
             ns_value = {}
-        check(f"{aid}_namespace_mapper", (ns.get("config") or {}).get("claim.name") == agent_identity["claim_namespace"]
+        check(f"{aid}_namespace_mapper", (ns.get("config") or {}).get("claim.name") == realm_identity["claim_namespace"]
               and (ns.get("config") or {}).get("jsonType.label") == "JSON"
-              and ns_value == {"agent_id": aid, "targets": [target_name], "permissions": tdef.get("permissions", [])})
+              and ns_value == {"agent_id": aid, "targets": [target_name], "permissions": expected_permissions})
         check(f"{aid}_target_scope_optional", tdef["scope"] in (c.get("optionalClientScopes") or []))
         check(f"{aid}_default_scopes_cleared", set(c.get("defaultClientScopes") or []) <= {"service_account"})
         # verify target client scope exists
-        st_scopes, scopes = kget(f"/admin/realms/{a.realm}/client-scopes")
+        st_scopes, scopes = kget(f"/admin/realms/{realm}/client-scopes")
         check(f"{aid}_target_scope_exists", any(s.get("name") == tdef["scope"] and s.get("protocol") == "openid-connect" for s in (scopes or [])))
         # service account executor role mapping
-        st_sa, sa = kget(f"/admin/realms/{a.realm}/clients/{c['id']}/service-account-user")
+        st_sa, sa = kget(f"/admin/realms/{realm}/clients/{c['id']}/service-account-user")
         sa_id = sa.get("id") if isinstance(sa, dict) else None
-        st_rm, rms = kget(f"/admin/realms/{a.realm}/users/{sa_id}/role-mappings/realm") if sa_id else (0, None)
-        check(f"{aid}_service_account_executor_role", st_sa == 200 and any(r.get("name") == executor for r in (rms or [])))
+        st_rm, rms = kget(f"/admin/realms/{realm}/users/{sa_id}/role-mappings/realm") if sa_id else (0, None)
+        assigned_names = {r.get("name") for r in (rms or []) if isinstance(r, dict)}
+        check(f"{aid}_service_account_executor_role", st_sa == 200 and executor in assigned_names)
+        check(f"{aid}_service_account_roles", st_sa == 200 and set(expected_roles) <= assigned_names)
 
         expected = {
             "issuer": issuer, "agent_id": aid, "client_id": client_id,
-            "gateway_audience": agent_identity["gateway_audience"],
+            "gateway_audience": realm_identity["gateway_audience"],
             "service_audience": tdef["serviceAudience"], "scope": tdef["scope"],
-            "target": target_name, "permissions": tdef.get("permissions", []),
-            "executor_role": executor, "claim_namespace": agent_identity["claim_namespace"],
+            "target": target_name, "permissions": expected_permissions,
+            "executor_role": executor, "roles": expected_roles,
+            "claim_namespace": realm_identity["claim_namespace"],
         }
         now = int(time.time())
         good = build_assertion(key_file, kid, client_id, token_url, now)
