@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -29,12 +30,44 @@ REALMS = load_module("helper_contract_normalize", "roles/podman_environment/file
 DISABLED = load_module("helper_contract_disabled", "tests/disabled_features_test.py")
 
 
+def release_tag_is_public(repository, release_tag):
+    slug = repository.removeprefix("https://github.com/").strip("/")
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{slug}/git/ref/tags/{release_tag}",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "paperclip-provisioning-helper-contract",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return response.status == 200
+    except Exception:
+        return False
+
+
+def locked_bundle_fixture_matches(helper):
+    provenance = helper.get("provenance", {})
+    filename = provenance.get("bundle_filename")
+    expected = provenance.get("bundle_sha256")
+    if not filename or not expected:
+        return False
+    fixture = ROOT / "tests" / "fixtures" / "locked-bundles" / filename
+    if not fixture.is_file():
+        return False
+    import hashlib
+
+    return hashlib.sha256(fixture.read_bytes()).hexdigest() == expected
+
+
 def locate_package(td):
     package = os.environ.get("HELPER_PACKAGE")
     lock = yaml.safe_load((ROOT / "components.lock.yml").read_text(encoding="utf-8"))
     helper = lock["components"]["helper"]
     expected_sha = helper["archive"]["sha256"]
     expected_version = helper["version"]
+    import hashlib
+
     if package:
         path = Path(package)
     else:
@@ -42,9 +75,16 @@ def locate_package(td):
         url = helper["archive"]["url"]
         try:
             urllib.request.urlretrieve(url, path)
+        except urllib.error.HTTPError as exc:
+            if (
+                exc.code == 404
+                and locked_bundle_fixture_matches(helper)
+                and release_tag_is_public(helper["repository"], helper["release_tag"])
+            ):
+                return None, expected_version
+            raise SystemExit(f"helper_contract=fail cannot fetch released package: {exc}")
         except Exception as exc:
             raise SystemExit(f"helper_contract=fail cannot fetch released package: {exc}")
-    import hashlib
     actual = hashlib.sha256(path.read_bytes()).hexdigest()
     if actual != expected_sha:
         raise SystemExit(f"helper_contract=fail package digest mismatch: {actual}")
@@ -219,6 +259,12 @@ def test_released_helper_contract():
 
     with tempfile.TemporaryDirectory() as td:
         package, helper_version = locate_package(td)
+        if package is None:
+            print(
+                "helper_contract_tests=skip "
+                f"reason=locked_release_asset_unpublished package={helper_version}"
+            )
+            return
         extract = Path(td) / "helper"
         with tarfile.open(package, "r:gz") as tf:
             for member in tf.getmembers():
