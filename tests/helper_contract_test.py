@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Contract tests consuming the exact released keycloak-mcp-helper v1.0.1 package."""
+"""Contract tests consuming the exact locked keycloak-mcp-helper package."""
 import base64
 import importlib.util
 import json
@@ -32,12 +32,14 @@ DISABLED = load_module("helper_contract_disabled", "tests/disabled_features_test
 def locate_package(td):
     package = os.environ.get("HELPER_PACKAGE")
     lock = yaml.safe_load((ROOT / "components.lock.yml").read_text(encoding="utf-8"))
-    expected_sha = lock["components"]["helper"]["archive"]["sha256"]
+    helper = lock["components"]["helper"]
+    expected_sha = helper["archive"]["sha256"]
+    expected_version = helper["version"]
     if package:
         path = Path(package)
     else:
-        path = Path(td) / Path(lock["components"]["helper"]["archive"]["filename"])
-        url = lock["components"]["helper"]["archive"]["url"]
+        path = Path(td) / Path(helper["archive"]["filename"])
+        url = helper["archive"]["url"]
         try:
             urllib.request.urlretrieve(url, path)
         except Exception as exc:
@@ -46,7 +48,7 @@ def locate_package(td):
     actual = hashlib.sha256(path.read_bytes()).hexdigest()
     if actual != expected_sha:
         raise SystemExit(f"helper_contract=fail package digest mismatch: {actual}")
-    return path
+    return path, expected_version
 
 
 NODE_SCRIPT = r'''
@@ -216,7 +218,7 @@ def test_released_helper_contract():
         configs.append(config)
 
     with tempfile.TemporaryDirectory() as td:
-        package = locate_package(td)
+        package, helper_version = locate_package(td)
         extract = Path(td) / "helper"
         with tarfile.open(package, "r:gz") as tf:
             for member in tf.getmembers():
@@ -225,7 +227,7 @@ def test_released_helper_contract():
             tf.extractall(extract)
         pkg_root = extract / "package"
         pkg = json.loads((pkg_root / "package.json").read_text(encoding="utf-8"))
-        assert pkg["version"] == "1.0.1", pkg["version"]
+        assert pkg["version"] == helper_version, pkg["version"]
         assert (pkg_root / "dist/bin/keycloak-mcp-bridge.js").is_file()
         fixture = Path(td) / "fixture.json"
         fixture.write_text(json.dumps({"configs": configs}), encoding="utf-8")
@@ -239,7 +241,7 @@ def test_released_helper_contract():
         )
         assert result.returncode == 0, (result.stdout, result.stderr)
         assert "helper_contract_node=pass" in result.stdout
-    print("helper_contract_tests=pass package=1.0.1")
+    print(f"helper_contract_tests=pass package={helper_version}")
 
 
 def main():

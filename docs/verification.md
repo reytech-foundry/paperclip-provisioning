@@ -32,8 +32,8 @@ The host-free suite includes:
   fake-upstream routing, model-list filtering, streaming/tool-call shapes,
   denial before provider calls, negative claims, multi-realm isolation and
   failure injection without fallback.
-- `tests/helper_contract_test.py` — consumes the exact released
-  `keycloak-mcp-helper` v1.0.1 package tarball (checksum verified from
+- `tests/helper_contract_test.py` — consumes the exact locked
+  `keycloak-mcp-helper` package tarball (checksum and version verified from
   `components.lock.yml`; set `HELPER_PACKAGE` to an already downloaded verified
   tarball to run offline). It parses rendered bridge configurations with the
   released helper, accepts additional non-execution roles, enforces the

@@ -256,17 +256,24 @@ jobs:
           set -euo pipefail
           helper_tag="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["helper"]["release_tag"])' "$WORK/verified.json")"
           helper_bundle="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["helper"]["bundle_filename"])' "$WORK/verified.json")"
+          helper_archive="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["helper"]["archive_filename"])' "$WORK/verified.json")"
           mkdir -p "$WORK/helper-assets"
           gh release download "$helper_tag" \
             --repo reytech-foundry/keycloak-mcp-helper \
             --dir "$WORK/helper-assets" --pattern "$helper_bundle"
+          gh release download "$helper_tag" \
+            --repo reytech-foundry/keycloak-mcp-helper \
+            --dir "$WORK/helper-assets" --pattern "$helper_archive"
           python3 .github/scripts/provisioning_release.py sync-bundle-fixtures \
             --repo-root . --verified "$WORK/verified.json" \
             --adapter-assets "$ASSETS_DIR" --helper-assets "$WORK/helper-assets"
 
       - name: Run provisioning host-free, release and extracted-archive checks on the synchronized tree
+        env:
+          WORK: ${{ steps.release.outputs.WORK }}
         run: |
           set -euo pipefail
+          export HELPER_PACKAGE="$WORK/helper-assets/$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["helper"]["archive_filename"])' "$WORK/verified.json")"
           sh tests/run-host-free.sh
           python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
           tag="$(python3 -c 'import yaml; print(yaml.safe_load(open("components.lock.yml"))["release"])')"
