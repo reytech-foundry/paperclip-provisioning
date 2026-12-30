@@ -90,6 +90,7 @@ jobs:
           repositories: |
             paperclip-podman-adapter
             paperclip-provisioning
+            keycloak-mcp-helper
           permission-contents: write
           permission-pull-requests: write
           permission-attestations: read
@@ -246,6 +247,23 @@ jobs:
           cp components.lock.yml "$WORK/after-lock.yml"
           python3 roles/podman_environment/files/validate_lock.py components.lock.yml
 
+      - name: Synchronize locked bundle fixtures from the verified release bundles
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          WORK: ${{ steps.release.outputs.WORK }}
+          ASSETS_DIR: ${{ steps.release.outputs.ASSETS_DIR }}
+        run: |
+          set -euo pipefail
+          helper_tag="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["helper"]["release_tag"])' "$WORK/verified.json")"
+          helper_bundle="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["helper"]["bundle_filename"])' "$WORK/verified.json")"
+          mkdir -p "$WORK/helper-assets"
+          gh release download "$helper_tag" \
+            --repo reytech-foundry/keycloak-mcp-helper \
+            --dir "$WORK/helper-assets" --pattern "$helper_bundle"
+          python3 .github/scripts/provisioning_release.py sync-bundle-fixtures \
+            --repo-root . --verified "$WORK/verified.json" \
+            --adapter-assets "$ASSETS_DIR" --helper-assets "$WORK/helper-assets"
+
       - name: Run provisioning host-free, release and extracted-archive checks on the synchronized tree
         run: |
           set -euo pipefail
@@ -263,7 +281,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          if git diff --quiet -- components.lock.yml; then
+          if git diff --quiet -- components.lock.yml tests/fixtures/locked-bundles; then
             echo "adapter ${VERSION} and its matching helper are already synchronized in the reviewed lock; no PR change"
             exit 0
           fi
@@ -273,7 +291,7 @@ jobs:
           git config user.email "reytech-release-automation[bot]@users.noreply.github.com"
           git config --local credential.helper '!f() { echo username=x-access-token; echo password=$GH_TOKEN; }; f'
           base_sha="$(git rev-parse HEAD)"
-          git add components.lock.yml
+          git add components.lock.yml tests/fixtures/locked-bundles
           git commit -m "$title"
           head_sha="$(git rev-parse HEAD)"
           existing="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --json number,headRefName,url --limit 100 \
