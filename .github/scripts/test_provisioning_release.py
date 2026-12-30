@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import base64
 import copy
 import hashlib
 import io
@@ -386,6 +387,46 @@ class AdapterPromotionTests(unittest.TestCase):
             self.assertIn("## Before / after", body)
             self.assertIn("No auto-merge", body)
             self.assertIn("fix(components): promote adapter 1.1.0 and helper 1.1.0", body)
+            self.assertIn("tests/fixtures/locked-bundles/", body)
+
+    def test_sync_locked_bundle_fixtures(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            repo = make_mini_repo(tmp)
+            lock = pr.load_lock(repo)
+            def bundle_bytes(seed: bytes) -> bytes:
+                payload = base64.b64encode((seed * 72)[:72]).decode()
+                data = json.dumps({"base64Signature": payload}, separators=(",", ":")).encode()
+                self.assertEqual(len(data), 118)
+                return data
+
+            verified = make_verified(repo)
+            adapter_bundle = bundle_bytes(b"A")
+            helper_bundle = bundle_bytes(b"B")
+            verified["adapter"]["bundle_sha256"] = hashlib.sha256(adapter_bundle).hexdigest()
+            verified["helper"]["bundle_sha256"] = hashlib.sha256(helper_bundle).hexdigest()
+            adapter_assets = tmp / "adapter-assets"
+            helper_assets = tmp / "helper-assets"
+            adapter_assets.mkdir()
+            helper_assets.mkdir()
+            (adapter_assets / verified["adapter"]["bundle_filename"]).write_bytes(adapter_bundle)
+            (helper_assets / verified["helper"]["bundle_filename"]).write_bytes(helper_bundle)
+            lock["components"]["adapter"]["provenance"]["bundle_filename"] = verified["adapter"]["bundle_filename"]
+            lock["components"]["adapter"]["provenance"]["bundle_sha256"] = verified["adapter"]["bundle_sha256"]
+            lock["components"]["helper"]["provenance"]["bundle_filename"] = verified["helper"]["bundle_filename"]
+            lock["components"]["helper"]["provenance"]["bundle_sha256"] = verified["helper"]["bundle_sha256"]
+            (repo / "components.lock.yml").write_text(pr.render_lock(lock), encoding="utf-8")
+
+            synced = pr.sync_locked_bundle_fixtures(repo, verified, adapter_assets, helper_assets)
+            self.assertEqual(sorted(synced), sorted([verified["adapter"]["bundle_filename"], verified["helper"]["bundle_filename"]]))
+            fixtures = repo / "tests/fixtures/locked-bundles"
+            self.assertEqual((fixtures / verified["adapter"]["bundle_filename"]).read_bytes(), adapter_bundle)
+            self.assertEqual((fixtures / verified["helper"]["bundle_filename"]).read_bytes(), helper_bundle)
+            self.assertEqual(pr.sync_locked_bundle_fixtures(repo, verified, adapter_assets, helper_assets), [])
+
+            (adapter_assets / verified["adapter"]["bundle_filename"]).write_bytes(b"tampered")
+            with self.assertRaises(pr.ToolError):
+                pr.sync_locked_bundle_fixtures(repo, verified, adapter_assets, helper_assets)
 
 
 class CosignPinConsistencyTests(unittest.TestCase):

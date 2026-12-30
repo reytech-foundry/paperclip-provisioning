@@ -905,6 +905,48 @@ def command_update_lock(args):
     print("lock_updated=true")
 
 
+def sync_locked_bundle_fixtures(root: Path, verified: dict, adapter_assets: Path, helper_assets: Path):
+    lock = load_lock(root)
+    fixtures_dir = root / "tests/fixtures/locked-bundles"
+    fixtures_dir.mkdir(parents=True, exist_ok=True)
+    synced = []
+    for component, assets in (("adapter", adapter_assets), ("helper", helper_assets)):
+        prov = lock["components"][component]["provenance"]
+        name = prov["bundle_filename"]
+        source = Path(assets) / name
+        if not source.is_file():
+            raise ToolError(f"{component} release bundle fixture is missing: {source}")
+        data = source.read_bytes()
+        actual = hashlib.sha256(data).hexdigest()
+        if actual != prov["bundle_sha256"]:
+            raise ToolError(
+                f"{component} release bundle digest {actual} does not match lock {prov['bundle_sha256']}"
+            )
+        try:
+            doc = json.loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ToolError(f"{component} release bundle is not valid JSON: {exc}") from exc
+        if not isinstance(doc, dict) or set(doc) != {"base64Signature"}:
+            raise ToolError(f"{component} release bundle is not the expected legacy shape")
+        if len(data) != 118:
+            raise ToolError(f"{component} release bundle is not the expected 118 bytes")
+        destination = fixtures_dir / name
+        if not destination.is_file() or destination.read_bytes() != data:
+            destination.write_bytes(data)
+            synced.append(name)
+    return synced
+
+
+def command_sync_bundle_fixtures(args):
+    root = Path(args.repo_root)
+    verified = json.loads(Path(args.verified).read_text(encoding="utf-8"))
+    synced = sync_locked_bundle_fixtures(root, verified, Path(args.adapter_assets), Path(args.helper_assets))
+    if synced:
+        print("bundle_fixtures_updated=" + ",".join(synced))
+    else:
+        print("bundle_fixtures_unchanged=true")
+
+
 def render_pr_body(verified: dict, before_lock: dict, after_lock: dict, head_sha: str, base_sha: str, evidence: dict):
     a = verified["adapter"]
     h = verified["helper"]
@@ -948,6 +990,7 @@ def render_pr_body(verified: dict, before_lock: dict, after_lock: dict, head_sha
         "- Runtime image pulled by immutable digest and verified for tracked-key signature, CycloneDX SBOM attestation and SLSA provenance.",
         "- Adapter file provenance verified for the plugin archive, source archive, release manifest and versions metadata.",
         "- Helper and runtime image inventories match; mixed helper/image material fails closed.",
+        "- Locked bundle fixtures under `tests/fixtures/locked-bundles/` were synchronized from the verified adapter and helper release bundles and match the lock SHA-256 digests.",
         "",
         "## Before / after",
         "",
@@ -981,6 +1024,7 @@ def render_pr_body(verified: dict, before_lock: dict, after_lock: dict, head_sha
         "## Review checklist",
         "",
         "- [ ] `components.lock.yml` records canonical public URLs and exact verified digests for adapter, runtime image and matching helper.",
+        "- [ ] `tests/fixtures/locked-bundles/` contains the exact verified adapter and helper bundle bytes for the promoted versions.",
         "- [ ] Host-free, lint/syntax, lock tamper, deterministic/extracted-archive and scan checks passed on the PR head.",
         "- [ ] A person reviewed and merges this pull request; no release is published and no visibility changed.",
         "",
@@ -1112,6 +1156,13 @@ def main():
     p.add_argument("--repo-root", default=".")
     p.add_argument("--verified", required=True)
     p.set_defaults(func=command_update_lock)
+
+    p = sub.add_parser("sync-bundle-fixtures")
+    p.add_argument("--repo-root", default=".")
+    p.add_argument("--verified", required=True)
+    p.add_argument("--adapter-assets", required=True)
+    p.add_argument("--helper-assets", required=True)
+    p.set_defaults(func=command_sync_bundle_fixtures)
 
     p = sub.add_parser("sync-pr-body")
     p.add_argument("--verified", required=True)
