@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Host-free model-access identity contract tests (REYA-443)."""
+import base64
 import copy
 import importlib.util
 import json
+import os
+import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import yaml
@@ -369,25 +374,153 @@ def test_service_account_namespace_attribute_is_dynamic_and_idempotent():
     assert CLAIMS.apply_namespace_attribute(updated, agent)[1] is False
     assert "attributes" not in user or "paperclip_mcp_namespace" not in user["attributes"]
 
-    component = {
-        "id": "profile-id",
-        "config": {
-            "kc.user.profile.config": [
-                json.dumps({"attributes": [{"name": "username"}], "groups": []})
-            ]
-        },
+    default_profile = {
+        "attributes": [{"name": "username"}],
+        "groups": [{"name": "user-metadata"}],
+        "unmanagedAttributePolicy": "ENABLED",
     }
-    merged, changed = CLAIMS.merge_namespace_attribute_profile(component)
+    merged, changed = CLAIMS.merge_namespace_attribute_profile(default_profile)
     assert changed is True
-    profile = json.loads(merged["config"]["kc.user.profile.config"][0])
-    assert profile["attributes"][0] == {"name": "username"}
-    managed = profile["attributes"][1]
+    assert merged["attributes"][0] == {"name": "username"}
+    managed = merged["attributes"][1]
     assert managed["name"] == CLAIMS.NAMESPACE_ATTRIBUTE
     assert managed["permissions"]["view"] == ["admin"]
     assert managed["permissions"]["edit"] == ["admin"]
     assert managed["multivalued"] is False
-    assert profile["groups"] == []
+    assert merged["groups"] == [{"name": "user-metadata"}]
+    assert merged["unmanagedAttributePolicy"] == "ENABLED"
+    assert "attributes" in default_profile and len(default_profile["attributes"]) == 1
     assert CLAIMS.merge_namespace_attribute_profile(merged)[1] is False
+
+
+def test_fresh_realm_user_profile_provisioning_uses_supported_api():
+    state = {
+        "profile": {
+            "attributes": [{"name": "username"}],
+            "groups": [{"name": "user-metadata", "attributes": []}],
+            "unmanagedAttributePolicy": "ENABLED",
+        },
+        "user": {
+            "id": "sa-uuid",
+            "username": "service-account-pc-agent-alpha1",
+            "enabled": True,
+            "attributes": {"unrelated": ["keep"]},
+        },
+        "profile_gets": 0,
+        "profile_puts": 0,
+        "component_gets": 0,
+        "user_puts": 0,
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def _send(self, status, payload=None):
+            body = b"" if payload is None else json.dumps(payload).encode()
+            self.send_response(status)
+            if payload is not None:
+                self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if body:
+                self.wfile.write(body)
+
+        def _body(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            return json.loads(self.rfile.read(length).decode()) if length else None
+
+        def do_POST(self):
+            if self.path == "/realms/master/protocol/openid-connect/token":
+                length = int(self.headers.get("Content-Length") or 0)
+                self.rfile.read(length)
+                self._send(200, {"access_token": "test-admin-token", "expires_in": 60})
+            else:
+                self._send(404)
+
+        def do_GET(self):
+            assert self.headers.get("Authorization") == "Bearer test-admin-token"
+            path = self.path.split("?", 1)[0]
+            if path == "/admin/realms/paperclip/users/profile":
+                state["profile_gets"] += 1
+                self._send(200, state["profile"])
+            elif path == "/admin/realms/paperclip/components":
+                state["component_gets"] += 1
+                self._send(200, [])
+            elif path == "/admin/realms/paperclip/clients":
+                assert "clientId=pc-agent-alpha1" in self.path
+                self._send(200, [{"id": "client-uuid", "clientId": "pc-agent-alpha1"}])
+            elif path == "/admin/realms/paperclip/clients/client-uuid/service-account-user":
+                self._send(200, {"id": "sa-uuid"})
+            elif path == "/admin/realms/paperclip/users/sa-uuid":
+                self._send(200, state["user"])
+            else:
+                self._send(404)
+
+        def do_PUT(self):
+            assert self.headers.get("Authorization") == "Bearer test-admin-token"
+            path = self.path.split("?", 1)[0]
+            body = self._body()
+            if path == "/admin/realms/paperclip/users/profile":
+                state["profile_puts"] += 1
+                state["profile"] = body
+                self._send(204)
+            elif path == "/admin/realms/paperclip/users/sa-uuid":
+                state["user_puts"] += 1
+                state["user"] = {**state["user"], "attributes": body.get("attributes", {})}
+                self._send(204)
+            else:
+                self._send(404)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        model = {
+            "agents": [{
+                "agent_id": "alpha1",
+                "realm": "paperclip",
+                "target": "echo",
+                "permissions": ["echo.read"],
+                "identity": {"client_id_prefix": "pc-agent-"},
+            }]
+        }
+        cmd = [
+            sys.executable,
+            str(ROOT / "roles/podman_environment/files/configure_service_account_claims.py"),
+            "--base-url", f"http://127.0.0.1:{server.server_address[1]}",
+            "--admin-user", "admin",
+            "--model-b64", base64.b64encode(json.dumps(model).encode()).decode(),
+        ]
+        env = {**os.environ, "KEYCLOAK_ADMIN_PASSWORD": "super-secret-password"}
+        first = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=30)
+        assert first.returncode == 0, first.stderr
+        assert first.stdout == "service_account_claims=ok changed=1\n"
+        assert "super-secret-password" not in first.stdout + first.stderr
+        assert "test-admin-token" not in first.stdout + first.stderr
+        assert state["component_gets"] == 0
+        assert state["profile_gets"] == 1 and state["profile_puts"] == 1
+        managed = [a for a in state["profile"]["attributes"] if a.get("name") == CLAIMS.NAMESPACE_ATTRIBUTE]
+        assert len(managed) == 1
+        assert managed[0]["permissions"] == {"view": ["admin"], "edit": ["admin"]}
+        assert state["profile"]["attributes"][0] == {"name": "username"}
+        assert state["profile"]["groups"] == [{"name": "user-metadata", "attributes": []}]
+        assert state["profile"]["unmanagedAttributePolicy"] == "ENABLED"
+        assert state["user"]["attributes"]["unrelated"] == ["keep"]
+        assert json.loads(state["user"]["attributes"][CLAIMS.NAMESPACE_ATTRIBUTE][0]) == {
+            "agent_id": "alpha1",
+            "targets": ["echo"],
+            "permissions": ["echo.read"],
+        }
+
+        second = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=30)
+        assert second.returncode == 0, second.stderr
+        assert second.stdout == "service_account_claims=ok changed=0\n"
+        assert state["profile_puts"] == 1
+        assert state["user_puts"] == 1
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 
@@ -502,6 +635,7 @@ def main():
     test_invalid_model_grant_matrix_fails_closed()
     test_keycloak_task_wiring_for_scope_and_mapper_placement()
     test_service_account_namespace_attribute_is_dynamic_and_idempotent()
+    test_fresh_realm_user_profile_provisioning_uses_supported_api()
     test_llm_token_validator_fixtures_and_combined_scope_rejection()
     test_identity_docs_and_glossary_contract()
     print("model_access_contract_tests=pass")

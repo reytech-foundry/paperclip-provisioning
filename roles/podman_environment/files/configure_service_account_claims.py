@@ -88,39 +88,22 @@ def apply_namespace_attribute(user_doc, agent):
     return updated, True
 
 
-USER_PROFILE_PROVIDER_TYPE = "org.keycloak.userprofile.UserProfileProvider"
-
-
-def merge_namespace_attribute_profile(component):
+def merge_namespace_attribute_profile(profile):
     """Declare the managed namespace attribute in the realm user profile.
 
     Keycloak 26 ignores unmanaged user attributes by default, and an admin-only
     unmanaged policy would not expose the value to token mappers. Declaring the
     attribute as managed keeps it stored and readable for the signed namespace
     claim while preserving every unrelated user-profile attribute and setting.
-    Return (updated_component, changed) without mutating the input.
+    Return (updated_profile, changed) without mutating the input.
     """
-    updated = dict(component)
-    config = dict(component.get("config") or {})
-    raw = config.get("kc.user.profile.config")
-    if isinstance(raw, list) and raw:
-        raw = raw[0]
-    if isinstance(raw, str):
-        try:
-            profile = json.loads(raw)
-        except ValueError:
-            raise SystemExit("configure_service_account_claims: malformed realm user profile configuration")
-    elif isinstance(raw, dict):
-        profile = dict(raw)
-    else:
-        profile = {}
     if not isinstance(profile, dict):
         raise SystemExit("configure_service_account_claims: malformed realm user profile configuration")
     attributes = profile.get("attributes")
     if not isinstance(attributes, list):
         attributes = []
     if any(isinstance(item, dict) and item.get("name") == NAMESPACE_ATTRIBUTE for item in attributes):
-        return component, False
+        return profile, False
     attributes = list(attributes) + [{
         "name": NAMESPACE_ATTRIBUTE,
         "displayName": "Paperclip MCP namespace",
@@ -129,46 +112,28 @@ def merge_namespace_attribute_profile(component):
         "permissions": {"view": ["admin"], "edit": ["admin"]},
         "multivalued": False,
     }]
-    profile = dict(profile)
-    profile["attributes"] = attributes
-    config["kc.user.profile.config"] = [json.dumps(profile, separators=(",", ":"), sort_keys=True)]
-    updated["config"] = config
+    updated = dict(profile)
+    updated["attributes"] = attributes
     return updated, True
 
 
 def ensure_namespace_user_profile_attribute(base, realm_q, token):
-    status, components = request(
-        "GET",
-        f"{base}/admin/realms/{realm_q}/components?type={urllib.parse.quote(USER_PROFILE_PROVIDER_TYPE, safe='')}",
-        token,
-    )
-    profile_component = next(
-        (
-            component for component in (components or [])
-            if isinstance(component, dict)
-            and component.get("providerId") == "declarative-user-profile"
-        ),
-        None,
-    )
-    if status != 200 or profile_component is None or not profile_component.get("id"):
+    """Merge the managed attribute through the supported users/profile API.
+
+    A fresh Keycloak realm has no declarative-user-profile provider component;
+    GET /users/profile returns the realm's effective default profile and PUT
+    /users/profile persists changes. This works for fresh and existing realms.
+    """
+    profile_url = f"{base}/admin/realms/{realm_q}/users/profile"
+    status, profile = request("GET", profile_url, token)
+    if status != 200 or not isinstance(profile, dict):
         raise SystemExit(
-            f"configure_service_account_claims: declarative user profile missing in realm {urllib.parse.unquote(realm_q)!r}"
+            f"configure_service_account_claims: realm user profile unreadable in realm {urllib.parse.unquote(realm_q)!r}"
         )
-    updated, changed = merge_namespace_attribute_profile(profile_component)
+    updated, changed = merge_namespace_attribute_profile(profile)
     if not changed:
         return False
-    payload = {
-        key: updated[key]
-        for key in ("id", "name", "providerId", "providerType", "parentId", "config")
-        if key in updated
-    }
-    request(
-        "PUT",
-        f"{base}/admin/realms/{realm_q}/components/{urllib.parse.quote(profile_component['id'])}",
-        token,
-        payload,
-        expect=(204,),
-    )
+    request("PUT", profile_url, token, updated, expect=(200, 204))
     return True
 
 
