@@ -110,8 +110,8 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check -r requirements/python.txt
-          ansible-galaxy collection install -r requirements/collections.yml
-          ansible-galaxy role install -r requirements/roles.yml
+          ansible-galaxy collection install --no-deps -r requirements/collections.yml
+          ansible-galaxy role install --no-deps -r requirements/roles.yml
 
       - name: Install pinned Cosign v2.5.2
         run: |

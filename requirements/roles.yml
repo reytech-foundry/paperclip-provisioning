@@ -1,8 +1,23 @@
 ---
+# Git-pinned Ansible roles. Every entry must stay on an exact HTTPS repository
+# and full 40-character commit; install with --no-deps so Ansible never contacts
+# a Galaxy server. Bump a pin deliberately and update its tag comment in the
+# same change.
+# ansible-galaxy role requirements express Git sources with `scm: git` plus
+# `src` (collection requirements use `type: git`).
 roles:
+  # tag 8.0.0
   - name: geerlingguy.docker
-    version: 8.0.0
+    src: https://github.com/geerlingguy/ansible-role-docker.git
+    scm: git
+    version: 1d3968dbf0df48515ffda0f6561cbd25206f502a
+  # tag 7.1.0
   - name: geerlingguy.nodejs
-    version: 7.1.0
+    src: https://github.com/geerlingguy/ansible-role-nodejs.git
+    scm: git
+    version: 8665848e2ec3b5d9af9dd92184d3768b03ffbdd1
+  # tag 0.26.0
   - name: nginxinc.nginx
-    version: 0.26.0
+    src: https://github.com/nginxinc/ansible-role-nginx.git
+    scm: git
+    version: 1a2a72aa65e34aaea4340c3f4eaadee5654990c8

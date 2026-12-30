@@ -1,12 +1,42 @@
 ---
+# Git-pinned Ansible collections. Every entry must stay on an exact HTTPS
+# repository and full 40-character commit; install with --no-deps so Ansible
+# never contacts a Galaxy server. Bump a pin deliberately and update its tag
+# comment in the same change.
+#
+# fedora.linux_system_roles is a metadata-only dependency of
+# middleware_automation.common and is not installed: nothing in this repository
+# uses it, and --no-deps avoids fetching it.
 collections:
-  - name: ansible.posix
-    version: 2.2.2
-  - name: community.general
-    version: 14.1.0
-  - name: community.docker
-    version: 5.4.2
-  - name: community.postgresql
-    version: 5.1.5
-  - name: middleware_automation.keycloak
-    version: 3.2.0
+  # tag 2.2.2
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    version: e98d9a0756458be1ac710988498000973889075c
+  # tag 14.1.0
+  - name: https://github.com/ansible-collections/community.general.git
+    type: git
+    version: cc761228a823927e5e9e85a6d8b0683aa0269ddd
+  # tag 5.4.2
+  - name: https://github.com/ansible-collections/community.docker.git
+    type: git
+    version: ade613b433b4511d918141ad926b88b5c623a207
+  # tag 5.1.5
+  - name: https://github.com/ansible-collections/community.postgresql.git
+    type: git
+    version: b71ac53bb95a8d04686c103b02be80b358e6fd9b
+  # tag 3.2.0
+  - name: https://github.com/ansible-middleware/keycloak.git
+    type: git
+    version: 5bf70bfa95638f46799c1bc61423394ef53caa80
+  # tag 1.2.6 (transitive dependency of middleware_automation.keycloak)
+  - name: https://github.com/ansible-middleware/common.git
+    type: git
+    version: 00876487ac218b4d7f36512ff6eb6b89cdc9f66d
+  # tag 1.1.5 (transitive dependency of community.general/community.docker)
+  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
+    type: git
+    version: 5f70dd8678885157cb186e8b64382a30cab3e12f
+  # tag 1.21.2 (transitive/extras collection used by installed tooling)
+  - name: https://github.com/containers/ansible-podman-collections.git
+    type: git
+    version: ce4ffb26664ff016927abe6e1afa2f7aa1957d2d

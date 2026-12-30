@@ -1,8 +1,9 @@
 # CI and qualification
 
-Host-free checks run on a clean checkout: pinned requirements, syntax-check and
-lint of every public role/playbook, template/assertion tests, lock parser
-tamper tests, secret/tree scans, archive build/extract/checksum checks, rerunning
+Host-free checks run on a clean checkout: pinned requirements, the requirements
+regression guard (Git-only, full-commit pins and `--no-deps` install commands),
+syntax-check and lint of every public role/playbook, template/assertion tests,
+lock parser tamper tests, secret/tree scans, archive build/extract/checksum checks, rerunning
 the host-free tests from the extracted archive, and release-tool unit tests for
 draft selection, deterministic packaging, manifest/lock validation, adapter
 release verification and component lock updates.
