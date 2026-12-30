@@ -131,7 +131,7 @@ sequenceDiagram
     A->>A: openssl genpkey RSA-3072<br/>derive public key + kid = pc-sha256(DER pubkey)[:24]
     A->>FS: secrets/private-key.pem 0600 (service user)<br/>config/public-key.pem / kid.txt / bridge.json / realm-jwks.json
     A->>KC: create confidential client clientId = prefix + agentId<br/>client-jwt authenticator / inline public key + kid<br/>service-account only / no interactive or direct grants<br/>fullScopeAllowed=false / 120s tokens
-    A->>KC: mappers → aud = {gatewayAudience serviceAudience}<br/>realm_access.roles contains executor / namespace claim {agent_id targets permissions}<br/>client scope + executor role assignment
+    A->>KC: client mappers → gateway aud + realm_access.roles<br/>target client scope mappers → service aud + namespace {agent_id targets permissions}<br/>per-agent service-account namespace attribute / executor role assignment<br/>optional llm.infer client scope only when llm.enabled
     Note over FS,BR: Runtime — inside exactly one agent sandbox
     OC->>BR: launch local stdio MCP server<br/>KEYCLOAK_MCP_CONFIG=/run/paperclip/config/bridge.json
     BR->>FS: read config / realm JWKS / private key (regular file mode 0600)
@@ -162,15 +162,22 @@ How the identity works:
   `aud` is exactly gateway plus target-service audience, `scope` is the fixed
   target scope, the realm execution role is present (alongside any other
   assigned realm roles), and the namespace claim carries `agent_id`, `targets`
-  and the role-derived `permissions` union. The bridge verifies all of it
-  against its own realm's JWKS before forwarding; Agentgateway independently
+  and the role-derived `permissions` union. The service-audience and namespace
+  mappers live in the optional target client scope; the gateway-audience and
+  realm-role mappers stay on the per-agent client. The bridge verifies all of
+  it against its own realm's JWKS before forwarding; Agentgateway independently
   validates the token against the provider matching its issuer and enforces the
   strict expiry boundary. Its authorization also binds the issuer, client ID,
   execution role and tool->permission mapping, so a same-named role, key ID or
-  client in another realm is not accepted.
+  client in another realm is not accepted. When the opt-in LLM feature is
+  enabled, a separate `llm.infer` scope yields a single-purpose LLM token
+  profile with no MCP service audience or namespace claims; combined-scope
+  tokens are rejected by both paths (see
+  [ADR 0002](adr/0002-model-access-identity-contract.md)).
 - **No interactive or direct-access grants:** each client is service-account
   only, `fullScopeAllowed` is false, all assigned realm roles are allowed in the
-  client scope, and only the declared target scope is available.
+  client scope, and only the declared target scope (plus optional `llm.infer`
+  when the LLM feature is enabled) is available.
 - **Realm isolation and reconciliation:** each agent has one realm, one fixed
   target and its own staged config/JWKS; role changes add or revoke grants on
   reprovisioning. Stale managed role assignments are removed without deleting
