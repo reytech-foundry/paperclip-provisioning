@@ -4,7 +4,9 @@
 
 Accepted for the model-access identity phase (REYA-443). It extends
 [ADR 0001](0001-declarative-realms-and-role-derived-grants.md) without
-changing MCP tool authorization.
+changing MCP tool authorization. The gateway model declarations, path
+allowlist and provider-secret boundary that consume this contract are recorded
+in [ADR 0003](0003-agentgateway-exact-model-routing.md).
 
 ## Decision
 
