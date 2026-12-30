@@ -208,6 +208,7 @@ def test_assemble_composition_covers_public_roots_and_staging_ca_offline():
             assert cert.public_bytes(serialization.Encoding.DER) in loaded_der
 
         client_ctx = ssl.create_default_context(cafile=str(bundle))
+        client_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         trusted_der = set(client_ctx.get_ca_certs(binary_form=True))
         assert root_der in trusted_der
         for cert in staging_certs:
@@ -224,6 +225,7 @@ def test_assemble_composition_covers_public_roots_and_staging_ca_offline():
             )
         )
         server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         server_ctx.load_cert_chain(str(cert_file), str(key_file))
         client_sock, server_sock = socket.socketpair()
 
