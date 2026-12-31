@@ -179,7 +179,7 @@
       "expected_upstream_attempts": 1,
       "id": "post-migration-synthetic-architect-tool-stream",
       "identity": "synthetic-architect",
-      "max_output_tokens": 128,
+      "max_output_tokens": 256,
       "method": "POST",
       "note": "Post-migration streaming tool-call shape check; no tool execution.",
       "path": "/v1/chat/completions",
