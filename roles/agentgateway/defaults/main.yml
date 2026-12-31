@@ -74,7 +74,12 @@ agentgateway_effective_env_secrets_map: >-
       | zip(
           lookup('vars',
             *(agentgateway_required_env_names
-              | map('extract', dict(agentgateway_required_env_names | zip(agentgateway_required_env_names | map('lower'))) | combine(agentgateway_env_secret_overrides))
+              | map(
+                  'extract',
+                  dict(agentgateway_required_env_names
+                       | zip(agentgateway_required_env_names | map('lower')))
+                  | combine(agentgateway_env_secret_overrides)
+                )
               | list),
             default='', wantlist=True)
         )
