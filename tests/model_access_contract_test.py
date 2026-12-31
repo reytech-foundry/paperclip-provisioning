@@ -765,16 +765,25 @@ def test_llm_token_validator_fixtures_and_combined_scope_rejection():
 def test_identity_docs_and_glossary_contract():
     glossary = (ROOT / "docs/glossary.md").read_text(encoding="utf-8")
     for term in (
-        "Managed model alias",
-        "Architect role",
+        "Inventory ownership",
+        "Export package ownership",
+        "Convention over mapping",
         "Executor role",
         "Specialized model role",
         "Model grant matrix",
+        "Authorized aliases",
+        "Selected alias",
+        "Managed model alias",
         "Allowed gateway path",
         "LLM scope",
         "MCP Profile-A",
         "LLM token profile",
         "Gateway provider credential",
+        "Structure-only company export",
+        "Instruction-bundle verification",
+        "Runtime tool manifest",
+        "Tool-release promotion pipeline",
+        "Review governance",
     ):
         assert f"**{term}**" in glossary, term
     adr = (ROOT / "docs/adr/0002-model-access-identity-contract.md").read_text(encoding="utf-8")
@@ -783,13 +792,21 @@ def test_identity_docs_and_glossary_contract():
         "combined",
         "target client scope",
         "model grant matrix",
-        "default",
+        "default_access",
+        "authorized_aliases",
+        "selected_alias",
         "deny-by-default",
+        "api_key_env",
+        "lowercase",
     ):
         assert phrase.lower() in adr.lower(), phrase
     config = (ROOT / "docs/configuration.md").read_text(encoding="utf-8")
-    assert "model_grants" in config and "llm.infer" in config
-    assert "architect" in config and "CTO" in config
+    for phrase in (
+        "model_grants", "llm.infer", "default_access", "authorized_aliases",
+        "company_export_", "company_skills_", "instruction_assertions",
+        "runtime tools", "review governance", "lowercase(api_key_env)",
+    ):
+        assert phrase.lower() in config.lower(), phrase
 
 
 def main():
