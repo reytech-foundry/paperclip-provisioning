@@ -1,0 +1,107 @@
+{
+  "binding": {
+    "path": "tests/fixtures/production_package/binding.example.json",
+    "sha256": "a0c89b641b64743bf2da9fab2d57d92dd5f40e66e601534b01130e0dac8ce3c9"
+  },
+  "checks": {
+    "feature_off_no_llm": true,
+    "migration_map_validation": "ok",
+    "provider_keys_gateway_only_variable_names": [
+      "$MOONSHOT_API_KEY",
+      "$DEEPSEEK_API_KEY"
+    ],
+    "real_aliases": [
+      "architect",
+      "default"
+    ],
+    "real_providers": {
+      "architect": "custom/completions kimi-k3.1-pro",
+      "default": "deepseek deepseek-flash native preset"
+    },
+    "realm_normalization": "ok"
+  },
+  "inventory_fragment": {
+    "path": "inventory-fragment.yml",
+    "sha256": "2bc0085231c624268faba4da7ff449eecf7703a0374a9c8e393d8c3f7055e53b"
+  },
+  "label": "non-live production-shape fixture",
+  "migration_map": {
+    "entries": 2,
+    "path": "migration-map.json",
+    "prior_selection_backup_mode": "0600",
+    "prior_selection_backup_schema": "paperclip-provisioning-model-migration-backup/v1",
+    "schema": "paperclip-provisioning-model-migration/v1",
+    "sha256": "d48b8c3e51f81b516b784e89e48208babc3fef0c226c4deaac3153b87231d79c"
+  },
+  "renders": {
+    "fake": {
+      "canonical_json_sha256": "b81591df043849d938e638c353221dbc1e40004446fd11b770ea291202018ab7",
+      "path": "render-fake.yaml",
+      "pyyaml_sha256": "f7cbfbbb82746542b7e2845070876fcc05b48bcba148ffdbfa1f03e498360409",
+      "raw_sha256": "4dfd9acf6ea1be9d89d1cf88ae1945b6a97d742ee491310c4f752583e86c4027"
+    },
+    "feature_off": {
+      "canonical_json_sha256": "c15f59153bc7e26644129a73ad58b2eaae2183d0df475deb066d4198c0b48013",
+      "path": "render-feature-off.yaml",
+      "pyyaml_sha256": "3e1743e2624a5ed2e0dcdba562b38bcae8b0fa6048129c225ff7b6ebcd6c02a8",
+      "raw_sha256": "c4b736ac9fbf99d9a0c897b42f4785ff8b2804e04316c66a11ab8a05db78fd3b"
+    },
+    "real": {
+      "canonical_json_sha256": "4cf5a0947bf57e3d5e1bd0a06fbd3c41e6f618c46b01cdef6aba830b7dedc9d3",
+      "path": "render-real.yaml",
+      "pyyaml_sha256": "08e1dd8e74d06b4a9c4edc9bab0aea842083c3d085c4d17a856461461ea86eb9",
+      "raw_sha256": "ef8601f4be00fee2da8c56ded983bd6034ef488401eb0005918d89667dcf1af4"
+    },
+    "semantic_diff": {
+      "differences": [
+        {
+          "fake": "http://127.0.0.1:3901/v1",
+          "path": "llm.models[0].params.baseUrl",
+          "real": "https://api.moonshot.ai/v1"
+        },
+        {
+          "fake": "http://127.0.0.1:3902/v1",
+          "path": "llm.models[1].params.baseUrl",
+          "real": null
+        }
+      ],
+      "only_model_base_url_overrides": true,
+      "real_per_model_base_url": {
+        "architect": "https://api.moonshot.ai/v1",
+        "default": null
+      }
+    }
+  },
+  "schema": "paperclip-provisioning-production-render-evidence/v1",
+  "target": {
+    "address": "203.0.113.20",
+    "agent_ids": [
+      {
+        "agent_id": "cto",
+        "agent_slug": "cto-prod",
+        "client_id": "pc-agent-cto",
+        "from": "openai/gpt-5.2-codex",
+        "paperclip_agent_id": "22222222-2222-4222-8222-222222222222",
+        "to": "agentgateway/architect"
+      },
+      {
+        "agent_id": "worker",
+        "agent_slug": "worker-prod",
+        "client_id": "pc-agent-worker",
+        "from": "openai/gpt-5.2-codex",
+        "paperclip_agent_id": "33333333-3333-4333-8333-333333333333",
+        "to": "agentgateway/default"
+      }
+    ],
+    "agentgateway_domain": "gateway.prod.example.com",
+    "architect_client_id": "pc-agent-cto",
+    "client_ids": [
+      "pc-agent-cto",
+      "pc-agent-worker"
+    ],
+    "keycloak_domain": "keycloak.prod.example.com",
+    "letsencrypt_environment": "production",
+    "paperclip_domain": "paperclip.prod.example.com",
+    "realm": "paperclip-prod"
+  }
+}

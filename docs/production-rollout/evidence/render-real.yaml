@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+# Managed by paperclip-provisioning (roles/agentgateway).
+config:
+  adminAddr: "127.0.0.1:15000"
+  statsAddr: "127.0.0.1:15020"
+  readinessAddr: "127.0.0.1:15021"
+  storage:
+    mode: readOnly
+  mcp:
+    sessionTtl: 5m
+
+gateways:
+  default:
+    port: 3000
+    bindAddress: 127.0.0.1
+
+
+mcp:
+  policies:
+    # Strict signed-JWT authorization only; there is no static API-key fallback.
+    jwtAuth:
+      mode: strict
+      providers:
+        - issuer: "https://keycloak.prod.example.com/realms/paperclip-prod"
+          audiences:
+            - "agentgateway"
+          jwks:
+            url: "https://keycloak.prod.example.com/realms/paperclip-prod/protocol/openid-connect/certs"
+    authorization:
+      rules:
+        - require: "(jwt.iss == \"https://keycloak.prod.example.com/realms/paperclip-prod\" && jwt.azp == \"pc-agent-cto\" && \"executor\" in jwt.realm_access.roles && request.startTime < timestamp(jwt.exp) && jwt.scope == \"target:echo\" && (mcp.methodName != \"tools/call\" || (mcp.tool.name == \"echo\" && \"echo.read\" in jwt.paperclip.permissions))) || (jwt.iss == \"https://keycloak.prod.example.com/realms/paperclip-prod\" && jwt.azp == \"pc-agent-worker\" && \"executor\" in jwt.realm_access.roles && request.startTime < timestamp(jwt.exp) && jwt.scope == \"target:echo\" && (mcp.methodName != \"tools/call\" || (mcp.tool.name == \"echo\" && \"echo.read\" in jwt.paperclip.permissions)))"
+  targets: []
+llm:
+  policies:
+    # Independent strict multi-realm JWT policy for LLM traffic. Token removal
+    # is the default; preserveToken and backend bearer passthrough are absent.
+    jwtAuth:
+      mode: strict
+      providers:
+        - issuer: "https://keycloak.prod.example.com/realms/paperclip-prod"
+          audiences:
+            - "agentgateway"
+          jwks:
+            url: "https://keycloak.prod.example.com/realms/paperclip-prod/protocol/openid-connect/certs"
+    authorization:
+      rules:
+        - require: "(jwt.sub != \"\" && jwt.jti != \"\" && jwt.iat > 0 && jwt.exp > jwt.iat && jwt.exp - jwt.iat <= 120 && (jwt.aud == \"agentgateway\" || (size(jwt.aud) == 1 && jwt.aud[0] == \"agentgateway\")) && jwt.iss == \"https://keycloak.prod.example.com/realms/paperclip-prod\" && jwt.azp == \"pc-agent-cto\" && jwt.scope == \"llm.infer\" && \"executor\" in jwt.realm_access.roles && request.startTime < timestamp(jwt.exp) && ((request.method == \"GET\" && request.path == \"/v1/models\") || (request.method == \"POST\" && request.path == \"/v1/chat/completions\"))) || (jwt.sub != \"\" && jwt.jti != \"\" && jwt.iat > 0 && jwt.exp > jwt.iat && jwt.exp - jwt.iat <= 120 && (jwt.aud == \"agentgateway\" || (size(jwt.aud) == 1 && jwt.aud[0] == \"agentgateway\")) && jwt.iss == \"https://keycloak.prod.example.com/realms/paperclip-prod\" && jwt.azp == \"pc-agent-worker\" && jwt.scope == \"llm.infer\" && \"executor\" in jwt.realm_access.roles && request.startTime < timestamp(jwt.exp) && ((request.method == \"GET\" && request.path == \"/v1/models\") || (request.method == \"POST\" && request.path == \"/v1/chat/completions\")))"
+  models:
+  - name: "architect"
+    provider:
+      custom:
+        formats:
+          - type: completions
+    params:
+      model: "kimi-k3.1-pro"
+      apiKey: "$MOONSHOT_API_KEY"
+      baseUrl: "https://api.moonshot.ai/v1"
+    authorization:
+      rules:
+        - require: "(jwt.sub != \"\" && jwt.jti != \"\" && jwt.iat > 0 && jwt.exp > jwt.iat && jwt.exp - jwt.iat <= 120 && (jwt.aud == \"agentgateway\" || (size(jwt.aud) == 1 && jwt.aud[0] == \"agentgateway\")) && jwt.iss == \"https://keycloak.prod.example.com/realms/paperclip-prod\" && jwt.azp == \"pc-agent-cto\" && jwt.scope == \"llm.infer\" && \"architect\" in jwt.realm_access.roles && \"executor\" in jwt.realm_access.roles && request.startTime < timestamp(jwt.exp))"
+  - name: "default"
+    provider: deepseek
+    params:
+      model: "deepseek-flash"
+      apiKey: "$DEEPSEEK_API_KEY"
+    authorization:
+      rules:
+        - require: "(jwt.sub != \"\" && jwt.jti != \"\" && jwt.iat > 0 && jwt.exp > jwt.iat && jwt.exp - jwt.iat <= 120 && (jwt.aud == \"agentgateway\" || (size(jwt.aud) == 1 && jwt.aud[0] == \"agentgateway\")) && jwt.iss == \"https://keycloak.prod.example.com/realms/paperclip-prod\" && jwt.azp == \"pc-agent-worker\" && jwt.scope == \"llm.infer\" && \"executor\" in jwt.realm_access.roles && !(\"architect\" in jwt.realm_access.roles) && request.startTime < timestamp(jwt.exp))"

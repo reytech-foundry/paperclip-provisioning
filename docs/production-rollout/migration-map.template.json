@@ -1,0 +1,17 @@
+{
+  "schema": "paperclip-provisioning-model-migration/v1",
+  "entries": [
+    {
+      "agent_id": "<EXACT_CTO_PAPERCLIP_UUID>",
+      "agent_slug": "<EXACT_CTO_PAPERCLIP_SLUG>",
+      "from": "<RECORDED_PRE_MIGRATION_MODEL>",
+      "to": "agentgateway/architect"
+    },
+    {
+      "agent_id": "<EXACT_ENROLLED_AGENT_PAPERCLIP_UUID>",
+      "agent_slug": "<EXACT_PAPERCLIP_SLUG>",
+      "from": "<RECORDED_PRE_MIGRATION_MODEL>",
+      "to": "agentgateway/default"
+    }
+  ]
+}

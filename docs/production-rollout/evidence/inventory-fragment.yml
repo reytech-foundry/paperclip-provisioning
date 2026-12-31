@@ -1,0 +1,50 @@
+# Production inventory fragment (bound from a non-secret binding file).
+# Host: 203.0.113.20 | Realm: paperclip-prod
+# Exact enrolled per-agent client IDs (derived from client_id_prefix + agent_id):
+#   cto: pc-agent-cto [architect]
+#   worker: pc-agent-worker [default]
+# Merge into the supplied host inventory; never place credential values here.
+keycloak_realms:
+- name: paperclip-prod
+  execution_role: executor
+  service_targets:
+  - name: echo
+    serviceAudience: svc-echo
+    scope: target:echo
+    permissions:
+    - echo.read
+  roles:
+  - name: executor
+    description: Base Profile-A execution role
+  - name: architect
+    description: CTO-only architect model role; grants no MCP tools
+  - name: echo_reader
+    description: Read-only echo access
+    tools:
+    - target: echo
+      tool: echo
+      permission: echo.read
+  agents:
+  - agent_id: cto
+    agent_name: Production CTO
+    paperclip_agent_id: 22222222-2222-4222-8222-222222222222
+    target: echo
+    roles:
+    - executor
+    - architect
+    - echo_reader
+  - agent_id: worker
+    agent_name: Production Worker
+    paperclip_agent_id: 33333333-3333-4333-8333-333333333333
+    target: echo
+    roles:
+    - executor
+    - echo_reader
+llm:
+  enabled: true
+  model_grants:
+  - realm: paperclip-prod
+    alias: architect
+    specialized_role: architect
+    clients:
+    - pc-agent-cto

@@ -1,0 +1,53 @@
+# Production inventory fragment template (REYA-552, approved production plan rev 2).
+# Copy every placeholder into production-binding.json, then generate the bound
+# fragment with:
+#   python3 scripts/render_production_package.py \
+#     --binding /path/to/production-binding.json --out /path/to/bound-package
+# Never put provider credentials, vault values, tokens, or private keys here.
+# Only the two approved aliases exist: architect (CTO) and default (others).
+#
+# Bind these values from the REYA-442 production readiness record and the
+# supplied host's reviewed pre-rollout inventory:
+# - enable the feature and grant only the exact CTO client ID to architect;
+# - keep each existing service_target and existing MCP role unchanged;
+# - add the architect role (no MCP tools) only to the CTO agent;
+# - list every enrolled agent with its exact Paperclip UUID and exact client ID.
+
+keycloak_realms:
+  - name: "<PRODUCTION_REALM_NAME>"
+    execution_role: executor
+    service_targets:
+      - name: "<EXISTING_TARGET_NAME>"
+        serviceAudience: "<EXISTING_TARGET_AUDIENCE>"
+        scope: "<EXISTING_TARGET_SCOPE>"
+        permissions: ["<EXISTING_TARGET_PERMISSIONS>"]
+    roles:
+      - name: executor
+        description: "Base Profile-A execution role"
+      - name: architect
+        description: "CTO-only architect model role; grants no MCP tools"
+      - name: "<EXISTING_MCP_ROLE>"
+        description: "<EXISTING_MCP_ROLE_DESCRIPTION>"
+        tools:
+          - target: "<EXISTING_TARGET_NAME>"
+            tool: "<EXISTING_TOOL_NAME>"
+            permission: "<EXISTING_TOOL_PERMISSION>"
+    agents:
+      - agent_id: "<EXACT_ENROLLED_CTO_AGENT_ID>"
+        agent_name: "<EXACT_CTO_AGENT_NAME>"
+        paperclip_agent_id: "<EXACT_CTO_PAPERCLIP_UUID>"
+        target: "<EXISTING_TARGET_NAME>"
+        roles: [executor, architect, "<EXISTING_CTO_MCP_ROLES>"]
+      - agent_id: "<EXACT_ENROLLED_AGENT_ID>"
+        agent_name: "<EXACT_AGENT_NAME>"
+        paperclip_agent_id: "<EXACT_PAPERCLIP_UUID>"
+        target: "<EXISTING_TARGET_NAME>"
+        roles: [executor, "<EXISTING_MCP_ROLES>"]
+
+llm:
+  enabled: true
+  model_grants:
+    - realm: "<PRODUCTION_REALM_NAME>"
+      alias: architect
+      specialized_role: architect
+      clients: ["<EXACT_CTO_KEYCLOAK_CLIENT_ID>"]

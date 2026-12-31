@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+# Managed by paperclip-provisioning (roles/agentgateway).
+config:
+  adminAddr: "127.0.0.1:15000"
+  statsAddr: "127.0.0.1:15020"
+  readinessAddr: "127.0.0.1:15021"
+  storage:
+    mode: readOnly
+  mcp:
+    sessionTtl: 5m
+
+gateways:
+  default:
+    port: 3000
+    bindAddress: 127.0.0.1
+
+
+mcp:
+  policies:
+    # Strict signed-JWT authorization only; there is no static API-key fallback.
+    jwtAuth:
+      mode: strict
+      providers:
+        - issuer: "https://keycloak.prod.example.com/realms/paperclip-prod"
+          audiences:
+            - "agentgateway"
+          jwks:
+            url: "https://keycloak.prod.example.com/realms/paperclip-prod/protocol/openid-connect/certs"
+    authorization:
+      rules:
+        - require: "(jwt.iss == \"https://keycloak.prod.example.com/realms/paperclip-prod\" && jwt.azp == \"pc-agent-cto\" && \"executor\" in jwt.realm_access.roles && request.startTime < timestamp(jwt.exp) && jwt.scope == \"target:echo\" && (mcp.methodName != \"tools/call\" || (mcp.tool.name == \"echo\" && \"echo.read\" in jwt.paperclip.permissions))) || (jwt.iss == \"https://keycloak.prod.example.com/realms/paperclip-prod\" && jwt.azp == \"pc-agent-worker\" && \"executor\" in jwt.realm_access.roles && request.startTime < timestamp(jwt.exp) && jwt.scope == \"target:echo\" && (mcp.methodName != \"tools/call\" || (mcp.tool.name == \"echo\" && \"echo.read\" in jwt.paperclip.permissions)))"
+  targets: []

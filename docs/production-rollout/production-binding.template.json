@@ -1,0 +1,60 @@
+{
+  "schema": "paperclip-provisioning-production-binding/v1",
+  "host": {
+    "address": "<SUPPLIED_PRODUCTION_HOST_ADDRESS>",
+    "ansible_user": "<SUPPLIED_SSH_USER>",
+    "ssh_private_key_file": "<CONTROLLER_KEY_PATH_ONLY>",
+    "paperclip_domain": "<PRODUCTION_PAPERCLIP_DOMAIN>",
+    "keycloak_domain": "<PRODUCTION_KEYCLOAK_DOMAIN>",
+    "agentgateway_domain": "<PRODUCTION_AGENTGATEWAY_DOMAIN>",
+    "letsencrypt_environment": "production",
+    "agentgateway_audience": "agentgateway",
+    "client_id_prefix": "pc-agent-",
+    "claim_namespace": "<PRODUCTION_CLAIM_NAMESPACE>"
+  },
+  "realm": {
+    "name": "<PRODUCTION_REALM_NAME>",
+    "execution_role": "executor",
+    "service_targets": [
+      {
+        "name": "<EXISTING_TARGET_NAME>",
+        "serviceAudience": "<EXISTING_TARGET_AUDIENCE>",
+        "scope": "<EXISTING_TARGET_SCOPE>",
+        "permissions": ["<EXISTING_TARGET_PERMISSIONS>"]
+      }
+    ],
+    "roles": [
+      {"name": "executor", "description": "Base Profile-A execution role"},
+      {"name": "architect", "description": "CTO-only architect model role; grants no MCP tools"},
+      {
+        "name": "<EXISTING_MCP_ROLE>",
+        "description": "<EXISTING_MCP_ROLE_DESCRIPTION>",
+        "tools": [
+          {"target": "<EXISTING_TARGET_NAME>", "tool": "<EXISTING_TOOL_NAME>", "permission": "<EXISTING_TOOL_PERMISSION>"}
+        ]
+      }
+    ],
+    "agents": [
+      {
+        "agent_id": "<EXACT_ENROLLED_CTO_AGENT_ID>",
+        "agent_slug": "<EXACT_CTO_PAPERCLIP_SLUG>",
+        "paperclip_agent_id": "<EXACT_CTO_PAPERCLIP_UUID>",
+        "agent_name": "<EXACT_CTO_AGENT_NAME>",
+        "client_id": "<EXACT_CTO_KEYCLOAK_CLIENT_ID>",
+        "target": "<EXISTING_TARGET_NAME>",
+        "roles": ["executor", "architect", "<EXISTING_CTO_MCP_ROLES>"],
+        "prior_model": "<RECORDED_PRE_MIGRATION_MODEL>"
+      },
+      {
+        "agent_id": "<EXACT_ENROLLED_AGENT_ID>",
+        "agent_slug": "<EXACT_PAPERCLIP_SLUG>",
+        "paperclip_agent_id": "<EXACT_PAPERCLIP_UUID>",
+        "agent_name": "<EXACT_AGENT_NAME>",
+        "client_id": "<EXACT_KEYCLOAK_CLIENT_ID>",
+        "target": "<EXISTING_TARGET_NAME>",
+        "roles": ["executor", "<EXISTING_MCP_ROLES>"],
+        "prior_model": "<RECORDED_PRE_MIGRATION_MODEL>"
+      }
+    ]
+  }
+}
