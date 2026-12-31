@@ -288,7 +288,7 @@ def test_render_contracts():
     assert env_task["ansible.builtin.template"]["mode"] == "0640"
     validate_task = by_name["Validate the rendered configuration with the pinned Agentgateway binary"]
     assert validate_task["no_log"] is True
-    assert "agentgateway_env_secrets_map" in str(validate_task["environment"])
+    assert "agentgateway_effective_env_secrets_map" in str(validate_task["environment"])
     config_task = by_name["Write the strict-JWT Agentgateway configuration"]
     assert config_task["ansible.builtin.template"]["mode"] == "0640"
     defaults = yaml.safe_load((ROOT / "roles/agentgateway/defaults/main.yml").read_text(encoding="utf-8"))

@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 import yaml
-from jinja2 import Environment
+from jinja2 import Environment, pass_context
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -47,11 +47,36 @@ def ansible_combine(*dicts):
     return merged
 
 
+def ansible_zip(*iterables):
+    return list(zip(*iterables))
+
+
+def ansible_extract(key, container, *morekeys):
+    value = container[key]
+    for extra in morekeys:
+        value = value[extra]
+    return value
+
+
+@pass_context
+def ansible_lookup(context, plugin, *terms, **kwargs):
+    if plugin != "vars":
+        raise ValueError("unsupported lookup: " + str(plugin))
+    default = kwargs.get("default", "")
+    values = [context.get(term, default) for term in terms]
+    if kwargs.get("wantlist", False):
+        return values
+    return ",".join(str(value) for value in values)
+
+
 ENV = Environment(trim_blocks=True, lstrip_blocks=False)
 ENV.filters["bool"] = ansible_bool
 ENV.filters["to_json"] = ansible_to_json
 ENV.filters["regex_replace"] = ansible_regex_replace
 ENV.filters["combine"] = ansible_combine
+ENV.filters["zip"] = ansible_zip
+ENV.filters["extract"] = ansible_extract
+ENV.globals["lookup"] = ansible_lookup
 
 
 def load_yaml(path):
@@ -61,9 +86,12 @@ def load_yaml(path):
 
 def resolve_strings(values):
     resolved = dict(values)
-    for _ in range(6):
+    resolved["vars"] = resolved
+    for _ in range(10):
         changed = False
         for key, value in list(resolved.items()):
+            if key == "vars":
+                continue
             if isinstance(value, str) and ("{{" in value or "{%" in value):
                 try:
                     rendered = ENV.from_string(value).render(**resolved)
@@ -192,6 +220,10 @@ def render_agent_artifacts(model, ctx, enabled=True):
 def render_evidence(inventory_path, allow_pending=False):
     inventory = load_yaml(inventory_path)
     vars_ = dict(inventory["all"]["vars"])
+    # Placeholder vault values let the convention resolver derive env variable
+    # names; values are never recorded or hashed.
+    vars_.setdefault("opencode_moonshot_token", "__PENDING_VAULT_VALUE__")
+    vars_.setdefault("opencode_deepseek_token", "__PENDING_VAULT_VALUE__")
     pending = find_pending(inventory)
     if pending and not allow_pending:
         raise SystemExit(
@@ -229,16 +261,10 @@ def render_evidence(inventory_path, allow_pending=False):
     off_gateway = yaml.safe_load(off_gateway_text)
 
     # Provider credential env mapping (values never rendered or hashed here).
-    env_ctx = dict(ctx)
-    env_ctx["opencode_moonshot_token"] = "__PENDING_VAULT_VALUE__"
-    env_ctx["opencode_deepseek_token"] = "__PENDING_VAULT_VALUE__"
-    env_text = render_template("agentgateway", "agentgateway.env.j2", env_ctx, keycloak_realms_model=model)
+    env_text = render_template("agentgateway", "agentgateway.env.j2", ctx, keycloak_realms_model=model)
     env_names = sorted(line.split("=", 1)[0] for line in env_text.splitlines() if line.strip())
-    off_env_ctx = dict(disabled_ctx)
-    off_env_ctx["opencode_moonshot_token"] = "__PENDING_VAULT_VALUE__"
-    off_env_ctx["opencode_deepseek_token"] = "__PENDING_VAULT_VALUE__"
     off_env_text = render_template(
-        "agentgateway", "agentgateway.env.j2", off_env_ctx, keycloak_realms_model=disabled_model
+        "agentgateway", "agentgateway.env.j2", disabled_ctx, keycloak_realms_model=disabled_model
     )
     off_env_names = sorted(line.split("=", 1)[0] for line in off_env_text.splitlines() if line.strip())
 

@@ -102,7 +102,6 @@ def test_render_declares_combined_staging_bundle_and_production_system_roots():
     staging_ctx = DISABLED.merged_context(
         "agentgateway",
         {
-            "agentgateway_env_secrets_map": {},
             "letsencrypt_environment": "staging",
         },
     )
@@ -113,7 +112,6 @@ def test_render_declares_combined_staging_bundle_and_production_system_roots():
     prod_ctx = DISABLED.merged_context(
         "agentgateway",
         {
-            "agentgateway_env_secrets_map": {},
             "letsencrypt_environment": "production",
         },
     )

@@ -55,7 +55,6 @@ all:
 
     # --- Exact reviewed component refs (components.lock.yml; leave empty for canonical release assets) ---
     agentgateway_mcp_targets: []
-    agentgateway_env_secrets_map: {}
     opencode_provider_tokens: {}
     component_mirror_base_url: ""
     component_cosign_public_key_path: "paperclip-podman-adapter-cosign.pub"

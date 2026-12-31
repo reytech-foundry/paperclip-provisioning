@@ -79,7 +79,7 @@ produces `render-evidence.json` with `status: final`,
 `render_mode: real-production-render`, `pending_placeholder_count: 0`:
 
 - `inventory-fragment.yml` sha256
-  `e97aa235ae582e0758b6409d02dde5a29bb405610d11e086a1db6a038fb467f3`
+  `308dd07fe6f4b38d2008a6c3a442352a41b89b3261199ae8dbcded559fe65463`
 - Agentgateway real config sha256
   `78900845a0fd13f3ce895ffa424b61233435315191f515dd15a6e41ec855d534`
   (semantic sha256

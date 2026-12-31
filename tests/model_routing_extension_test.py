@@ -192,16 +192,16 @@ def test_reviewer_extension_renders_exact_alias_role_and_paths():
         "base_url": "https://reviewer.example.invalid/v1",
         "api_key_env": "REVIEWER_API_KEY",
     }}
+    vault_fixture = {
+        "opencode_moonshot_token": "fixture-a",
+        "opencode_deepseek_token": "fixture-b",
+        "reviewer_api_key": "fixture-c",
+    }
     gateway_text = render(
         "agentgateway",
         "config.yaml.j2",
         keycloak_realms_model=model,
         agentgateway_llm_models=models,
-        agentgateway_llm_provider_secrets_map={
-            "MOONSHOT_API_KEY": "fixture-a",
-            "DEEPSEEK_API_KEY": "fixture-b",
-            "REVIEWER_API_KEY": "fixture-c",
-        },
     )
     gateway = yaml.safe_load(gateway_text)
     rendered_models = {m["name"]: m for m in gateway["llm"]["models"]}
@@ -217,13 +217,12 @@ def test_reviewer_extension_renders_exact_alias_role_and_paths():
         "agentgateway",
         "agentgateway.env.j2",
         agentgateway_llm_enabled=True,
-        agentgateway_llm_provider_secrets_map={
-            "MOONSHOT_API_KEY": "fixture-a",
-            "DEEPSEEK_API_KEY": "fixture-b",
-            "REVIEWER_API_KEY": "fixture-c",
-        },
+        agentgateway_llm_models=models,
+        **vault_fixture,
     )
     assert "REVIEWER_API_KEY=fixture-c" in env_text
+    assert "MOONSHOT_API_KEY=fixture-a" in env_text
+    assert "DEEPSEEK_API_KEY=fixture-b" in env_text
 
     # New-agent resolution and migration accept the documented exact alias.
     for module in (ENSURE, PROVISION):
@@ -328,7 +327,10 @@ def test_unregistered_role_alias_and_path_remain_denied():
     assertion = by_name["Require gateway-only provider credentials and exact aliases when model access is enabled"]
     text = yaml.safe_dump(assertion)
     assert "MOONSHOT_API_KEY" not in text and "DEEPSEEK_API_KEY" not in text
-    assert "default_grant.alias" in text and "agentgateway_llm_provider_secrets_map" in text
+    assert "default_grant.alias" in text and "api_key_env" in text
+    assert "agentgateway_llm_provider_secrets_map" not in text
+    resolved_assertion = by_name["Require resolved gateway secrets for every declared model and MCP target"]
+    assert "agentgateway_effective_env_secrets_map" in yaml.safe_dump(resolved_assertion)
 
 
 def main():

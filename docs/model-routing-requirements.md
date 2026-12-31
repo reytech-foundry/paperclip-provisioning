@@ -86,11 +86,15 @@ OpenCode upgrades/forks/patches, and runtime plugin or package downloads.
   JWKS refreshes and expiry rules.
 - Staging CA trust is staged only for the staging environment; no staging CA is
   installed into system trust.
-- Gateway-only provider credentials: vault placeholders
-  `opencode_moonshot_token` and `opencode_deepseek_token` map only to
-  `MOONSHOT_API_KEY` and `DEEPSEEK_API_KEY` in the root-owned mode-`0640`
-  gateway environment file. Missing values prevent enablement. Rendered config
-  contains only `$VARIABLE` names.
+- Gateway-only provider credentials: every MCP target `token_env` and enabled
+  model alias `api_key_env` resolves the top-level vault variable
+  `lowercase(env_name)` by convention (`EXAMPLE_API_KEY` -> `example_api_key`),
+  with `agentgateway_env_secret_overrides` only for non-conforming exceptions
+  (the initial aliases map `MOONSHOT_API_KEY`/`DEEPSEEK_API_KEY` to
+  `opencode_moonshot_token`/`opencode_deepseek_token`). Resolved values go only
+  to the root-owned mode-`0640` gateway environment file; missing or empty
+  values fail before any host change. Rendered config contains only `$VARIABLE`
+  names.
 - Strict JWT authentication removes inbound tokens; token preservation and
   backend bearer passthrough are not enabled. Providers receive only their own
   key and never the Keycloak JWT.

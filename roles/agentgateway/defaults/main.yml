@@ -22,7 +22,14 @@ agentgateway_executor_role: "{{ agent_identity.executor_role | default('executor
 agentgateway_ui_enabled: false
 agentgateway_ui_port: 4001
 agentgateway_mcp_targets: []
-agentgateway_env_secrets_map: {}
+# Explicit overrides for non-conforming credential names only. By convention a
+# gateway env name maps to the top-level vault variable lowercase(env_name):
+# EXAMPLE_API_KEY -> example_api_key, MCP target token_env GITHUB_TOKEN ->
+# github_token. Add models/targets without editing this map unless the vault
+# variable name does not follow that convention.
+agentgateway_env_secret_overrides:
+  MOONSHOT_API_KEY: opencode_moonshot_token
+  DEEPSEEK_API_KEY: opencode_deepseek_token
 agentgateway_allowlist:
   "{{ initial_agents | default([]) | map(attribute='agent_id') | map('regex_replace', '^', agentgateway_client_id_prefix) | list }}"
 # Opt-in LLM model registry. The public alias, upstream model ID, provider type,
@@ -56,11 +63,20 @@ agentgateway_llm_allowed_paths:
     path: /v1/models
   - method: POST
     path: /v1/chat/completions
-agentgateway_llm_provider_secrets_map: >-
-  {{ {} if not (agentgateway_llm_enabled | bool) else {
-       'MOONSHOT_API_KEY': opencode_moonshot_token | default(''),
-       'DEEPSEEK_API_KEY': opencode_deepseek_token | default('')
-     } }}
+agentgateway_required_env_names: >-
+  {{ ((agentgateway_mcp_targets | default([]) | map(attribute='token_env') | list)
+      + ((agentgateway_llm_models.values() | map(attribute='api_key_env') | list)
+         if (agentgateway_llm_enabled | bool) else [])) | unique | list }}
 agentgateway_effective_env_secrets_map: >-
-  {{ (agentgateway_env_secrets_map | default({}, true)) | combine(
-       agentgateway_llm_provider_secrets_map | default({}, true)) }}
+  {{
+    dict(
+      agentgateway_required_env_names
+      | zip(
+          lookup('vars',
+            *(agentgateway_required_env_names
+              | map('extract', dict(agentgateway_required_env_names | zip(agentgateway_required_env_names | map('lower'))) | combine(agentgateway_env_secret_overrides))
+              | list),
+            default='', wantlist=True)
+        )
+    )
+  }}

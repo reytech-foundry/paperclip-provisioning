@@ -14,6 +14,10 @@ keycloak_db_password: "replace-with-openssl-rand-hex-32"
 agentgateway_client_api_key: "replace-with-openssl-rand-hex-32"
 
 # Optional: leave empty unless the matching feature is enabled.
+# Gateway credentials resolve by convention: env name EXAMPLE_API_KEY maps to
+# vault variable example_api_key (MCP token_env follows the same rule). The two
+# provider aliases below are existing non-conforming exceptions mapped by
+# agentgateway_env_secret_overrides; new conforming providers need no edit here.
 agentgateway_ui_basic_auth_password: ""
 opencode_deepseek_token: ""
 opencode_moonshot_token: ""

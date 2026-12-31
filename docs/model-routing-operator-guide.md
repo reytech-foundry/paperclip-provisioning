@@ -71,13 +71,19 @@ always the per-agent Keycloak identity, never a Paperclip title.
 
 1. Declare the role (no tools) and assign it only to intended agents in the
    reviewed migration map; list the exact client IDs in `llm.model_grants`.
-2. In `vault.yml`, set the approved disposable-test values for
-   `opencode_moonshot_token` and `opencode_deepseek_token`. They map only to
-   `MOONSHOT_API_KEY` and `DEEPSEEK_API_KEY` in
-   `/etc/agentgateway/agentgateway.env` (root-owned, mode `0640`, `no_log`)
-   when `llm.enabled` is true. Missing either value stops the role before any
-   host change. Never place values in `inventory.yml`, OpenCode config, sandbox
-   mounts, process arguments or evidence.
+2. In `vault.yml`, set the approved disposable-test values for the provider
+   credential vault variables. By convention each enabled model alias
+   `api_key_env` resolves the vault variable `lowercase(api_key_env)` (for
+   example `EXAMPLE_API_KEY` -> `example_api_key`), and MCP target `token_env`
+   resolves the same way; non-conforming exceptions use
+   `agentgateway_env_secret_overrides`. The current initial aliases use the
+   existing non-conforming vault names `opencode_moonshot_token` and
+   `opencode_deepseek_token` to map only to `MOONSHOT_API_KEY` and
+   `DEEPSEEK_API_KEY` in `/etc/agentgateway/agentgateway.env` (root-owned, mode
+   `0640`, `no_log`) when `llm.enabled` is true. Any missing or empty resolved
+   value stops the role before any host change. Never place values in
+   `inventory.yml`, OpenCode config, sandbox mounts, process arguments or
+   evidence.
 3. Run the normal reviewed installation from the candidate checkout:
    `ansible-playbook -i inventory.yml --ask-vault-pass playbooks/install.yml`.
    The role validates the rendered combined MCP/LLM config with pinned

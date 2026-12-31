@@ -11,6 +11,25 @@
     fail_msg: "Agentgateway requires declared realms with an issuer and HTTPS JWKS URL, an audience and a pinned binary SHA-256"
     quiet: true
 
+- name: Require resolved gateway secrets for every declared model and MCP target
+  ansible.builtin.assert:
+    that:
+      - >-
+        (agentgateway_effective_env_secrets_map | default({}) | dict2items
+         | rejectattr('value', 'match', '^\\S+$') | list) | length == 0
+      - >-
+        (agentgateway_effective_env_secrets_map | default({}) | list | sort)
+        == ((agentgateway_mcp_targets | default([]) | map(attribute='token_env') | list)
+            + ((agentgateway_llm_models.values() | map(attribute='api_key_env') | list)
+               if (agentgateway_llm_enabled | bool) else [])) | unique | sort)
+    fail_msg: >-
+      Every declared gateway MCP target token_env and enabled model api_key_env
+      must resolve to a non-empty vault variable by convention
+      (lowercase(env_name)) or an explicit agentgateway_env_secret_overrides
+      entry before any host change.
+    quiet: true
+  no_log: true
+
 - name: Require gateway-only provider credentials and exact aliases when model access is enabled
   ansible.builtin.assert:
     that:
@@ -33,19 +52,12 @@
       - agentgateway_llm_models.keys() | select('search', '[*?]') | list | length == 0
       - agentgateway_llm_models.values() | map(attribute='upstream_model') | select('search', '[*?]') | list | length == 0
       - >-
-        (agentgateway_llm_provider_secrets_map | default({}) | list | sort)
-        == (agentgateway_llm_models.values()
-            | map(attribute='api_key_env') | unique | sort)
-      - >-
-        agentgateway_llm_provider_secrets_map | default({}) | list
+        agentgateway_llm_models.values() | map(attribute='api_key_env') | unique | list
         | reject('match', '^[A-Z][A-Z0-9_]*$') | list | length == 0
-      - >-
-        (agentgateway_llm_provider_secrets_map | default({}) | dict2items
-         | rejectattr('value', 'match', '^\\S+$') | list) | length == 0
     fail_msg: >-
-      Model access requires gateway-only vault-backed provider credentials for
-      every alias api_key_env, exact registered aliases only (no wildcard or
-      unregistered grant alias), and no missing provider secret value.
+      Model access requires exact registered aliases only (no wildcard or
+      unregistered grant alias) and uppercase env-style api_key_env values that
+      resolve to gateway-only vault-backed credentials.
     quiet: true
   when: agentgateway_llm_enabled | bool
   no_log: true
@@ -136,8 +148,7 @@
       - -f
       - "{{ agentgateway_conf_dir }}/config.yaml"
   environment: >-
-    {{ (agentgateway_env_secrets_map | default({}, true)) | combine(
-         agentgateway_llm_provider_secrets_map | default({}, true)) | combine(
+    {{ (agentgateway_effective_env_secrets_map | default({}, true)) | combine(
          {'SSL_CERT_FILE': agentgateway_conf_dir ~ '/staging-ca-roots.pem'}
          if (letsencrypt_environment | default('staging')) == 'staging' else {}) }}
   changed_when: false

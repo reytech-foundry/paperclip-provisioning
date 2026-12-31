@@ -8,7 +8,7 @@
     "values_hashed_or_recorded": false
   },
   "inventory_path": "docs/production-rollout/inventory-fragment.yml",
-  "inventory_sha256": "e97aa235ae582e0758b6409d02dde5a29bb405610d11e086a1db6a038fb467f3",
+  "inventory_sha256": "308dd07fe6f4b38d2008a6c3a442352a41b89b3261199ae8dbcded559fe65463",
   "lock": {
     "adapter_provenance_attestation_url": "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89097359",
     "adapter_release_tag": "v1.1.4",

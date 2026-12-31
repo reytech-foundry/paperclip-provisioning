@@ -47,7 +47,7 @@ entitlement_effect:
   selected_alias_per_identity: {"pc-agent-<id>": "<alias>"}
 credentials_and_data:
   gateway_env_var: <PROVIDER_API_KEY>
-  vault_alias: <opencode_<name>_token>
+  vault_alias: <lowercase(gateway_env_var); override map only if non-conforming>
   quota: <disposable-test-quota-if-any>
   data_classification: fixed-synthetic-only
   keycloak_jwt_sent_upstream: false
@@ -157,34 +157,46 @@ needed for an exact alias. It renders `llm.models[].name` from the alias key,
 the authorization rule from the grant's `specialized_role` and `clients`, and
 the `default` exclusion from `keycloak_realms_model.llm.default_grant`.
 
-### 3.2 Provider credential wiring (edit)
+### 3.2 Provider credential wiring (convention, no mapping edit)
 
 The gateway keeps provider credentials only in its root-owned mode-`0640`
-service environment file (`/etc/agentgateway/agentgateway.env`, `no_log`). The
-exact wiring for a new provider env var is:
+service environment file (`/etc/agentgateway/agentgateway.env`, `no_log`). A
+credential env name maps by convention to the top-level vault variable
+`lowercase(env_name)`:
 
-1. **Vault variable (edit):** add `opencode_<name>_token: ""` to
-   `vault.example.yml` (placeholder only) and add the real disposable-test value
-   to `vault.yml` (encrypted). Never put values in `inventory.yml`, OpenCode
-   config, sandbox mounts, argv, docs or evidence. Reusing an existing approved
-   provider secret means reusing its existing vault variable and env name.
-2. **Secrets map (edit):** extend `agentgateway_llm_provider_secrets_map` in
-   `roles/agentgateway/defaults/main.yml` so every alias `api_key_env` in
-   `agentgateway_llm_models` maps to its vault variable:
-   `'<PROVIDER_API_KEY>': opencode_<name>_token | default('')`. The map is the
-   env-name list; its key set must exactly equal the unique `api_key_env` values
-   of `agentgateway_llm_models`.
-3. **Template (no edit):** `roles/agentgateway/templates/agentgateway.env.j2`
-   emits `agentgateway_effective_env_secrets_map`
-   (`agentgateway_env_secrets_map` combined with the LLM provider map).
-4. **Role assertion (no per-provider edit):**
-   `roles/agentgateway/tasks/main.yml` task "Require gateway-only provider
-   credentials and exact aliases when model access is enabled" checks that the
-   model keys equal the generated `default` alias plus every grant alias, that
-   the secrets-map keys equal the model `api_key_env` names, and that every
-   mapped value is non-empty (missing values stop enablement). It no longer
-   hardcodes `MOONSHOT_API_KEY`/`DEEPSEEK_API_KEY` or only two aliases.
-   It uses the same map for the pinned `--validate-only` environment.
+- MODEL `api_key_env: EXAMPLE_API_KEY` resolves vault variable `example_api_key`.
+- MCP target `token_env: EXAMPLE_TOKEN` resolves vault variable `example_token`.
+- Existing non-conforming exceptions live only in
+  `agentgateway_env_secret_overrides` in
+  `roles/agentgateway/defaults/main.yml` (or inventory override); an entry maps
+  the env name to its explicit vault variable name. Do not add conforming names
+  there.
+
+Adding a model or provider therefore needs no role defaults, playbook, template,
+assertion or `vault.example.yml` edit. In `vault.yml` (encrypted, local only),
+supply the real value for the derived vault variable name. Never put values in
+`inventory.yml`, OpenCode config, sandbox mounts, argv, docs or evidence.
+Reusing an existing approved provider secret means reusing its existing vault
+variable and env name. The wiring is:
+
+1. **Derivation (no edit):**
+   `roles/agentgateway/defaults/main.yml` builds
+   `agentgateway_effective_env_secrets_map` from every MCP target `token_env`
+   and, when `llm.enabled` is true, every `agentgateway_llm_models` alias
+   `api_key_env`, applying `agentgateway_env_secret_overrides` only for
+   non-conforming names.
+2. **Template (no edit):** `roles/agentgateway/templates/agentgateway.env.j2`
+   emits `agentgateway_effective_env_secrets_map`.
+3. **Role assertions (no per-provider edit):**
+   `roles/agentgateway/tasks/main.yml` task "Require resolved gateway secrets
+   for every declared model and MCP target" fails closed before any host change
+   when any resolved value is missing or empty or the resolved key set does not
+   match the declared env names. Task "Require gateway-only provider credentials
+   and exact aliases when model access is enabled" checks exact registered
+   aliases and uppercase env-style `api_key_env` values without any hardcoded
+   provider allowlist.
+4. **Validate-only (no edit):** the pinned Agentgateway `--validate-only`
+   command receives the same `agentgateway_effective_env_secrets_map`.
 5. **No sandbox secret:** OpenCode config, adapter env and per-agent mounts
    receive only the alias/config and the non-secret auth placeholder; never the
    provider key or Keycloak JWT.

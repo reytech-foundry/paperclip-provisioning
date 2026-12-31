@@ -88,9 +88,11 @@ all:
     company_import_repo_url: ""
     dns_acme_enabled: false
 
-    # Neutral empty maps by default.
+    # Neutral empty maps by default. Gateway credentials resolve by convention:
+    # every MCP target token_env and enabled model api_key_env maps to the vault
+    # variable lowercase(env_name). Set agentgateway_env_secret_overrides only
+    # for non-conforming vault variable names.
     agentgateway_mcp_targets: []
-    agentgateway_env_secrets_map: {}
     opencode_provider_tokens: {}
 
     # Initial agent enrollment defaults to an empty list and leaves component

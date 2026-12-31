@@ -74,14 +74,17 @@ the model endpoint has no matching rule.
 
 ### Gateway-only provider credentials
 
-Provider tokens come from the existing vault placeholders
-(`opencode_moonshot_token`, `opencode_deepseek_token`) mapped only to
-`MOONSHOT_API_KEY` and `DEEPSEEK_API_KEY` in the gateway service environment
-file, which stays root-owned with mode `0640` and `no_log` rendering. Enabling
-the feature requires both values. Rendered configuration contains only variable
-names. Credentials never enter OpenCode configuration, sandbox mounts, process
-arguments, logs, crash output, documents or evidence, and providers never
-receive the Keycloak JWT.
+Provider tokens resolve by convention: each enabled model `api_key_env` and MCP
+target `token_env` maps to the top-level vault variable
+`lowercase(env_name)` (`EXAMPLE_API_KEY` -> `example_api_key`), with
+`agentgateway_env_secret_overrides` only for non-conforming names (the initial
+aliases map `MOONSHOT_API_KEY`/`DEEPSEEK_API_KEY` to
+`opencode_moonshot_token`/`opencode_deepseek_token`). Resolved values go only
+to the gateway service environment file, which stays root-owned with mode
+`0640` and `no_log` rendering; missing or empty values fail before any host
+change. Rendered configuration contains only variable names. Credentials never
+enter OpenCode configuration, sandbox mounts, process arguments, logs, crash
+output, documents or evidence, and providers never receive the Keycloak JWT.
 
 ### Complete OpenCode and adapter reconciliation
 
