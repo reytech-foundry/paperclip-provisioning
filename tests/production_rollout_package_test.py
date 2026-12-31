@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Host-free checks for the P1 production rollout package (REYA-557)."""
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+PKG = ROOT / "docs/production-rollout"
+INVENTORY = PKG / "inventory-fragment.yml"
+EVIDENCE = PKG / "render-evidence.json"
+MAP_TEMPLATE = PKG / "model-migration-map.template.json"
+SCRIPT = ROOT / "scripts/render_production_rollout.py"
+
+
+def load_module(name, relative):
+    path = ROOT / relative
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+NORMALIZE = load_module("production_rollout_normalize_realms", "roles/podman_environment/files/normalize_realms.py")
+MIGRATE = load_module("production_rollout_migrate_models", "roles/podman_environment/files/migrate_agent_models.py")
+
+
+def test_inventory_fragment_contract():
+    inv = yaml.safe_load(INVENTORY.read_text(encoding="utf-8"))
+    vars_ = inv["all"]["vars"]
+    model = NORMALIZE.normalize_inventory(vars_)
+
+    assert vars_["llm"]["enabled"] is True
+    assert vars_["llm"]["model_grants"] == [
+        {
+            "realm": vars_["keycloak_realms"][0]["name"],
+            "alias": "architect",
+            "specialized_role": "architect",
+            "clients": ["pc-agent-PENDING_CTO_AGENT_SLUG"],
+        }
+    ]
+    realm = vars_["keycloak_realms"][0]
+    roles = {role["name"]: role for role in realm["roles"]}
+    assert "architect" in roles
+    assert roles["architect"].get("tools", []) == []
+    cto = next(a for a in realm["agents"] if a["agent_id"] == "PENDING_CTO_AGENT_SLUG")
+    other = next(a for a in realm["agents"] if a["agent_id"] == "PENDING_OTHER_AGENT_SLUG")
+    assert "architect" in cto["roles"]
+    assert "architect" not in other["roles"]
+    assert "executor" in cto["roles"] and "executor" in other["roles"]
+
+    # Normalization grants architect only to the CTO client and default to the other.
+    llm_agents = {item["agent_id"]: item for item in model["llm"]["agents"]}
+    assert llm_agents["PENDING_CTO_AGENT_SLUG"]["client_id"] == "pc-agent-PENDING_CTO_AGENT_SLUG"
+    assert llm_agents["PENDING_CTO_AGENT_SLUG"]["selected_alias"] == "architect"
+    assert llm_agents["PENDING_CTO_AGENT_SLUG"]["authorized_aliases"] == ["architect"]
+    assert llm_agents["PENDING_OTHER_AGENT_SLUG"]["selected_alias"] == "default"
+    assert llm_agents["PENDING_OTHER_AGENT_SLUG"]["authorized_aliases"] == ["default"]
+
+    # Missing readiness inputs stay explicit PENDING markers, not guessed values.
+    text = INVENTORY.read_text(encoding="utf-8")
+    for marker in (
+        "PENDING_PRODUCTION_HOST_ADDRESS",
+        "PENDING_PRODUCTION_REALM",
+        "PENDING_CTO_AGENT_SLUG",
+        "PENDING_OTHER_AGENT_SLUG",
+        "PENDING_MCP_TARGET",
+    ):
+        assert marker in text, marker
+    assert "model_migration_apply: true" not in text
+
+
+def test_render_requires_pending_ack_and_matches_evidence():
+    refused = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True)
+    assert refused.returncode != 0
+    assert "--allow-pending" in refused.stderr
+
+    rendered = subprocess.run(
+        [sys.executable, str(SCRIPT), "--allow-pending"], capture_output=True, text=True
+    )
+    assert rendered.returncode == 0, rendered.stderr
+    actual = json.loads(rendered.stdout)
+    recorded = json.loads(EVIDENCE.read_text(encoding="utf-8"))
+    assert actual == recorded
+
+
+def test_evidence_pins_and_semantic_diff():
+    evidence = json.loads(EVIDENCE.read_text(encoding="utf-8"))
+    assert evidence["schema"] == "paperclip-provisioning-production-rollout-render/v1"
+    assert evidence["status"] == "pending-readiness-inputs"
+    assert evidence["render_mode"] == "structural-template-render"
+    assert evidence["pending_placeholder_count"] > 0
+    assert evidence["inventory_sha256"] == __import__("hashlib").sha256(INVENTORY.read_bytes()).hexdigest()
+
+    lock = yaml.safe_load((ROOT / "components.lock.yml").read_text(encoding="utf-8"))
+    pins = evidence["lock"]
+    assert pins["adapter_version"] == "1.1.4"
+    assert pins["adapter_release_tag"] == "v1.1.4"
+    assert pins["helper_version"] == "1.1.2"
+    assert pins["runtime_image"] == (
+        "ghcr.io/reytech-foundry/paperclip-podman-runtime@"
+        "sha256:0f6d981a3419c29c7a8e0fe3fc66e742d1eb53088e54314be01bd5dad9395b31"
+    )
+    assert pins["runtime_image_platform"] == "linux/amd64"
+    assert pins["agentgateway_version"] == "v1.6.0"
+    assert pins["opencode_version"] == "1.18.34"
+    assert pins["node_version"] == "24.24.0"
+    assert pins["components_lock_sha256"] == __import__("hashlib").sha256(
+        (ROOT / "components.lock.yml").read_bytes()
+    ).hexdigest()
+    # Optional metadata fix: adapter attestation URL points at the v1.1.4
+    # adapter file-artifact build, distinct from the runtime-image attestation.
+    assert pins["adapter_provenance_attestation_url"] == (
+        "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89097359"
+    )
+    assert pins["runtime_image_provenance_attestation_url"] == (
+        "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89096860"
+    )
+    assert pins["adapter_provenance_attestation_url"] != pins["runtime_image_provenance_attestation_url"]
+    assert "87216884" not in pins["adapter_provenance_attestation_url"]
+    assert lock["components"]["adapter"]["provenance"]["attestation_url"] == pins["adapter_provenance_attestation_url"]
+    assert lock["components"]["adapter"]["runtime_image"]["provenance_attestation_url"] == pins["runtime_image_provenance_attestation_url"]
+
+    assert evidence["rendered_models"]["aliases"] == ["architect", "default"]
+    providers = evidence["rendered_models"]["providers"]
+    assert providers["architect"]["provider"] == {"custom": {"formats": [{"type": "completions"}]}}
+    assert providers["architect"]["model"] == "kimi-k3.1-pro"
+    assert providers["architect"]["base_url"] == "https://api.moonshot.ai/v1"
+    assert providers["architect"]["api_key_ref"] == "$MOONSHOT_API_KEY"
+    assert providers["default"]["provider"] == "deepseek"
+    assert providers["default"]["model"] == "deepseek-flash"
+    assert providers["default"]["base_url"] is None
+    assert providers["default"]["api_key_ref"] == "$DEEPSEEK_API_KEY"
+
+    diff = evidence["semantic_diff"]
+    gw = diff["feature_on_vs_feature_off_gateway"]
+    assert gw == {
+        "only_in_feature_on_top_level": ["llm"],
+        "only_in_feature_off_top_level": [],
+        "shared_top_level_equal": True,
+        "mcp_identical": True,
+    }
+    real_fake = diff["real_vs_fake_gateway"]
+    assert real_fake["equal_after_removing_base_url_overrides"] is True
+    assert real_fake["real_render_has_no_fake_endpoint"] is True
+    assert real_fake["base_url_differences"] == {
+        "architect": {"fake": "http://127.0.0.1:3901/v1", "real": "https://api.moonshot.ai/v1"},
+        "default": {"fake": "http://127.0.0.1:3902/v1"},
+    }
+    for agent_id in ("PENDING_CTO_AGENT_SLUG", "PENDING_OTHER_AGENT_SLUG"):
+        oc = diff["feature_on_vs_feature_off_opencode"][agent_id]
+        assert oc["mcp_identical"] is True
+        assert oc["removed_top_level"] == []
+        assert set(oc["added_top_level"]) == {
+            "agent", "compaction", "enabled_providers", "model", "plugin", "provider", "small_model",
+        }
+        br = diff["feature_on_vs_feature_off_bridge"][agent_id]
+        assert br == {
+            "added_top_level": ["llm"],
+            "removed_top_level": [],
+            "unchanged_without_llm": True,
+        }
+    initial = diff["feature_on_vs_feature_off_initial_agents"]
+    assert initial["unchanged_without_opencode_model"] is True
+    assert initial["opencode_models"] == {
+        "PENDING_CTO_AGENT_SLUG": "agentgateway/architect",
+        "PENDING_OTHER_AGENT_SLUG": "agentgateway/default",
+    }
+    assert evidence["gateway_env"] == {
+        "feature_on_variable_names": ["DEEPSEEK_API_KEY", "MOONSHOT_API_KEY"],
+        "feature_off_variable_names": [],
+        "values_hashed_or_recorded": False,
+    }
+    assert evidence["rendered"]["environment_config_image"] == pins["runtime_image"]
+    assert evidence["registry"]["aliases"] == ["architect", "default"]
+    assert evidence["registry"]["paths"] == ["GET /v1/models", "POST /v1/chat/completions"]
+
+
+def test_migration_map_template_fails_closed_until_filled():
+    doc = json.loads(MAP_TEMPLATE.read_text(encoding="utf-8"))
+    assert doc["schema"] == "paperclip-provisioning-model-migration/v1"
+    entries = doc["entries"]
+    assert len(entries) == 2
+    assert entries[0]["to"] == "agentgateway/architect"
+    assert entries[1]["to"] == "agentgateway/default"
+    assert all("PENDING" in entry["agent_id"] for entry in entries)
+    # Fail closed: the pending template cannot be applied by mistake.
+    try:
+        MIGRATE.load_map(str(MAP_TEMPLATE))
+    except SystemExit as exc:
+        assert "agent_id" in str(exc)
+    else:
+        raise AssertionError("pending migration map template unexpectedly passed load_map")
+
+
+def test_runbooks_cover_required_reversal_and_capture_fields():
+    rollback = " ".join((PKG / "rollback-runbook.md").read_text(encoding="utf-8").lower().split())
+    for needle in (
+        "config-only", "llm.enabled: false", "model_grants: []",
+        "playbooks/install.yml", "llm.infer", "moonshot_api_key", "deepseek_api_key",
+        "migrate_agent_models.py", "--rollback", "--backup-in", "prior-models-",
+        "components.lock.yml", "playbooks/verify.yml", "1.1.2", "1.1.4",
+        "sha256:0f6d981a", "real-provider calls", "no provider call",
+        "playbooks/rollback.yml", "current reytech", "0600",
+    ):
+        assert needle in rollback, needle
+    preflight = " ".join((PKG / "preflight-capture.md").read_text(encoding="utf-8").lower().split())
+    for needle in (
+        "read-only", "current reytech", "supplied", "pending", "components.lock.yml",
+        "agentgateway_config_synchronized", "llm.infer", "opencode_moonshot_token",
+        "opencode_deepseek_token", "board-token.json", "adapterconfig.model",
+        "keycloak", "backup", "never paste tokens", "fail",
+    ):
+        assert needle in preflight, needle
+    readme = " ".join((PKG / "README.md").read_text(encoding="utf-8").lower().split())
+    for needle in (
+        "pending", "inventory-fragment.yml", "model-migration-map.template.json",
+        "render-evidence.json", "preflight-capture.md", "rollback-runbook.md",
+        "no host", "secret", "89097359", "89096860",
+    ):
+        assert needle in readme, needle
+
+
+def test_no_secret_material_in_package():
+    pattern = re.compile(
+        r"sk-[A-Za-z0-9]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"
+        r"eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}"
+    )
+    for path in list(PKG.rglob("*")) + [SCRIPT]:
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        assert not pattern.search(text), f"possible secret material in {path.relative_to(ROOT)}"
+
+
+def main():
+    test_inventory_fragment_contract()
+    test_render_requires_pending_ack_and_matches_evidence()
+    test_evidence_pins_and_semantic_diff()
+    test_migration_map_template_fails_closed_until_filled()
+    test_runbooks_cover_required_reversal_and_capture_fields()
+    test_no_secret_material_in_package()
+    print("production_rollout_package=pass")
+
+
+if __name__ == "__main__":
+    main()

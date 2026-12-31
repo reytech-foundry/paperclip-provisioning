@@ -1,0 +1,121 @@
+# Production rollout inventory fragment (P1, approved plan revision 2).
+#
+# Status: parameterized template. The new disposable production host, its
+# separate environment/Keycloak realm, and its exact enrolled agent list have
+# NOT been supplied yet. Every value containing PENDING is a placeholder, not a
+# guessed production value. Fill all PENDING values from the production
+# readiness record / pre-flight capture, regenerate render-evidence.json, and
+# return the changed bytes to P2/P3 review before P4 may run.
+#
+# Never put secret values in this file. Provider credentials stay in vault.yml
+# under the aliases opencode_moonshot_token and opencode_deepseek_token.
+all:
+  hosts:
+    paperclip_host:
+      ansible_host: "PENDING_PRODUCTION_HOST_ADDRESS"
+      ansible_user: "PENDING_PRODUCTION_SSH_USER"
+      ansible_ssh_private_key_file: "PENDING_SSH_PRIVATE_KEY_PATH"
+      ansible_become: true
+      ansible_python_interpreter: "/usr/bin/python3"
+  vars:
+    # --- PENDING: supplied production host and separate disposable environment ---
+    paperclip_domain: "PENDING-PRODUCTION-PAPERCLIP.invalid"
+    keycloak_domain: "PENDING-PRODUCTION-KEYCLOAK.invalid"
+    agentgateway_domain: "PENDING-PRODUCTION-GATEWAY.invalid"
+    letsencrypt_email: "PENDING-LETSENCRYPT-EMAIL.invalid"
+    keycloak_admin_user: "PENDING_KEYCLOAK_ADMIN_USER"
+    paperclip_admin_email: "PENDING-PAPERCLIP-ADMIN-EMAIL.invalid"
+    paperclip_company_name: "PENDING_PAPERCLIP_COMPANY_NAME"
+    letsencrypt_environment: "production"
+    letsencrypt_challenge: "webroot"
+    paperclip_port: 3100
+    keycloak_port: 8081
+    agentgateway_port: 3000
+
+    # --- Reviewed Podman defaults (do not relax) ---
+    podman_network_mode: "none"
+    restricted_egress_enabled: false
+    egress_allowlist: []
+    podman_subuid_count: 65536
+    podman_subid_floor: 100000
+    podman_workspace_size_mb: 4096
+    podman_cgroup_root: "/sys/fs/cgroup/system.slice/paperclip.service"
+
+    # --- Optional features kept off unless separately approved ---
+    agentgateway_ui_enabled: false
+    agentgateway_ui_domain: ""
+    agentgateway_ui_basic_auth_user: "admin"
+    company_import_enabled: false
+    company_import_repo_url: ""
+    dns_acme_enabled: false
+
+    # --- Exact reviewed component refs (components.lock.yml; leave empty for canonical release assets) ---
+    agentgateway_mcp_targets: []
+    agentgateway_env_secrets_map: {}
+    opencode_provider_tokens: {}
+    component_mirror_base_url: ""
+    component_cosign_public_key_path: "paperclip-podman-adapter-cosign.pub"
+    component_helper_cosign_public_key_path: "keycloak-mcp-helper-cosign.pub"
+    runtime_image_registry_mirror: ""
+
+    agent_identity:
+      client_id_prefix: "pc-agent-"
+      claim_namespace: "paperclip"
+      gateway_audience: "agentgateway"
+
+    # --- PENDING: exact separate Keycloak realm, MCP target, and enrolled agents ---
+    # Replace this single example realm with the exact realm from the supplied
+    # disposable environment. Replace PENDING_MCP_TARGET/PENDING_SERVICE_AUDIENCE/
+    # PENDING_TARGET_SCOPE/PENDING_MCP_TOOL/PENDING_TOOL_PERMISSION with the
+    # environment's declared MCP target and tool grant. Append every exact
+    # enrolled agent (at minimum the CTO service account) and mark the CTO with
+    # the architect role. Every client ID in llm.model_grants must be the exact
+    # '<client_id_prefix><agent_id>' value for that enrolled client.
+    keycloak_realms:
+      - name: "PENDING_PRODUCTION_REALM"
+        execution_role: executor
+        service_targets:
+          - name: "PENDING_MCP_TARGET"
+            serviceAudience: "PENDING_SERVICE_AUDIENCE"
+            scope: "PENDING_TARGET_SCOPE"
+            permissions: ["PENDING_TOOL_PERMISSION"]
+        roles:
+          - name: executor
+            description: Base execution role
+          - name: architect
+            description: CTO-only architect model role; grants no MCP tools
+          - name: mcp_reader
+            description: Read-only MCP tool role
+            tools:
+              - target: "PENDING_MCP_TARGET"
+                tool: "PENDING_MCP_TOOL"
+                permission: "PENDING_TOOL_PERMISSION"
+        agents:
+          - agent_id: "PENDING_CTO_AGENT_SLUG"
+            agent_name: "PENDING_CTO_AGENT_NAME"
+            target: "PENDING_MCP_TARGET"
+            roles: [executor, architect, mcp_reader]
+          # PENDING: replace with every other exact enrolled non-CTO agent, or
+          # delete this placeholder when the supplied environment confirms there
+          # are no other enrolled agents.
+          - agent_id: "PENDING_OTHER_AGENT_SLUG"
+            agent_name: "PENDING_OTHER_AGENT_NAME"
+            target: "PENDING_MCP_TARGET"
+            roles: [executor, mcp_reader]
+
+    # Opt-in model routing, enabled only on this approved disposable production host.
+    llm:
+      enabled: true
+      model_grants:
+        # CTO service-account client -> architect -> Moonshot kimi-k3.1-pro.
+        # All other enrolled execution-role clients receive the generated
+        # default alias -> DeepSeek deepseek-flash.
+        - realm: "PENDING_PRODUCTION_REALM"
+          alias: architect
+          specialized_role: architect
+          clients: ["pc-agent-PENDING_CTO_AGENT_SLUG"]
+
+    # The per-agent migration map is applied only in P5 after the P4 canary
+    # passes. Leave both keys unset during the P4 feature-on install.
+    # model_migration_map: "/opt/paperclip-provisioning/1.1.4/model-migration/production-model-migration-map.json"
+    # model_migration_apply: false

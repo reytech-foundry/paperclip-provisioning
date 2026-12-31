@@ -1,0 +1,200 @@
+{
+  "gateway_env": {
+    "feature_off_variable_names": [],
+    "feature_on_variable_names": [
+      "DEEPSEEK_API_KEY",
+      "MOONSHOT_API_KEY"
+    ],
+    "values_hashed_or_recorded": false
+  },
+  "inventory_path": "docs/production-rollout/inventory-fragment.yml",
+  "inventory_sha256": "014148b4d899fb3d99655ec7cba029e1ad8272f438fa5c5e9d9a38963a0ec4e6",
+  "lock": {
+    "adapter_provenance_attestation_url": "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89097359",
+    "adapter_release_tag": "v1.1.4",
+    "adapter_version": "1.1.4",
+    "agentgateway_version": "v1.6.0",
+    "components_lock_sha256": "a6729add53984d59e9503da8445df32a18648adce14cd3875b852ab1a7ef83a6",
+    "helper_version": "1.1.2",
+    "keycloak_image": "quay.io/keycloak/keycloak@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406",
+    "node_version": "24.24.0",
+    "opencode_version": "1.18.34",
+    "release": "v1.1.4",
+    "runtime_image": "ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:0f6d981a3419c29c7a8e0fe3fc66e742d1eb53088e54314be01bd5dad9395b31",
+    "runtime_image_platform": "linux/amd64",
+    "runtime_image_provenance_attestation_url": "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89096860",
+    "runtime_image_tag": "v1.1.4"
+  },
+  "pending_placeholder_count": 26,
+  "pending_placeholder_paths": [
+    "inventory.all.hosts.paperclip_host.ansible_host",
+    "inventory.all.hosts.paperclip_host.ansible_user",
+    "inventory.all.hosts.paperclip_host.ansible_ssh_private_key_file",
+    "inventory.all.vars.paperclip_domain",
+    "inventory.all.vars.keycloak_domain",
+    "inventory.all.vars.agentgateway_domain",
+    "inventory.all.vars.letsencrypt_email",
+    "inventory.all.vars.keycloak_admin_user",
+    "inventory.all.vars.paperclip_admin_email",
+    "inventory.all.vars.paperclip_company_name",
+    "inventory.all.vars.keycloak_realms[0].name",
+    "inventory.all.vars.keycloak_realms[0].service_targets[0].name",
+    "inventory.all.vars.keycloak_realms[0].service_targets[0].serviceAudience",
+    "inventory.all.vars.keycloak_realms[0].service_targets[0].scope",
+    "inventory.all.vars.keycloak_realms[0].service_targets[0].permissions[0]",
+    "inventory.all.vars.keycloak_realms[0].roles[2].tools[0].target",
+    "inventory.all.vars.keycloak_realms[0].roles[2].tools[0].tool",
+    "inventory.all.vars.keycloak_realms[0].roles[2].tools[0].permission",
+    "inventory.all.vars.keycloak_realms[0].agents[0].agent_id",
+    "inventory.all.vars.keycloak_realms[0].agents[0].agent_name",
+    "inventory.all.vars.keycloak_realms[0].agents[0].target",
+    "inventory.all.vars.keycloak_realms[0].agents[1].agent_id",
+    "inventory.all.vars.keycloak_realms[0].agents[1].agent_name",
+    "inventory.all.vars.keycloak_realms[0].agents[1].target",
+    "inventory.all.vars.llm.model_grants[0].realm",
+    "inventory.all.vars.llm.model_grants[0].clients[0]"
+  ],
+  "real_provider_overrides": {},
+  "registry": {
+    "aliases": [
+      "architect",
+      "default"
+    ],
+    "paths": [
+      "GET /v1/models",
+      "POST /v1/chat/completions"
+    ],
+    "registry_sha256": "f426ab0941bab2f0efdfbf2dea5ea95dc4e612f80f8381084b483b32849e1031",
+    "schema": "paperclip-provisioning-model-routing-registry/v1"
+  },
+  "render_mode": "structural-template-render",
+  "rendered": {
+    "agentgateway_config_semantic_sha256": "55084ea2c9c20333c6e9e6fcbc4dedf8c45680430403eab97d6303047f8c975c",
+    "agentgateway_config_sha256": "a8b60ea704cb70cd709fdbf078834676c37f35adca912feb9aa17a42a0bbeb17",
+    "environment_config_image": "ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:0f6d981a3419c29c7a8e0fe3fc66e742d1eb53088e54314be01bd5dad9395b31",
+    "environment_config_sha256": "87b099c256e4518c6d248d35b4274d34ce8c08c0419094f4b04c5da705ced251",
+    "feature_off_agentgateway_config_sha256": "987d11b9375c54aa9a8a9f96b694b8654edc2d50360cf065e08b7d2c9321b322",
+    "initial_agents_sha256": "5a99cf98c8a3a27caffdc48787de4f98c550af21b8e694bcdc8c4528f68c131a",
+    "per_agent": {
+      "PENDING_CTO_AGENT_SLUG": {
+        "bridge_sha256": "4db8691c77edf7faade1a34e27b18ff6a83bd7952db5bbb3adf078c1725f3301",
+        "opencode_sha256": "4689fa10e88d2949a48a2b9a794ffb67ec524aedb428ece1c6802abb9514da9a",
+        "selected_alias": "architect"
+      },
+      "PENDING_OTHER_AGENT_SLUG": {
+        "bridge_sha256": "7c940788c75b0ecf1957ee52bcdc8a19c77f2fd85aaea322a0097967e0b992c7",
+        "opencode_sha256": "77de1a06311225f20c5cf9ba8e569b051193a33627db5d5971d9250b71499db7",
+        "selected_alias": "default"
+      }
+    }
+  },
+  "rendered_models": {
+    "aliases": [
+      "architect",
+      "default"
+    ],
+    "providers": {
+      "architect": {
+        "api_key_ref": "$MOONSHOT_API_KEY",
+        "base_url": "https://api.moonshot.ai/v1",
+        "model": "kimi-k3.1-pro",
+        "provider": {
+          "custom": {
+            "formats": [
+              {
+                "type": "completions"
+              }
+            ]
+          }
+        }
+      },
+      "default": {
+        "api_key_ref": "$DEEPSEEK_API_KEY",
+        "base_url": null,
+        "model": "deepseek-flash",
+        "provider": "deepseek"
+      }
+    }
+  },
+  "schema": "paperclip-provisioning-production-rollout-render/v1",
+  "semantic_diff": {
+    "feature_on_vs_feature_off_bridge": {
+      "PENDING_CTO_AGENT_SLUG": {
+        "added_top_level": [
+          "llm"
+        ],
+        "removed_top_level": [],
+        "unchanged_without_llm": true
+      },
+      "PENDING_OTHER_AGENT_SLUG": {
+        "added_top_level": [
+          "llm"
+        ],
+        "removed_top_level": [],
+        "unchanged_without_llm": true
+      }
+    },
+    "feature_on_vs_feature_off_gateway": {
+      "mcp_identical": true,
+      "only_in_feature_off_top_level": [],
+      "only_in_feature_on_top_level": [
+        "llm"
+      ],
+      "shared_top_level_equal": true
+    },
+    "feature_on_vs_feature_off_initial_agents": {
+      "entries": 2,
+      "ids": [
+        "PENDING_CTO_AGENT_SLUG",
+        "PENDING_OTHER_AGENT_SLUG"
+      ],
+      "opencode_models": {
+        "PENDING_CTO_AGENT_SLUG": "agentgateway/architect",
+        "PENDING_OTHER_AGENT_SLUG": "agentgateway/default"
+      },
+      "unchanged_without_opencode_model": true
+    },
+    "feature_on_vs_feature_off_opencode": {
+      "PENDING_CTO_AGENT_SLUG": {
+        "added_top_level": [
+          "agent",
+          "compaction",
+          "enabled_providers",
+          "model",
+          "plugin",
+          "provider",
+          "small_model"
+        ],
+        "mcp_identical": true,
+        "removed_top_level": []
+      },
+      "PENDING_OTHER_AGENT_SLUG": {
+        "added_top_level": [
+          "agent",
+          "compaction",
+          "enabled_providers",
+          "model",
+          "plugin",
+          "provider",
+          "small_model"
+        ],
+        "mcp_identical": true,
+        "removed_top_level": []
+      }
+    },
+    "real_vs_fake_gateway": {
+      "base_url_differences": {
+        "architect": {
+          "fake": "http://127.0.0.1:3901/v1",
+          "real": "https://api.moonshot.ai/v1"
+        },
+        "default": {
+          "fake": "http://127.0.0.1:3902/v1"
+        }
+      },
+      "equal_after_removing_base_url_overrides": true,
+      "real_render_has_no_fake_endpoint": true
+    }
+  },
+  "status": "pending-readiness-inputs"
+}
