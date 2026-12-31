@@ -79,7 +79,7 @@ non-vacuously.
 
 ## Required configuration
 
-Model routing (exact `architect`/`default` aliases, gateway-only credentials and deny-by-default extension) is documented in `docs/model-routing-registry.yml` and the `docs/model-routing-*.md` guides.
+Model routing (inventory-declared exact aliases, convention-resolved gateway-only credentials, generic multi-alias grants and deny-by-default extension) is documented in `docs/model-routing-registry.yml` and the `docs/model-routing-*.md` guides. Adding a model or provider edits only `inventory.yml` and the convention-named `vault.yml` value; agent content, skills, instruction markers, runtime tools and review governance are configured through the generic `inventory.yml` inputs described in `docs/configuration.md`.
 
 See `docs/configuration.md` for the complete neutral inventory/vault reference,
 `docs/verification.md` and `docs/troubleshooting.md` for checks and failure
@@ -120,8 +120,10 @@ recreating them. Drift is reported or corrected rather than hidden.
 
 ## Optional features
 
-Company import, Agentgateway UI, DNS ACME, restricted egress, model providers,
-and MCP targets are optional and disabled by default. Restricted egress is an
+Structure-only company import/export, skills import, instruction-marker
+verification, declared runtime tools, Agentgateway UI, DNS ACME, restricted
+egress, model providers, review governance and MCP targets are optional and
+disabled by default. Restricted egress is an
 explicit opt-in that also requires `restricted_egress_enabled: true`; see
 `docs/configuration.md` for the complete provider/helper configuration and
 `docs/components.md` for the strict token-expiry boundary.

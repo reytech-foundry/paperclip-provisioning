@@ -1,42 +1,32 @@
-# Production rollout inventory fragment (P4, approved plan revision 2).
+# Example production rollout inventory fragment (generic placeholders only).
 #
-# Status: readiness inputs bound from the REYA-442 production readiness record
-# and the user's confirmed binding answers. The target is the NEW disposable
-# production host supplied by the user; never apply this fragment to the
-# current Reytech Paperclip server.
-#
-# Never put secret values in this file. Provider credentials stay in vault.yml
-# under the aliases opencode_moonshot_token and opencode_deepseek_token.
-#
-# No Agentgateway MCP backend is intended: agentgateway_mcp_targets stays empty.
-# The pinned helper v1.1.2 bridge schema still requires one fixed service target
-# and tool rule, so this inventory declares the inert mcp-disabled target for
-# identity/LLM token plumbing only. No gateway MCP target is configured and no
-# MCP backend can be selected.
+# The values below are invented placeholders for documentation and tests. A
+# reader replaces them with operator-local values in a private inventory.yml;
+# never commit real host, domain, agent, company or credential data.
+# Never put secret values in this file; provider credentials stay in vault.yml
+# under convention-derived variable names.
 all:
   hosts:
     paperclip_host:
-      ansible_host: "107.170.15.87"
-      ansible_user: "services"
-      ansible_ssh_private_key_file: "/home/paperclip/.ssh/id_rsa_reytech_remote"
+      ansible_host: "198.51.100.10"
+      ansible_user: "operator"
+      ansible_ssh_private_key_file: "~/.ssh/id_ed25519"
       ansible_become: true
       ansible_python_interpreter: "/usr/bin/python3"
   vars:
-    # --- Supplied production host and separate disposable environment ---
-    paperclip_domain: "paperclip.reytech.de"
-    keycloak_domain: "keycloak.reytech.de"
-    agentgateway_domain: "gateway.reytech.de"
-    letsencrypt_email: "admin@reytech.de"
+    paperclip_domain: "paperclip.example.com"
+    keycloak_domain: "keycloak.example.com"
+    agentgateway_domain: "gateway.example.com"
+    letsencrypt_email: "operator@example.com"
     keycloak_admin_user: "admin"
-    paperclip_admin_email: "admin@reytech.de"
-    paperclip_company_name: "Paperclip"
+    paperclip_admin_email: "operator@example.com"
+    paperclip_company_name: "Example Company"
     letsencrypt_environment: "production"
     letsencrypt_challenge: "webroot"
     paperclip_port: 3100
     keycloak_port: 8081
     agentgateway_port: 3000
 
-    # --- Reviewed Podman defaults (do not relax) ---
     podman_network_mode: "none"
     restricted_egress_enabled: false
     egress_allowlist: []
@@ -45,7 +35,6 @@ all:
     podman_workspace_size_mb: 4096
     podman_cgroup_root: "/sys/fs/cgroup/system.slice/paperclip.service"
 
-    # --- Optional features kept off unless separately approved ---
     agentgateway_ui_enabled: false
     agentgateway_ui_domain: ""
     agentgateway_ui_basic_auth_user: "admin"
@@ -53,7 +42,6 @@ all:
     company_import_repo_url: ""
     dns_acme_enabled: false
 
-    # --- Exact reviewed component refs (components.lock.yml; leave empty for canonical release assets) ---
     agentgateway_mcp_targets: []
     agentgateway_env_secrets_map: {}
     opencode_provider_tokens: {}
@@ -67,71 +55,73 @@ all:
       claim_namespace: "paperclip"
       gateway_audience: "agentgateway"
 
-    # --- Separate Keycloak realm and exact 7 enrolled agents ---
-    # CTO is the sole architect and gets the architect model alias; the six
-    # other agents receive the generated default alias.
     keycloak_realms:
-      - name: "reytech-foundry"
+      - name: "example-realm"
         execution_role: executor
         service_targets:
-          - name: "mcp-disabled"
-            serviceAudience: "svc-mcp-disabled"
-            scope: "target:mcp-disabled"
-            permissions: ["mcp.disabled"]
+          - name: "echo"
+            serviceAudience: "svc-echo"
+            scope: "target:echo"
+            permissions: ["echo.read"]
         roles:
           - name: executor
             description: Base execution role
-          - name: architect
-            description: CTO-only architect model role; grants no MCP tools
-          - name: mcp_disabled
-            description: Inert helper identity rule for pinned helper v1.1.2; no MCP backend is configured
+          - name: specialist
+            description: Specialist model role; grants no MCP tools
+          - name: echo_reader
+            description: Read-only echo access
             tools:
-              - target: "mcp-disabled"
-                tool: "mcp_disabled"
-                permission: "mcp.disabled"
+              - target: "echo"
+                tool: "echo"
+                permission: "echo.read"
         agents:
-          - agent_id: "cto"
-            agent_name: "CTO"
-            target: "mcp-disabled"
-            roles: [executor, architect, mcp_disabled]
-          - agent_id: "chief-of-staff"
-            agent_name: "Chief of Staff"
-            target: "mcp-disabled"
-            roles: [executor, mcp_disabled]
-          - agent_id: "identity-secrets-engineer"
-            agent_name: "Identity & Secrets Engineer"
-            target: "mcp-disabled"
-            roles: [executor, mcp_disabled]
-          - agent_id: "delivery-quality-engineer"
-            agent_name: "Delivery & Quality Engineer"
-            target: "mcp-disabled"
-            roles: [executor, mcp_disabled]
-          - agent_id: "pr-review-engineer"
-            agent_name: "PR Review Engineer"
-            target: "mcp-disabled"
-            roles: [executor, mcp_disabled]
-          - agent_id: "platform-runtime-engineer"
-            agent_name: "Platform & Runtime Engineer"
-            target: "mcp-disabled"
-            roles: [executor, mcp_disabled]
-          - agent_id: "security-engineer"
-            agent_name: "Security Engineer"
-            target: "mcp-disabled"
-            roles: [executor, mcp_disabled]
+          - agent_id: "operator1"
+            agent_name: "Operator One"
+            target: "echo"
+            roles: [executor, specialist, echo_reader]
+          - agent_id: "reviewer1"
+            agent_name: "Reviewer One"
+            target: "echo"
+            roles: [executor, echo_reader]
+          - agent_id: "worker1"
+            agent_name: "Worker One"
+            target: "echo"
+            roles: [executor, echo_reader]
+          - agent_id: "worker2"
+            agent_name: "Worker Two"
+            target: "echo"
+            roles: [executor, echo_reader]
+          - agent_id: "worker3"
+            agent_name: "Worker Three"
+            target: "echo"
+            roles: [executor, echo_reader]
+          - agent_id: "worker4"
+            agent_name: "Worker Four"
+            target: "echo"
+            roles: [executor, echo_reader]
+          - agent_id: "worker5"
+            agent_name: "Worker Five"
+            target: "echo"
+            roles: [executor, echo_reader]
 
-    # Opt-in model routing, enabled only on this approved disposable production host.
+    agentgateway_llm_models:
+      specialist:
+        provider: custom
+        formats: [completions]
+        upstream_model: example-large-model
+        base_url: "https://api.example.invalid/v1"
+        api_key_env: EXAMPLE_API_KEY
+      default:
+        provider: custom
+        formats: [completions]
+        upstream_model: example-default-model
+        base_url: "https://api.example.invalid/v1"
+        api_key_env: EXAMPLE_DEFAULT_API_KEY
+
     llm:
       enabled: true
       model_grants:
-        # CTO service-account client -> architect -> Moonshot kimi-k3.1-pro.
-        # All other enrolled execution-role clients receive the generated
-        # default alias -> DeepSeek deepseek-flash.
-        - realm: "reytech-foundry"
-          alias: architect
-          specialized_role: architect
-          clients: ["pc-agent-cto"]
-
-    # The per-agent migration map is applied only in P5 after the P4 canary
-    # passes. Leave both keys unset during the P4 feature-on install.
-    # model_migration_map: "/opt/paperclip-provisioning/1.1.4/model-migration/production-model-migration-map.json"
-    # model_migration_apply: false
+        - realm: "example-realm"
+          alias: specialist
+          specialized_role: specialist
+          clients: ["pc-agent-operator1"]

@@ -26,12 +26,13 @@ The host-free suite includes:
   namespace attributes, LLM token-profile fixtures and combined-scope
   rejection.
 - `tests/agentgateway_llm_routing_test.py` — feature-off/feature-on render
-  contracts, exact `architect`/`default` aliases and provider declarations,
-  real-vs-fake render semantic diff, MCP target-scope requirement, exact path
-  allowlist, gateway-only secret mapping, and (with pinned v1.6.0 binary)
-  fake-upstream routing, model-list filtering, streaming/tool-call shapes,
-  denial before provider calls, negative claims, multi-realm isolation and
-  failure injection without fallback.
+  contracts, inventory-driven exact alias and provider declarations,
+  convention-based credential resolution, real-vs-fake render semantic diff,
+  MCP target-scope requirement, exact path allowlist, gateway-only secret
+  mapping, and (with pinned v1.6.0 binary) fake-upstream routing, multi-alias
+  model-list filtering, streaming/tool-call shapes, denial before provider
+  calls, negative claims, multi-realm isolation and failure injection without
+  fallback.
 - `tests/helper_contract_test.py` — consumes the exact locked
   `keycloak-mcp-helper` package tarball (checksum and version verified from
   `components.lock.yml`; set `HELPER_PACKAGE` to an already downloaded verified
@@ -73,7 +74,15 @@ authenticity, audiences, scopes, namespace permissions and assigned realm
 roles; real token acquisition and `private_key_jwt` flow; and the real
 gateway's `exp+1s` rejection.
 
-For the full synthetic/MCP and fresh-host qualification (including wrong-realm,
-wrong-role, unknown-tool, role addition/revocation and denial before any MCP
-backend call), follow the separate qualification procedure with the exact
-unpublished candidate references and redacted evidence.
+Host-free checks also cover the generic configuration contracts: convention
+based credential resolution and inventory-only model/provider addition;
+multi-alias grants and `default_access`; per-alias helper authorization;
+structure-only export/import validation and operator-chosen company name;
+skill-library count/attachment checks; declarative instruction-marker
+verification including the every-agent shared ripwire directive; review/write
+identity and policy verification; pinned runtime tool manifest/version
+verification and the manifest-driven promotion pipeline. For the full
+synthetic/MCP and fresh-host qualification (including wrong-realm, wrong-role,
+unknown-tool, role addition/revocation and denial before any MCP backend call),
+follow the separate qualification procedure with exact candidate references and
+redacted evidence.
