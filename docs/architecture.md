@@ -16,18 +16,21 @@ It installs and connects:
 - Paperclip, with the rootless Podman environment plugin
   (`paperclip-podman-environment`, driver `paperclip-podman`).
 - The digest-pinned runtime image
-  `ghcr.io/reytech-foundry/paperclip-podman-runtime`, which contains OpenCode
-  and the `keycloak-mcp-helper` bridge. There is no host OpenCode installation.
+  runtime image pinned in `components.lock.yml`, which contains OpenCode, the
+  `keycloak-mcp-helper` bridge and the declared pinned offline tools. There is
+  no host OpenCode installation.
 - Keycloak as the agent identity provider, with one or more declared realms,
   realm roles and a signed-JWT service-account client per enrolled agent in its
   assigned realm with Profile-A access-token mappers.
 - Agentgateway as the single MCP gateway with one strict JWT provider per
   declared realm that validates issuer, audience, execution role, expiry and
   role-derived tool permissions before forwarding to backend services. When the
-  opt-in `llm` feature is enabled it also serves the exact `architect` and
-  `default` model aliases on the shared listener with independent strict
-  per-realm LLM JWT policies, exact path allowlisting, authorization-aware
-  model listing and gateway-only provider credentials (see
+  opt-in `llm` feature is enabled it also serves the inventory-declared exact
+  model aliases on the shared listener with independent strict per-realm LLM
+  JWT policies, generic multi-alias per-identity authorization, exact path
+  allowlisting, authorization-aware model listing and convention-resolved
+  gateway-only provider credentials (see
+  [ADR 0002](adr/0002-model-access-identity-contract.md),
   [ADR 0003](adr/0003-agentgateway-exact-model-routing.md) and
   [model-routing-registry.yml](model-routing-registry.yml)).
 - Optional initial agent enrollment, including per-agent RSA keypairs, per-realm
@@ -35,8 +38,12 @@ It installs and connects:
 
 Everything is consumed from pinned releases: archive checksums and cosign
 provenance are verified, the runtime image is pulled only by digest, and the
-declared versions live in `components.lock.yml`. The default network profile is
-`none`; restricted egress and other optional features are explicit opt-ins.
+declared versions live in `components.lock.yml`. The runtime image build
+consumes a declarative pinned tool manifest (for example the shared ripwire
+context tool) and provisioning verifies the deployed digest and declared tool
+versions; future tool releases are promoted by a manifest-driven reviewed sync
+PR. The default network profile is `none`; restricted egress and other optional
+features are explicit opt-ins.
 `playbooks/verify.yml` is read-only and checks the installed state, TLS,
 Podman defaults, Profile-A enforcement and the absence of host OpenCode or
 OpenDesign.
@@ -111,8 +118,18 @@ Isolation properties enforced by the code:
 - **Lifecycle:** lease acquire creates and starts; release destroys;
   cancellation cleans up by run/managed labels; an unlabelled container is never
   removed.
-- **Runtime contents:** both OpenCode and `keycloak-mcp-helper` run only from the
-  digest-pinned image, not from the host.
+- **Runtime contents:** both OpenCode, `keycloak-mcp-helper` and declared
+  pinned offline tools run only from the digest-pinned image, not from the host.
+- **Configuration ownership:** tenant values live in `inventory.yml` and
+  convention-named `vault.yml` variables; agent definitions, managed
+  instructions and skill definitions come from a pinned structure-only export
+  package with an operator-chosen company name. Inventory-declared assertions
+  verify instruction markers (including the shared ripwire usage directive),
+  skills counts/attachments, review/write identity separation and tool versions.
+- **Residual limits:** each agent keeps one fixed MCP service target per realm
+  assignment; exact declared aliases, paths and supported provider formats only
+  with no wildcard or automatic fallback; the replaced single-alias contract
+  has no compatibility layer.
 
 ## Keycloak identity and private-key flow
 
