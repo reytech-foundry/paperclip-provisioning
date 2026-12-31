@@ -526,8 +526,8 @@ def test_provisioning_templates_and_playbooks_wire_governance_targets():
         "agentgateway",
         "config.yaml.j2",
         {
-            "github_review_governance_model": model,
-            "github_review_governance_env_secrets": rendered["env_secrets"],
+            "agentgateway_github_review_governance_model": model,
+            "agentgateway_github_review_governance_env_secrets": rendered["env_secrets"],
         },
     )
     cfg = yaml.safe_load(text)
@@ -540,8 +540,8 @@ def test_provisioning_templates_and_playbooks_wire_governance_targets():
         "agentgateway",
         "agentgateway.env.j2",
         {
-            "github_review_governance_model": model,
-            "github_review_governance_env_secrets": rendered["env_secrets"],
+            "agentgateway_github_review_governance_model": model,
+            "agentgateway_github_review_governance_env_secrets": rendered["env_secrets"],
         },
     )
     assert "GITHUB_QUILL_REVIEWER_TOKEN=fixture-review-token-not-a-secret" in env_text
@@ -552,7 +552,7 @@ def test_provisioning_templates_and_playbooks_wire_governance_targets():
     assert "github_review_governance_normalize=ok " in install
     assert "lookup('vars', identity.token_vault, default='')" in install
     assert "lookup('vars', identity.token_vault, default='')" in verify
-    assert "github_review_governance_env_secrets" in verify
+    assert "agentgateway_github_review_governance_env_secrets" in verify
     tasks = yaml.safe_load((ROOT / "roles/agentgateway/tasks/main.yml").read_text(encoding="utf-8"))
     assert any(
         isinstance(task, dict) and "GitHub review governance" in str(task.get("name"))

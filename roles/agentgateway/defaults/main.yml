@@ -64,9 +64,9 @@ agentgateway_llm_provider_secrets_map: >-
 agentgateway_effective_env_secrets_map: >-
   {{ (agentgateway_env_secrets_map | default({}, true)) | combine(
        agentgateway_llm_provider_secrets_map | default({}, true)) | combine(
-       github_review_governance_env_secrets | default({}, true)) }}
-github_review_governance_model:
+       agentgateway_github_review_governance_env_secrets | default({}, true)) }}
+agentgateway_github_review_governance_model:
   enabled: false
   identities: []
   mcp_targets: []
-github_review_governance_env_secrets: {}
+agentgateway_github_review_governance_env_secrets: {}

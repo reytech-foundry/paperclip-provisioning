@@ -39,7 +39,7 @@ gateways:
 {% for realm in realm_list %}
 {% set _ = realm_map.update({realm.name: realm}) %}
 {% endfor %}
-{% set governance = github_review_governance_model | default({'enabled': false}) %}
+{% set governance = agentgateway_github_review_governance_model | default({'enabled': false}) %}
 {% set governance_targets = governance.mcp_targets if (governance.enabled | default(false)) else [] %}
 {% set all_mcp_targets = (agentgateway_mcp_targets | default([])) + governance_targets %}
 {% set llm_config = (keycloak_realms_model.llm | default({})) if keycloak_realms_model is defined else (llm | default({})) %}

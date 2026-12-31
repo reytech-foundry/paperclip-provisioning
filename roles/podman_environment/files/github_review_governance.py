@@ -699,7 +699,7 @@ def verify_token_permissions(kind, observation):
     return "unavailable", ["token API returned no observable permissions or scopes"]
 
 
-def fetch_token_observation(base_url, repository, token, opener=None, timeout=20):
+def fetch_token_observation(base_url, repository, token, timeout=20):
     """Read-only GitHub API probe for token permission evidence.
 
     Returns an observation dict with ``status`` and either ``scopes`` (classic
@@ -707,14 +707,13 @@ def fetch_token_observation(base_url, repository, token, opener=None, timeout=20
     when the API exposes no permission information. Never returns or logs the
     token value.
     """
-    opener = opener or urllib.request.urlopen
     url = base_url.rstrip("/") + "/repos/" + repository
     request = urllib.request.Request(url, method="GET")
     request.add_header("Accept", "application/vnd.github+json")
     request.add_header("Authorization", "Bearer " + token)
     request.add_header("User-Agent", "paperclip-provisioning-github-review-governance")
     try:
-        response = opener(request, timeout=timeout)
+        response = urllib.request.urlopen(request, timeout=timeout)
         status = getattr(response, "status", None) or response.getcode()
         headers = {str(k).lower(): v for k, v in response.headers.items()}
         body = json.loads(response.read().decode("utf-8") or "{}")
@@ -723,8 +722,9 @@ def fetch_token_observation(base_url, repository, token, opener=None, timeout=20
     except Exception:
         return {"status": None}
     observation = {"status": status}
-    if "x-oauth-scopes" in headers:
-        observation["scopes"] = headers["x-oauth-scopes"]
+    for header_name, header_value in headers.items():
+        if header_name == "x-oauth-scopes":
+            observation["scopes"] = str(header_value)
     if isinstance(body, dict) and isinstance(body.get("permissions"), dict):
         observation["permissions"] = body["permissions"]
     return observation

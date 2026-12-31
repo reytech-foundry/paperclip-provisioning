@@ -111,7 +111,7 @@
 
     - name: Record the normalized GitHub review governance model
       ansible.builtin.set_fact:
-        github_review_governance_model: >-
+        agentgateway_github_review_governance_model: >-
           {{ (((install_governance_validation.stdout | default('')) ~ '\n' ~
                (install_governance_validation.stderr | default(''))).splitlines()
               | select('match', '^github_review_governance_normalize=ok ')
@@ -120,9 +120,9 @@
 
     - name: Resolve GitHub review governance vault tokens by naming convention
       ansible.builtin.set_fact:
-        github_review_governance_env_secrets: >-
+        agentgateway_github_review_governance_env_secrets: >-
           {%- set resolved = {} -%}
-          {%- for identity in github_review_governance_model.identities -%}
+          {%- for identity in agentgateway_github_review_governance_model.identities -%}
           {%- set _ = resolved.update({identity.token_env: lookup('vars', identity.token_vault, default='')}) -%}
           {%- endfor -%}
           {{ resolved }}

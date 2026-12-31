@@ -93,7 +93,7 @@
 
     - name: Record the normalized GitHub review governance model for verification
       ansible.builtin.set_fact:
-        github_review_governance_model: >-
+        agentgateway_github_review_governance_model: >-
           {{ (((verify_governance_validation.stdout | default('')) ~ '\n' ~
                (verify_governance_validation.stderr | default(''))).splitlines()
               | select('match', '^github_review_governance_normalize=ok ')
@@ -102,9 +102,9 @@
 
     - name: Resolve GitHub review governance vault tokens by naming convention for verification
       ansible.builtin.set_fact:
-        github_review_governance_env_secrets: >-
+        agentgateway_github_review_governance_env_secrets: >-
           {%- set resolved = {} -%}
-          {%- for identity in github_review_governance_model.identities -%}
+          {%- for identity in agentgateway_github_review_governance_model.identities -%}
           {%- set _ = resolved.update({identity.token_env: lookup('vars', identity.token_vault, default='')}) -%}
           {%- endfor -%}
           {{ resolved }}
@@ -115,14 +115,14 @@
       ansible.builtin.assert:
         that:
           - >-
-            (github_review_governance_env_secrets | default({}) | list | sort)
-            == (github_review_governance_model.identities | map(attribute='token_env') | list | sort)
+            (agentgateway_github_review_governance_env_secrets | default({}) | list | sort)
+            == (agentgateway_github_review_governance_model.identities | map(attribute='token_env') | list | sort)
           - >-
-            (github_review_governance_env_secrets | default({}).values()
+            (agentgateway_github_review_governance_env_secrets | default({}).values()
              | map('string') | reject('match', '^\S+$') | list) | length == 0
           - >-
-            (github_review_governance_env_secrets | default({}).values() | list | length)
-            == (github_review_governance_env_secrets | default({}).values() | unique | list | length)
+            (agentgateway_github_review_governance_env_secrets | default({}).values() | list | length)
+            == (agentgateway_github_review_governance_env_secrets | default({}).values() | unique | list | length)
         fail_msg: >-
           GitHub review governance identity tokens are missing, empty or shared;
           resolve distinct vault tokens for every identity before verification.
@@ -136,7 +136,9 @@
           {{ playbook_dir }}/../roles/podman_environment/files/github_review_governance.py
           verify --inventory-b64 {{ {'github_review_governance': github_review_governance} | to_json | b64encode }}
           --policy-dir {{ github_review_governance_policy_dir | quote }}
-          {% if github_review_governance_token_observations | default('') | length > 0 %}--token-observations {{ github_review_governance_token_observations | quote }}{% endif %}
+          {% if github_review_governance_token_observations | default('') | length > 0 %}
+          --token-observations {{ github_review_governance_token_observations | quote }}
+          {% endif %}
           {% if github_review_governance_require_live | default(false) | bool %}--require-live{% endif %}
       register: verify_governance_report
       changed_when: false
