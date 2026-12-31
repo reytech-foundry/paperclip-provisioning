@@ -13,10 +13,12 @@ keycloak_admin_password: "replace-with-openssl-rand-hex-32"
 keycloak_db_password: "replace-with-openssl-rand-hex-32"
 agentgateway_client_api_key: "replace-with-openssl-rand-hex-32"
 
-# Optional: leave empty unless the matching feature is enabled.
+# Optional: leave empty unless the matching feature is enabled. Provider and
+# target credentials use convention-derived variable names
+# (lowercase(api_key_env) / lowercase(token_env)); add only the names your
+# inventory references. This invented example resolves EXAMPLE_API_KEY.
+example_api_key: ""
 agentgateway_ui_basic_auth_password: ""
-opencode_deepseek_token: ""
-opencode_moonshot_token: ""
 agentgateway_cloudflare_api_token: ""
 agentgateway_digitalocean_token: ""
 agentgateway_github_token: ""

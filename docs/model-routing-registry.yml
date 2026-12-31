@@ -1,15 +1,16 @@
 ---
-# Exact model, provider, path and initial entitlement registry for
-# Agentgateway model routing. This file documents and pins the approved
-# initial implementation; it is not a live client configuration and contains
-# no credential values. Extend only through docs/model-routing-extension-guide.md.
+# Generic model, provider, path and entitlement registry contract for
+# Agentgateway model routing. Values below are invented placeholders: the
+# authoritative aliases, providers, roles, clients and grants live in the
+# operator's private inventory.yml and vault.yml. This file documents the
+# contract shape and has no credential values. Extend only through
+# docs/model-routing-extension-guide.md.
 schema: paperclip-provisioning-model-routing-registry/v1
-status: initial-approved
+status: generic-contract
 gateway:
   component: agentgateway
   version: "v1.6.0"
   commit: "ea5608642b9d5c94c5baf5fd9f2f9849b808e963"
-  gateway_name: default
   listener_bind: "127.0.0.1"
 public_paths:
   - method: GET
@@ -18,51 +19,64 @@ public_paths:
   - method: POST
     path: /v1/chat/completions
     purpose: OpenAI-compatible Chat Completions, streaming and tool calls
-aliases:
-  - selection: agentgateway/architect
-    alias: architect
-    provider:
-      type: custom
-      formats:
-        - completions
-    upstream:
-      model_id: kimi-k3.1-pro
-      base_url: https://api.moonshot.ai/v1
-    credential:
-      gateway_env_var: MOONSHOT_API_KEY
-      vault_alias: opencode_moonshot_token
-    entitlement:
-      kind: specialized
-      specialized_role: architect
-      required_execution_role: executor
-      scope: llm.infer
-  - selection: agentgateway/default
-    alias: default
-    provider:
-      type: deepseek
-      formats:
-        - completions
-    upstream:
-      model_id: deepseek-flash
-      base_url: native-preset-default (https://api.deepseek.com/v1)
-      base_url_override_in_real_render: none
-    credential:
-      gateway_env_var: DEEPSEEK_API_KEY
-      vault_alias: opencode_deepseek_token
-    entitlement:
-      kind: generated-default
-      required_execution_role: executor
-      excluded_roles: all registered specialized model roles in the realm
-      scope: llm.infer
-initial_membership:
-  architect:
-    - identity: CTO service-account client
-      realm: paperclip
-      specialized_role: architect
-  default:
-    - identity: other enrolled execution-role service-account clients
-      realm: paperclip
-      condition: holds executor role and no registered specialized model role
+model_registry:
+  source: inventory.yml agentgateway_llm_models
+  entry_fields:
+    provider: pinned supported gateway provider type
+    formats: [completions]
+    upstream_model: exact upstream model id
+    base_url: exact https origin/base path, or omitted for a pinned native preset
+    api_key_env: gateway env var name; vault variable is lowercase(api_key_env)
+  example_invented_aliases:
+    - selection: agentgateway/specialist
+      alias: specialist
+      provider:
+        type: custom
+        formats:
+          - completions
+      upstream:
+        model_id: example-large-model
+        base_url: https://api.example.invalid/v1
+      credential:
+        gateway_env_var: EXAMPLE_API_KEY
+        vault_variable: example_api_key
+      entitlement:
+        kind: specialized
+        specialized_roles: [specialist]
+        required_execution_role: <realm-execution-role>
+        scope: llm.infer
+    - selection: agentgateway/default
+      alias: default
+      provider:
+        type: <pinned-supported-native-or-custom-type>
+        formats:
+          - completions
+      upstream:
+        model_id: example-default-model
+        base_url: native-preset-or-exact-https-base-url
+      credential:
+        gateway_env_var: EXAMPLE_DEFAULT_API_KEY
+        vault_variable: example_default_api_key
+      entitlement:
+        kind: generated-default
+        required_execution_role: <realm-execution-role>
+        excluded_roles: all registered specialized model roles in the realm
+        retain_override: grant default_access retain
+        scope: llm.infer
+grant_contract:
+  source: inventory.yml llm.model_grants
+  fields:
+    - realm
+    - alias (exact non-default managed alias)
+    - specialized_role (declared in realm; grants no MCP tools)
+    - clients (exact per-agent Keycloak client IDs holding the role)
+    - default_access (retain | revoke; default revoke)
+  rules:
+    - a client may appear in any number of grants
+    - a specialized role may authorize multiple aliases
+    - normalized authorized_aliases and per-alias authorization map are rendered
+    - selected_alias is default when authorized, otherwise the single authorized alias
+    - ambiguous multi-alias without default fails closed
 unsupported:
   - wildcard alias or upstream model id
   - arbitrary client-selectable upstream model id
@@ -70,3 +84,4 @@ unsupported:
   - automatic provider fallback or same-model cross-provider retry
   - direct OpenAI or direct provider route
   - unlisted request paths or prefix forwarding
+  - per-provider edits to role defaults, playbooks, templates or vault examples
