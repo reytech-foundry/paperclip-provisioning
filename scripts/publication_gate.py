@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""Fail-closed publication gate for proposed changes to a public repository.
+
+Only the proposed change (new commits and the files they touch) is evaluated.
+Existing history and already-merged content are never scanned, rewritten or
+touched by this tool.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+DENYLIST_ENV = "PUBLICATION_DENYLIST"
+MAX_FILE_BYTES = 2_000_000
+
+SECRET_RULES = (
+    ("private-key-block", re.compile("-----BEGIN " + r"(?:[A-Z0-9 ]+ )?PRIVATE " + "KEY-----")),
+    (
+        "github-token",
+        re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github" + r"_pat_[A-Za-z0-9_]{30,})\b"),
+    ),
+    ("aws-access-key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("slack-token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
+    ("google-api-key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("stripe-secret-key", re.compile(r"\bsk_(?:live|test)_[0-9A-Za-z]{16,}\b")),
+    (
+        "generic-secret-assignment",
+        re.compile(
+            r"(?i)\b(?:api[_-]?key|secret|password|passwd|token|private[_-]?key)\b"
+            r"\s*[:=]\s*['\"][^'\"\s]{12,}['\"]"
+        ),
+    ),
+)
+
+PATH_RULES = (
+    ("vault-file", re.compile(r"(^|/)vault(\.example)?\.ya?ml$", re.IGNORECASE)),
+    ("password-file", re.compile(r"(^|/)password(\.txt|\.md)?$", re.IGNORECASE)),
+    ("ssh-directory", re.compile(r"(^|/)\.ssh(/|$)")),
+    ("private-key-file", re.compile(r"(^|/)id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$")),
+    ("env-file", re.compile(r"(^|/)\.env(\.|$)", re.IGNORECASE)),
+    ("key-container", re.compile(r"\.(pem|key|p12|pfx)$", re.IGNORECASE)),
+    ("credentials-file", re.compile(r"(^|/)(credentials|secrets)(\.|$)", re.IGNORECASE)),
+)
+
+HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+class GateConfigError(Exception):
+    pass
+
+
+def load_denylist(environ):
+    raw = environ.get(DENYLIST_ENV)
+    if not isinstance(raw, str) or not raw.strip():
+        raise GateConfigError(f"{DENYLIST_ENV} is not set or empty; failing closed")
+    entries = []
+    for line in raw.splitlines():
+        entry = line.strip()
+        if not entry or entry.startswith("#"):
+            continue
+        entries.append(entry.casefold())
+    if not entries:
+        raise GateConfigError(f"{DENYLIST_ENV} has no usable entries; failing closed")
+    return entries
+
+
+class Git:
+    def __init__(self, root):
+        self.root = str(root)
+        self.env = {key: value for key, value in os.environ.items() if key != DENYLIST_ENV}
+
+    def run(self, *args, binary=False):
+        try:
+            result = subprocess.run(
+                ["git", "-C", self.root, "-c", "core.quotePath=false", *args],
+                capture_output=True,
+                env=self.env,
+                check=False,
+            )
+        except OSError as exc:
+            raise GateConfigError("git executable unavailable") from exc
+        if result.returncode != 0:
+            raise GateConfigError(f"git {args[0]} failed with exit code {result.returncode}")
+        if binary:
+            return result.stdout
+        return result.stdout.decode("utf-8", errors="replace")
+
+    def rev_parse(self, ref):
+        value = self.run("rev-parse", "--verify", f"{ref}^{{commit}}").strip()
+        if not re.fullmatch(r"[0-9a-f]{40,64}", value):
+            raise GateConfigError("cannot resolve proposed change ref")
+        return value
+
+    def merge_base(self, base, head):
+        value = self.run("merge-base", base, head).strip()
+        if not re.fullmatch(r"[0-9a-f]{40,64}", value):
+            raise GateConfigError("cannot determine proposed change base")
+        return value
+
+
+def scan_line(location, line, deny_entries):
+    findings = []
+    for rule_id, pattern in SECRET_RULES:
+        if pattern.search(line):
+            findings.append((location, rule_id))
+    folded = line.casefold()
+    for entry in deny_entries:
+        if entry in folded:
+            findings.append((location, "tenant-denylist"))
+            break
+    return findings
+
+
+def scan_text(location, text, deny_entries):
+    findings = []
+    for lineno, line in enumerate(text.split("\n"), 1):
+        findings.extend(scan_line(f"{location}:{lineno}", line, deny_entries))
+    return findings
+
+
+def scan_path(path, deny_entries):
+    findings = [(path, rule_id) for rule_id, pattern in PATH_RULES if pattern.search(path)]
+    folded = path.casefold()
+    for entry in deny_entries:
+        if entry in folded:
+            findings.append((path, "tenant-denylist"))
+            break
+    return findings
+
+
+def parse_added_lines(diff_text):
+    added = []
+    current_path = None
+    in_hunk = False
+    new_line = 0
+    for raw in diff_text.split("\n"):
+        if raw.startswith("diff --git ") or raw.startswith("diff --cc "):
+            current_path = None
+            in_hunk = False
+            continue
+        if not in_hunk:
+            if raw.startswith("+++ "):
+                target = raw[4:].strip()
+                if target == "/dev/null":
+                    current_path = None
+                else:
+                    current_path = target[2:] if target.startswith("b/") else target
+            elif raw.startswith("--- "):
+                continue
+            else:
+                match = HUNK_RE.match(raw)
+                if match:
+                    in_hunk = True
+                    new_line = int(match.group(1))
+            continue
+        if raw.startswith("@@"):
+            match = HUNK_RE.match(raw)
+            if match:
+                new_line = int(match.group(1))
+            continue
+        if raw.startswith("+"):
+            added.append((current_path, new_line, raw[1:]))
+            new_line += 1
+        elif raw.startswith(" "):
+            new_line += 1
+    return added
+
+
+def parse_name_status(text):
+    tokens = text.split("\0")
+    entries = []
+    index = 0
+    while index < len(tokens):
+        status = tokens[index]
+        index += 1
+        if not status:
+            continue
+        code = status[0]
+        if code in ("R", "C"):
+            if index + 1 >= len(tokens):
+                raise GateConfigError("malformed git name-status output")
+            index += 1  # old path
+            new_path = tokens[index]
+            index += 1
+            entries.append((code, new_path))
+        else:
+            if index >= len(tokens):
+                raise GateConfigError("malformed git name-status output")
+            path = tokens[index]
+            index += 1
+            entries.append((code, path))
+    return entries
+
+
+def scan_touched_file(git, head_sha, path, deny_entries, findings):
+    findings.extend(scan_path(path, deny_entries))
+    listing = git.run("ls-tree", "-z", head_sha, "--", path)
+    entries = [entry for entry in listing.split("\0") if entry]
+    if len(entries) != 1:
+        raise GateConfigError("cannot resolve touched file in proposed head")
+    meta = entries[0].split("\t", 1)[0]
+    parts = meta.split()
+    if len(parts) != 3:
+        raise GateConfigError("cannot parse touched file metadata")
+    mode, obj_type, obj_hash = parts
+    if mode == "120000":
+        findings.append((path, "symlink"))
+        return
+    if obj_type == "commit":
+        findings.append((path, "submodule"))
+        return
+    if obj_type != "blob":
+        findings.append((path, "unexpected-file-type"))
+        return
+    blob = git.run("cat-file", "blob", obj_hash, binary=True)
+    if len(blob) > MAX_FILE_BYTES:
+        findings.append((path, "oversized-file"))
+        return
+    findings.extend(scan_text(path, blob.decode("utf-8", errors="replace"), deny_entries))
+
+
+def run_gate(root, base, head, environ):
+    deny_entries = load_denylist(environ)
+    git = Git(root)
+    base_sha = git.rev_parse(base)
+    head_sha = git.rev_parse(head)
+    merge_base = git.merge_base(base_sha, head_sha)
+
+    findings = []
+    commits = [c for c in git.run("rev-list", "--reverse", f"{merge_base}..{head_sha}").split() if c]
+    for sha in commits:
+        message = git.run("show", "-s", "--format=%B", sha)
+        findings.extend(scan_text(f"commit {sha[:12]}", message, deny_entries))
+        diff = git.run(
+            "diff-tree",
+            "--root",
+            "-r",
+            "-p",
+            "-U0",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "-m",
+            "--no-commit-id",
+            sha,
+        )
+        for path, lineno, line in parse_added_lines(diff):
+            if path:
+                findings.extend(scan_line(f"{path}:{lineno}", line, deny_entries))
+
+    net_diff = git.run(
+        "diff",
+        "-U0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        merge_base,
+        head_sha,
+    )
+    for path, lineno, line in parse_added_lines(net_diff):
+        if path:
+            findings.extend(scan_line(f"{path}:{lineno}", line, deny_entries))
+
+    name_status = git.run(
+        "diff",
+        "--name-status",
+        "-z",
+        "--find-renames=50%",
+        "--no-ext-diff",
+        "--no-textconv",
+        merge_base,
+        head_sha,
+    )
+    touched = [(code, path) for code, path in parse_name_status(name_status) if code != "D"]
+    for _code, path in touched:
+        scan_touched_file(git, head_sha, path, deny_entries, findings)
+
+    unique = {}
+    for location, rule in findings:
+        unique[(location, rule)] = True
+    ordered = sorted(unique)
+    return {
+        "commits": len(commits),
+        "files": len(touched),
+        "findings": ordered,
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Fail-closed proposed-change publication gate.")
+    parser.add_argument("--root", default=".")
+    parser.add_argument("--base", required=True)
+    parser.add_argument("--head", required=True)
+    args = parser.parse_args(argv)
+    try:
+        result = run_gate(Path(args.root), args.base, args.head, os.environ)
+    except GateConfigError as exc:
+        print(f"publication_gate=fail configuration: {exc}", file=sys.stderr)
+        return 2
+    except Exception:
+        print("publication_gate=fail internal error", file=sys.stderr)
+        return 2
+    if result["findings"]:
+        print("publication_gate=fail", file=sys.stderr)
+        for location, rule in result["findings"]:
+            print(f"::error::publication gate finding {location} ({rule})", file=sys.stderr)
+        print(f"publication_gate=fail findings={len(result['findings'])}", file=sys.stderr)
+        return 1
+    print(f"publication_gate=pass commits={result['commits']} files={result['files']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

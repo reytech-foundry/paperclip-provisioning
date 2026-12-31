@@ -13,8 +13,28 @@ bypass, no auto-merge and an up-to-date branch requirement):
 
 - `Conventional PR title`
 - `Pinned actions and no-overwrite`
-- `Checks / Host-free checks`
+- `Checks / Host-free checks` (includes the publication gate)
 - `Checks / Release, lint, syntax, archive and scan checks`
+
+### Publication gate
+
+Every proposed change is evaluated by `scripts/publication_gate.py` as a step
+inside `Checks / Host-free checks`. It scans only the new commits and the files
+they touch for generic secret patterns and for operator-supplied tenant
+reference terms; existing history and already-merged content are never scanned,
+rewritten or touched. The change may not include a git-history scan, history
+rewrite, force push or retroactive edit of merged content.
+
+The tenant denylist is a newline-separated list of literal terms supplied by the
+operator as the repository secret `PUBLICATION_DENYLIST` (blank lines and lines
+starting with `#` are ignored). The value is never committed and is passed to
+the workflow through the reusable-workflow secret handoff. The gate fails closed
+when the secret is missing or empty and on any proposed line, path, touched file
+or commit message that matches a secret pattern or denylist term. Findings print
+only path/line and rule identifiers, never the matched value or denylist term.
+Issue identifiers such as `REYA-591` remain allowed in commit messages and
+comments. Pull requests use `.github/pull_request_template.md`, which carries
+the public-repository hygiene checklist.
 
 CI checks do not substitute for the clean-target qualification gate. All
 qualification runs (installation, configuration, reboot, upgrade/rollback,
