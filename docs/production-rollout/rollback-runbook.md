@@ -13,10 +13,11 @@ for any changed production bytes.
 
 ## Preconditions
 
-- [ ] Reviewed checkout on the supplied host is the exact P1 package ref
-      (provisioning `main` baseline `8ff76599183934ca84ad0e1042ee49e30ad3f9f1`,
-      or the reviewed P1 ref/lock recorded in
-      `docs/production-rollout/render-evidence.json`).
+- [ ] Reviewed checkout on the supplied host is the exact reviewed P4 package
+      ref (PR #72 merge `34044e603efba53b7481156133f6c8f3ffa0bc77` plus the
+      reviewed readiness-binding bytes; record exact HEAD/tree and the lock in
+      `docs/production-rollout/render-evidence.json`). Target is only
+      `107.170.15.87` (`reytech-foundry`).
 - [ ] `components.lock.yml` matches the reviewed package evidence and
       `python3 roles/podman_environment/files/validate_lock.py
       components.lock.yml` prints `lock_valid=ok`.
@@ -121,18 +122,21 @@ plugin/helper/runtime versions and image digest. Do not change repository or
 registry visibility, rotate credentials, upgrade Agentgateway/OpenCode, or
 install a different provider/model/path.
 
-## 5. Re-verify MCP without real-provider calls
+## 5. Re-verify the no-MCP-backend and feature-off state without provider calls
 
-Run the read-only verification playbook and MCP checks (no synthetic provider
-call, no real canary, no real provider credentials used):
+Run the read-only verification playbook and no-MCP-backend checks without
+real-provider calls (no synthetic provider call, no real canary, no real
+provider credentials used):
 
 ```sh
 ansible-playbook -i inventory.yml --ask-vault-pass playbooks/verify.yml
 ```
 
-Confirm: MCP discovery/tools for a declared disposable identity still work;
-target roles/permissions and expired-token rejection still pass; readiness
-metric `agentgateway_config_synchronized 1`; LLM path is feature-off; gateway
+Confirm: `agentgateway_mcp_targets: []` and gateway `mcp.targets: []` (no MCP
+backend configured; the inert `mcp-disabled` helper target must not create a
+backend); MCP endpoint has no backend to reach; target-profile token issuance
+and expired-token rejection still pass where verified; readiness metric
+`agentgateway_config_synchronized 1`; LLM path is feature-off; gateway
 logs/metrics show no provider attempts during rollback. Do not run any real
 provider inference as part of rollback verification.
 

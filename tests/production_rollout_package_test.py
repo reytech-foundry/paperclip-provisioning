@@ -35,67 +35,104 @@ def test_inventory_fragment_contract():
     vars_ = inv["all"]["vars"]
     model = NORMALIZE.normalize_inventory(vars_)
 
+    assert inv["all"]["hosts"]["paperclip_host"]["ansible_host"] == "107.170.15.87"
+    assert inv["all"]["hosts"]["paperclip_host"]["ansible_user"] == "services"
+    assert vars_["paperclip_domain"] == "paperclip.reytech.de"
+    assert vars_["keycloak_domain"] == "keycloak.reytech.de"
+    assert vars_["agentgateway_domain"] == "gateway.reytech.de"
+    assert vars_["letsencrypt_email"] == "admin@reytech.de"
+    assert vars_["paperclip_admin_email"] == "admin@reytech.de"
+    assert vars_["keycloak_admin_user"] == "admin"
+    assert vars_["paperclip_company_name"] == "Paperclip"
+    assert vars_["agentgateway_mcp_targets"] == []
     assert vars_["llm"]["enabled"] is True
     assert vars_["llm"]["model_grants"] == [
         {
-            "realm": vars_["keycloak_realms"][0]["name"],
+            "realm": "reytech-foundry",
             "alias": "architect",
             "specialized_role": "architect",
-            "clients": ["pc-agent-PENDING_CTO_AGENT_SLUG"],
+            "clients": ["pc-agent-cto"],
         }
     ]
     realm = vars_["keycloak_realms"][0]
+    assert realm["name"] == "reytech-foundry"
     roles = {role["name"]: role for role in realm["roles"]}
     assert "architect" in roles
     assert roles["architect"].get("tools", []) == []
-    cto = next(a for a in realm["agents"] if a["agent_id"] == "PENDING_CTO_AGENT_SLUG")
-    other = next(a for a in realm["agents"] if a["agent_id"] == "PENDING_OTHER_AGENT_SLUG")
-    assert "architect" in cto["roles"]
-    assert "architect" not in other["roles"]
-    assert "executor" in cto["roles"] and "executor" in other["roles"]
+    agents = {agent["agent_id"]: agent for agent in realm["agents"]}
+    expected_ids = [
+        "cto",
+        "chief-of-staff",
+        "identity-secrets-engineer",
+        "delivery-quality-engineer",
+        "pr-review-engineer",
+        "platform-runtime-engineer",
+        "security-engineer",
+    ]
+    assert list(agents) == expected_ids
+    assert "architect" in agents["cto"]["roles"]
+    for agent_id in expected_ids:
+        assert "executor" in agents[agent_id]["roles"]
+        if agent_id != "cto":
+            assert "architect" not in agents[agent_id]["roles"]
 
-    # Normalization grants architect only to the CTO client and default to the other.
+    # Normalization grants architect only to the CTO client and default to the other six.
     llm_agents = {item["agent_id"]: item for item in model["llm"]["agents"]}
-    assert llm_agents["PENDING_CTO_AGENT_SLUG"]["client_id"] == "pc-agent-PENDING_CTO_AGENT_SLUG"
-    assert llm_agents["PENDING_CTO_AGENT_SLUG"]["selected_alias"] == "architect"
-    assert llm_agents["PENDING_CTO_AGENT_SLUG"]["authorized_aliases"] == ["architect"]
-    assert llm_agents["PENDING_OTHER_AGENT_SLUG"]["selected_alias"] == "default"
-    assert llm_agents["PENDING_OTHER_AGENT_SLUG"]["authorized_aliases"] == ["default"]
+    assert len(llm_agents) == 7
+    assert llm_agents["cto"]["client_id"] == "pc-agent-cto"
+    assert llm_agents["cto"]["selected_alias"] == "architect"
+    assert llm_agents["cto"]["authorized_aliases"] == ["architect"]
+    for agent_id in expected_ids[1:]:
+        assert llm_agents[agent_id]["client_id"] == "pc-agent-" + agent_id
+        assert llm_agents[agent_id]["selected_alias"] == "default"
+        assert llm_agents[agent_id]["authorized_aliases"] == ["default"]
 
-    # Missing readiness inputs stay explicit PENDING markers, not guessed values.
+    # Readiness values are bound; no pending placeholder remains in the fragment.
     text = INVENTORY.read_text(encoding="utf-8")
-    for marker in (
-        "PENDING_PRODUCTION_HOST_ADDRESS",
-        "PENDING_PRODUCTION_REALM",
-        "PENDING_CTO_AGENT_SLUG",
-        "PENDING_OTHER_AGENT_SLUG",
-        "PENDING_MCP_TARGET",
-    ):
-        assert marker in text, marker
+    assert "PENDING" not in text
     assert "model_migration_apply: true" not in text
 
 
 def test_render_requires_pending_ack_and_matches_evidence():
-    refused = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True)
-    assert refused.returncode != 0
-    assert "--allow-pending" in refused.stderr
-
-    rendered = subprocess.run(
-        [sys.executable, str(SCRIPT), "--allow-pending"], capture_output=True, text=True
-    )
+    rendered = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True)
     assert rendered.returncode == 0, rendered.stderr
     actual = json.loads(rendered.stdout)
     recorded = json.loads(EVIDENCE.read_text(encoding="utf-8"))
     assert actual == recorded
 
+    # A pending copy still fails closed without the explicit structural flag.
+    pending_inventory = json.loads(json.dumps(yaml.safe_load(INVENTORY.read_text(encoding="utf-8"))))
+    pending_inventory["all"]["vars"]["paperclip_domain"] = "PENDING-DOMAIN.invalid"
+    pending_path = PKG / ".pending-inventory-test.yml"
+    pending_path.write_text(yaml.safe_dump(pending_inventory), encoding="utf-8")
+    try:
+        refused = subprocess.run(
+            [sys.executable, str(SCRIPT), "--inventory", str(pending_path)],
+            capture_output=True,
+            text=True,
+        )
+        assert refused.returncode != 0
+        assert "--allow-pending" in refused.stderr
+        allowed = subprocess.run(
+            [sys.executable, str(SCRIPT), "--inventory", str(pending_path), "--allow-pending"],
+            capture_output=True,
+            text=True,
+        )
+        assert allowed.returncode == 0, allowed.stderr
+        assert json.loads(allowed.stdout)["pending_placeholder_count"] == 1
+    finally:
+        pending_path.unlink(missing_ok=True)
+
 
 def test_evidence_pins_and_semantic_diff():
     evidence = json.loads(EVIDENCE.read_text(encoding="utf-8"))
     assert evidence["schema"] == "paperclip-provisioning-production-rollout-render/v1"
-    assert evidence["status"] == "pending-readiness-inputs"
-    assert evidence["render_mode"] == "structural-template-render"
-    assert evidence["pending_placeholder_count"] > 0
+    assert evidence["status"] == "final"
+    assert evidence["render_mode"] == "real-production-render"
+    assert evidence["pending_placeholder_count"] == 0
+    assert evidence["pending_placeholder_paths"] == []
     assert evidence["inventory_sha256"] == __import__("hashlib").sha256(INVENTORY.read_bytes()).hexdigest()
+    assert evidence["real_provider_overrides"] == {}
 
     lock = yaml.safe_load((ROOT / "components.lock.yml").read_text(encoding="utf-8"))
     pins = evidence["lock"]
@@ -152,7 +189,16 @@ def test_evidence_pins_and_semantic_diff():
         "architect": {"fake": "http://127.0.0.1:3901/v1", "real": "https://api.moonshot.ai/v1"},
         "default": {"fake": "http://127.0.0.1:3902/v1"},
     }
-    for agent_id in ("PENDING_CTO_AGENT_SLUG", "PENDING_OTHER_AGENT_SLUG"):
+    agent_ids = [
+        "cto",
+        "chief-of-staff",
+        "identity-secrets-engineer",
+        "delivery-quality-engineer",
+        "pr-review-engineer",
+        "platform-runtime-engineer",
+        "security-engineer",
+    ]
+    for agent_id in agent_ids:
         oc = diff["feature_on_vs_feature_off_opencode"][agent_id]
         assert oc["mcp_identical"] is True
         assert oc["removed_top_level"] == []
@@ -166,10 +212,12 @@ def test_evidence_pins_and_semantic_diff():
             "unchanged_without_llm": True,
         }
     initial = diff["feature_on_vs_feature_off_initial_agents"]
+    assert initial["entries"] == 7
+    assert initial["ids"] == agent_ids
     assert initial["unchanged_without_opencode_model"] is True
     assert initial["opencode_models"] == {
-        "PENDING_CTO_AGENT_SLUG": "agentgateway/architect",
-        "PENDING_OTHER_AGENT_SLUG": "agentgateway/default",
+        "cto": "agentgateway/architect",
+        **{agent_id: "agentgateway/default" for agent_id in agent_ids[1:]},
     }
     assert evidence["gateway_env"] == {
         "feature_on_variable_names": ["DEEPSEEK_API_KEY", "MOONSHOT_API_KEY"],

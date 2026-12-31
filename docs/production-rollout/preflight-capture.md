@@ -14,13 +14,13 @@ comments, repo, or documents.
 - Captured at (UTC): `<PENDING>`
 - Operator / run: `<PENDING>`
 - Target production host alias: `paperclip_host` (supplied disposable host)
-- Target host address: `<PENDING_PRODUCTION_HOST_ADDRESS>` (never reuse the
-  current Reytech Paperclip server)
-- Separate disposable environment / Keycloak realm: `<PENDING_PRODUCTION_REALM>`
-- Reviewed checkout ref: provisioning `main` @
-  `8ff76599183934ca84ad0e1042ee49e30ad3f9f1` (tree
-  `210f2b7b839aef3f2437ef00d4abe4bf6ba8be0d`), or the exact reviewed P1 lock ref
-  after the optional attestation metadata fix
+- Target host address: `107.170.15.87` (`paperclip-reytech-foundry`; never
+  reuse the current Reytech Paperclip server)
+- Separate disposable environment / Keycloak realm: `reytech-foundry`
+- Reviewed checkout ref: PR #72 merge
+  `34044e603efba53b7481156133f6c8f3ffa0bc77` plus the reviewed readiness-binding
+  commit (record exact HEAD and tree during pre-flight); preferred helper
+  `v1.1.2`; adapter `v1.1.4`
 - Expected `components.lock.yml` sha256: see
   `docs/production-rollout/render-evidence.json` (`lock.components_lock_sha256`)
 - Expected pins: helper `v1.1.2`; adapter `v1.1.4`; runtime image
@@ -50,7 +50,7 @@ cat /etc/os-release
 uname -m
 date -u
 timedatectl
-getent hosts <PENDING-PRODUCTION-PAPERCLIP.invalid> <PENDING-PRODUCTION-KEYCLOAK.invalid> <PENDING-PRODUCTION-GATEWAY.invalid>
+getent hosts paperclip.reytech.de keycloak.reytech.de gateway.reytech.de
 podman --version && crun --version
 cat /proc/self/cgroup
 grep -E '^(paperclip|agentgateway):' /etc/subuid /etc/subgid || true
@@ -58,7 +58,8 @@ grep -E '^(paperclip|agentgateway):' /etc/subuid /etc/subgid || true
 
 Record: OS (`ubuntu-24.04-amd64` expected), kernel/arch, UTC clock sync state,
 DNS answers, rootless Podman `4.9.3` / crun `1.14.1`, cgroup v2, subuid/subgid
-blocks. `PENDING` for anything not yet supplied.
+blocks. Record any value not yet present; these bindings are supplied in
+`inventory-fragment.yml`.
 
 ## 2. Reviewed components and lock state (read-only)
 
@@ -109,9 +110,9 @@ Use the existing admin credential alias/source without printing it (never put
 values in capture). Record only counts, names, IDs, role names, client IDs,
 optional client scope names, and profile names.
 
-- Realm list: `<PENDING>` (must contain only the supplied disposable realm; no
-  Reytech realm).
-- Declared realm `PENDING_PRODUCTION_REALM` exists? `yes/no`; issuer/JWKS URL
+- Realm list: record names (must contain the supplied disposable realm
+  `reytech-foundry`; no current-host Reytech realm).
+- Declared realm `reytech-foundry` exists? `yes/no`; issuer/JWKS URL
   uses the supplied disposable `keycloak_domain`; no cross-realm issuer.
 - Per enrolled client: exact client ID (`pc-agent-<agent_id>`), roles
   (`executor`/`architect`/tool roles), optional client scopes (record whether
@@ -120,8 +121,10 @@ optional client scope names, and profile names.
 - `llm.infer` optional client scope definition present? `yes/no`; if present,
   attached to which clients (pre-flight feature-on will attach to every
   declared agent; rollback must remove attachments).
-- Existing MCP scope/mappers and service targets: `<PENDING from supplied
-  environment>`.
+- Existing MCP scope/mappers and service targets: none expected. No
+  Agentgateway MCP backend is intended (`agentgateway_mcp_targets: []`); the
+  inventory declares only the inert `mcp-disabled` helper target/tool rule.
+  Record any existing target or mapper that would create an MCP backend.
 
 ## 5. Paperclip agents and saved model selections (read-only, sanitized)
 
@@ -168,11 +171,15 @@ repo.
   `opencode_moonshot_token` `<present/absent>`,
   `opencode_deepseek_token` `<present/absent>`.
 - Vault file path/permissions: `<PENDING>`; do not print contents/values.
-- Provider quota/budget and approved canary cap: `<PENDING from readiness>`.
-- Maintenance window / downtime tolerance: `<PENDING from readiness>`.
+- Provider quota/budget and approved canary cap: **hard cap 20 total upstream
+  model-API attempts across P4 and P5** (including retries/errors/failed
+  streams/auxiliary calls).
+- Maintenance window / downtime tolerance: host unused; restart/reboot allowed;
+  no window restriction.
 - Data-handling confirmation (prompts/tool context to Moonshot/DeepSeek via
-  Agentgateway): `<PENDING from readiness>`.
-- Rollback rehearsal choice: `<PENDING from readiness>`.
+  Agentgateway): accepted for this disposable host.
+- Rollback rehearsal choice: live rehearsal waived; keep the config-only
+  `rollback-runbook.md` for reference.
 - Backup locations (record paths/modes/hashes, never secret contents):
   - prior `/opt/paperclip-provisioning/<prior-version>/{environment-config.json,installed-state.json,initial-agents.json}` and `extracted/environment-plugin` tree: `<PENDING>`
   - Paperclip database/config backup taken before change? `<PENDING>`
