@@ -84,6 +84,11 @@
               | select('match', '^realms_normalization=ok ')
               | first | regex_replace('^realms_normalization=ok ', '')) | from_json }}
 
+    - name: Validate Agentgateway credential resolution before any host change
+      ansible.builtin.include_role:
+        name: agentgateway
+        tasks_from: validate
+
   tasks:
     - name: Create service users
       ansible.builtin.include_role:

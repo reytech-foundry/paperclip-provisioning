@@ -164,13 +164,34 @@ def assert_task_expr(ctx, expression):
 
 
 def test_missing_or_empty_vault_values_fail_before_host_change():
+    playbook = load_yaml(ROOT / "playbooks/install.yml")
+    play = playbook[0]
+    pre_names = [task.get("name") for task in play["pre_tasks"] if isinstance(task, dict)]
+    pre_task_name = "Validate Agentgateway credential resolution before any host change"
+    assert pre_task_name in pre_names
+    pre_task = next(
+        task for task in play["pre_tasks"] if isinstance(task, dict) and task.get("name") == pre_task_name
+    )
+    assert pre_task["ansible.builtin.include_role"] == {
+        "name": "agentgateway",
+        "tasks_from": "validate",
+    }
+    first_role = play["tasks"][0]
+    assert first_role["ansible.builtin.include_role"]["name"] == "system_users"
+
     tasks = load_yaml(ROOT / "roles/agentgateway/tasks/main.yml")
     names = [task.get("name") for task in tasks if isinstance(task, dict)]
     secret_task_name = "Require resolved gateway secrets for every declared model and MCP target"
     assert secret_task_name in names
     first_host_task = "Ensure the Agentgateway config directory exists"
     assert names.index(secret_task_name) < names.index(first_host_task)
-    secret_task = next(task for task in tasks if isinstance(task, dict) and task.get("name") == secret_task_name)
+    include_task = next(task for task in tasks if isinstance(task, dict) and task.get("name") == secret_task_name)
+    assert include_task["ansible.builtin.include_tasks"] == "validate.yml"
+
+    validation_tasks = load_yaml(ROOT / "roles/agentgateway/tasks/validate.yml")
+    secret_task = next(
+        task for task in validation_tasks if isinstance(task, dict) and task.get("name") == secret_task_name
+    )
     assert secret_task["no_log"] is True
     expression = secret_task["ansible.builtin.assert"]["that"][0]
 

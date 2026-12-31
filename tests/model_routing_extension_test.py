@@ -329,7 +329,13 @@ def test_unregistered_role_alias_and_path_remain_denied():
     assert "MOONSHOT_API_KEY" not in text and "DEEPSEEK_API_KEY" not in text
     assert "default_grant.alias" in text and "api_key_env" in text
     assert "agentgateway_llm_provider_secrets_map" not in text
-    resolved_assertion = by_name["Require resolved gateway secrets for every declared model and MCP target"]
+    validation_tasks = yaml.safe_load(
+        (ROOT / "roles/agentgateway/tasks/validate.yml").read_text(encoding="utf-8")
+    )
+    validation_by_name = {t.get("name"): t for t in validation_tasks if isinstance(t, dict)}
+    resolved_assertion = validation_by_name[
+        "Require resolved gateway secrets for every declared model and MCP target"
+    ]
     assert "agentgateway_effective_env_secrets_map" in yaml.safe_dump(resolved_assertion)
 
 

@@ -81,7 +81,8 @@ always the per-agent Keycloak identity, never a Paperclip title.
    `opencode_deepseek_token` to map only to `MOONSHOT_API_KEY` and
    `DEEPSEEK_API_KEY` in `/etc/agentgateway/agentgateway.env` (root-owned, mode
    `0640`, `no_log`) when `llm.enabled` is true. Any missing or empty resolved
-   value stops the role before any host change. Never place values in
+   value stops `playbooks/install.yml` pre_tasks before any host change, and the
+   role repeats the assertion as defense in depth. Never place values in
    `inventory.yml`, OpenCode config, sandbox mounts, process arguments or
    evidence.
 3. Run the normal reviewed installation from the candidate checkout:

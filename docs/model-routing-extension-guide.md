@@ -170,7 +170,8 @@ credential env name maps by convention to the top-level vault variable
   `agentgateway_env_secret_overrides` in
   `roles/agentgateway/defaults/main.yml` (or inventory override); an entry maps
   the env name to its explicit vault variable name. Do not add conforming names
-  there.
+  there. An inventory override replaces the role-default map, so repeat the
+  existing non-conforming entries when overriding it.
 
 Adding a model or provider therefore needs no role defaults, playbook, template,
 assertion or `vault.example.yml` edit. In `vault.yml` (encrypted, local only),
@@ -187,14 +188,16 @@ variable and env name. The wiring is:
    non-conforming names.
 2. **Template (no edit):** `roles/agentgateway/templates/agentgateway.env.j2`
    emits `agentgateway_effective_env_secrets_map`.
-3. **Role assertions (no per-provider edit):**
-   `roles/agentgateway/tasks/main.yml` task "Require resolved gateway secrets
-   for every declared model and MCP target" fails closed before any host change
-   when any resolved value is missing or empty or the resolved key set does not
-   match the declared env names. Task "Require gateway-only provider credentials
-   and exact aliases when model access is enabled" checks exact registered
-   aliases and uppercase env-style `api_key_env` values without any hardcoded
-   provider allowlist.
+3. **Pre-host and role assertions (no per-provider edit):**
+   `playbooks/install.yml` pre_tasks include
+   `roles/agentgateway/tasks/validate.yml` task "Require resolved gateway secrets
+   for every declared model and MCP target" before the first host-changing role,
+   failing closed when any resolved value is missing or empty or the resolved
+   key set does not match the declared env names. The Agentgateway role includes
+   the same validation as defense in depth. Task "Require gateway-only provider
+   credentials and exact aliases when model access is enabled" checks exact
+   registered aliases and uppercase env-style `api_key_env` values without any
+   hardcoded provider allowlist.
 4. **Validate-only (no edit):** the pinned Agentgateway `--validate-only`
    command receives the same `agentgateway_effective_env_secrets_map`.
 5. **No sandbox secret:** OpenCode config, adapter env and per-agent mounts
