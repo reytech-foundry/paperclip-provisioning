@@ -87,6 +87,16 @@ all:
     company_import_enabled: false
     company_import_repo_url: ""
     dns_acme_enabled: false
+    # Optional company skill library import, disabled by default. When enabled,
+    # source is an HTTPS repository URL, ref is a pinned full lowercase 40-hex
+    # commit SHA, expected_count is the exact skill count in that source, and
+    # attach is "all" (all declared agents) or an explicit list of inventory
+    # agent keys. Updates are explicit ref bumps, never branch tracking.
+    company_skills_enabled: false
+    company_skills_source: ""
+    company_skills_ref: ""
+    company_skills_expected_count: 0
+    company_skills_attach: "all"
 
     # Neutral empty maps by default.
     agentgateway_mcp_targets: []

@@ -32,6 +32,11 @@ The host-free suite includes:
   fake-upstream routing, model-list filtering, streaming/tool-call shapes,
   denial before provider calls, negative claims, multi-realm isolation and
   failure injection without fallback.
+- `tests/company_skills_test.py` — fake-API tests for inventory-driven skill
+  import and per-agent attachment: arbitrary invented source/ref/count and
+  explicit agent selection, exact count/source/ref/trust/compatibility
+  fail-closed checks before attachment, preservation of existing desired
+  skills, idempotent rerun without re-import or re-sync, and disabled defaults.
 - `tests/helper_contract_test.py` — consumes the exact locked
   `keycloak-mcp-helper` package tarball (checksum and version verified from
   `components.lock.yml`; set `HELPER_PACKAGE` to an already downloaded verified

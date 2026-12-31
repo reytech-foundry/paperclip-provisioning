@@ -25,7 +25,8 @@ configuration file. SSH private-key contents never enter either file.
 | `llm` | no | Opt-in model-access identity contract, disabled by default (`enabled: false`, no `model_grants`). When enabled, adds the optional `llm.infer` scope to each declared per-agent client and generates the `default` grant/exclusion contract from the deny-by-default `model_grants` matrix. See "Model access identity contract" below |
 | `agentgateway_mcp_targets`, `agentgateway_env_secrets_map` | no | Empty by default. When `llm.enabled` is true, the existing vault placeholders `opencode_moonshot_token` and `opencode_deepseek_token` are additionally mapped only to the gateway-only `MOONSHOT_API_KEY` and `DEEPSEEK_API_KEY` variables; missing values prevent enablement. See [model-routing-requirements.md](model-routing-requirements.md) |
 | `agentgateway_llm_models`, `agentgateway_llm_allowed_paths`, `agentgateway_llm_base_url_overrides` | no | Role defaults for the exact model/provider/path/policy registry (initially only `architect` and `default`). `agentgateway_llm_base_url_overrides` is for hermetic fake renders only; leave empty in real renders. Extend only through [model-routing-extension-guide.md](model-routing-extension-guide.md) |
-| `agentgateway_ui_enabled`, `company_import_enabled`, `dns_acme_enabled`, `restricted_egress_enabled` | no | Disabled by default |
+| `agentgateway_ui_enabled`, `company_import_enabled`, `company_skills_enabled`, `dns_acme_enabled`, `restricted_egress_enabled` | no | Disabled by default |
+| `company_skills_source`, `company_skills_ref`, `company_skills_expected_count`, `company_skills_attach` | company_skills_enabled only | Company skill library source: HTTPS repository URL, pinned full 40-character lowercase commit ref, exact expected skill count, and `"all"` or explicit inventory agent keys. See "Company skill library import and attachment" below |
 | `component_mirror_base_url`, `runtime_image_registry_mirror` | test only | Approved controlled mirror and local registry fixture; leave empty for canonical release assets |
 | `component_cosign_public_key_path`, `component_helper_cosign_public_key_path` | no | Public cosign verification keys; default to the tracked `release/` keys. Relative filenames are staged from `release/`; absolute target paths are accepted for an approved mirror |
 
@@ -371,6 +372,41 @@ keycloak_realms:
         target: echo
         roles: [executor, echo_reader]
 ```
+
+## Company skill library import and attachment (opt-in)
+
+When `company_skills_enabled: true`, `roles/podman_environment` validates the
+skill configuration before any host change, imports the declared library into
+the existing company through the Paperclip `POST
+/api/companies/:companyId/skills/import` API, verifies the exact result, and
+attaches the skills to the selected saved agents.
+
+| Field | Meaning |
+|---|---|
+| `company_skills_source` | HTTPS repository URL with exactly two path segments (for example `https://github.com/example-org/example-skills`); credentials, query strings, fragments and `/tree/` URLs are rejected |
+| `company_skills_ref` | Pinned full 40-character lowercase commit SHA; branches, tags and short refs fail closed |
+| `company_skills_expected_count` | Positive integer; the exact number of skills in the pinned source |
+| `company_skills_attach` | `"all"` for every declared agent in the verified agent map, or a non-empty list of declared inventory agent keys |
+
+The pinned ref is passed through the Paperclip import API as the repository
+source with `/tree/<ref>` appended, so updates are explicit ref bumps and never
+track a moving branch. The import remains in the company library only if the
+import response and the resulting company skill library contain exactly the
+configured count of skills, every skill's `sourceLocator` matches the exact
+configured source, `sourceRef` equals the pinned ref, `sourceType` is `github`,
+`compatibility` is `compatible`, and the declared `trustLevel` is a known level
+that matches the file inventory (`markdown_only`, `assets` or
+`scripts_executables`). Any count, source, ref, trust or compatibility mismatch
+fails closed before any agent assignment changes.
+
+For each selected agent, provisioning reads the existing `desiredSkills` and
+posts only missing canonical skill keys to `POST
+/api/agents/:agentId/skills/sync` with `mode: "add"`, so pre-existing desired
+skills (including skills from other sources) are preserved. The sync response
+is checked to contain every previous desired skill plus every imported skill.
+A rerun with the same inventory verifies the exact library and desired sets and
+reports `changed=0` without importing or syncing again; there is no unverified
+skip path.
 
 ## Restricted egress (opt-in)
 

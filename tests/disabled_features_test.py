@@ -123,10 +123,15 @@ def main():
     for flag in (
         "agentgateway_ui_enabled",
         "company_import_enabled",
+        "company_skills_enabled",
         "dns_acme_enabled",
         "restricted_egress_enabled",
     ):
         assert inv[flag] is False, flag
+    assert inv["company_skills_source"] == ""
+    assert inv["company_skills_ref"] == ""
+    assert inv["company_skills_expected_count"] == 0
+    assert inv["company_skills_attach"] == "all"
     assert inv["component_mirror_base_url"] == ""
     assert inv["component_cosign_public_key_path"] == "paperclip-podman-adapter-cosign.pub"
     assert inv["component_helper_cosign_public_key_path"] == "keycloak-mcp-helper-cosign.pub"
