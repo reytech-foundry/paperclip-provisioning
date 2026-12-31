@@ -113,11 +113,18 @@ def test_evidence_pins_and_semantic_diff():
     assert pins["components_lock_sha256"] == __import__("hashlib").sha256(
         (ROOT / "components.lock.yml").read_bytes()
     ).hexdigest()
-    # Optional metadata fix: adapter attestation URL points at the v1.1.4 build.
-    assert pins["adapter_provenance_attestation_url"] == pins["runtime_image_provenance_attestation_url"]
-    assert pins["adapter_provenance_attestation_url"].endswith("/attestations/89096860")
+    # Optional metadata fix: adapter attestation URL points at the v1.1.4
+    # adapter file-artifact build, distinct from the runtime-image attestation.
+    assert pins["adapter_provenance_attestation_url"] == (
+        "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89097359"
+    )
+    assert pins["runtime_image_provenance_attestation_url"] == (
+        "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89096860"
+    )
+    assert pins["adapter_provenance_attestation_url"] != pins["runtime_image_provenance_attestation_url"]
     assert "87216884" not in pins["adapter_provenance_attestation_url"]
     assert lock["components"]["adapter"]["provenance"]["attestation_url"] == pins["adapter_provenance_attestation_url"]
+    assert lock["components"]["adapter"]["runtime_image"]["provenance_attestation_url"] == pins["runtime_image_provenance_attestation_url"]
 
     assert evidence["rendered_models"]["aliases"] == ["architect", "default"]
     providers = evidence["rendered_models"]["providers"]
@@ -214,7 +221,7 @@ def test_runbooks_cover_required_reversal_and_capture_fields():
     for needle in (
         "pending", "inventory-fragment.yml", "model-migration-map.template.json",
         "render-evidence.json", "preflight-capture.md", "rollback-runbook.md",
-        "no host", "secret", "89096860",
+        "no host", "secret", "89097359", "89096860",
     ):
         assert needle in readme, needle
 

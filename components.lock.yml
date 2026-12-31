@@ -25,7 +25,7 @@ components:
       identity: "key:release/paperclip-podman-adapter-cosign.pub@sha256:5ea25bf3571479ae087df7b56c63fbc896121f4b710ffc8957123baf91602008"
       bundle_filename: "paperclip-podman-environment-1.1.4.sigstore.json"
       bundle_sha256: "eb95b2ce224149178352602777ad0a6df7145c6ee7bce9152777be673fd7f822"
-      attestation_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89096860"
+      attestation_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89097359"
       release_workflow_run_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/actions/runs/52836466704"
     release_files:
       release_manifest:

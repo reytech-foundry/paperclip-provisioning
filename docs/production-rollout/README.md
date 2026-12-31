@@ -12,9 +12,13 @@ are named.
   `210f2b7b839aef3f2437ef00d4abe4bf6ba8be0d`).
 - `components.lock.yml` baseline sha256 `a40e6411...`; the optional metadata fix
   in this package updates only `components.adapter.provenance.attestation_url`
-  from the prior v1.1.1 build `87216884` to the correct v1.1.4 build
-  `89096860` (matching the runtime-image provenance URL). New lock sha256:
-  `5fbaf1767bdb06ddac399d60c36906f832ed1ce3a76e3c155ce659ea650e2e25`.
+  from the prior v1.1.1 build `87216884` to the v1.1.4 adapter file-artifact
+  build attestation `89097359`
+  (`https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89097359`).
+  This is distinct from the v1.1.4 runtime-image provenance attestation
+  `89096860`, which remains unchanged in
+  `components.adapter.runtime_image.provenance_attestation_url`. New lock sha256:
+  `a6729add53984d59e9503da8445df32a18648adce14cd3875b852ab1a7ef83a6`.
   All functional pins are unchanged: helper `v1.1.2`, adapter `v1.1.4`,
   runtime image `ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:0f6d981a3419c29c7a8e0fe3fc66e742d1eb53088e54314be01bd5dad9395b31`.
 - Reviewed gateway/OpenCode pins: Agentgateway `v1.6.0`, OpenCode `1.18.34`,

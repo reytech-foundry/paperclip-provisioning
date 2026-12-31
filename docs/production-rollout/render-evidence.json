@@ -10,11 +10,11 @@
   "inventory_path": "docs/production-rollout/inventory-fragment.yml",
   "inventory_sha256": "014148b4d899fb3d99655ec7cba029e1ad8272f438fa5c5e9d9a38963a0ec4e6",
   "lock": {
-    "adapter_provenance_attestation_url": "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89096860",
+    "adapter_provenance_attestation_url": "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89097359",
     "adapter_release_tag": "v1.1.4",
     "adapter_version": "1.1.4",
     "agentgateway_version": "v1.6.0",
-    "components_lock_sha256": "5fbaf1767bdb06ddac399d60c36906f832ed1ce3a76e3c155ce659ea650e2e25",
+    "components_lock_sha256": "a6729add53984d59e9503da8445df32a18648adce14cd3875b852ab1a7ef83a6",
     "helper_version": "1.1.2",
     "keycloak_image": "quay.io/keycloak/keycloak@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406",
     "node_version": "24.24.0",
