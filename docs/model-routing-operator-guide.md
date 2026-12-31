@@ -116,16 +116,17 @@ exact adapter contract are in
   `/opt/keycloak-mcp-helper/dist/plugin/opencode-agentgateway-auth.js` with
   `configPath: /run/paperclip/config/bridge.json`, `enabled_providers:
   ["agentgateway"]`, only the `agentgateway` OpenAI-compatible provider facade
-  (`https://<agentgateway_domain>/v1`) with every exact alias from the
-  normalized model (initially `architect` and `default`; extensions per
+  (`https://<agentgateway_domain>/v1`) with only the identity's authorized
+  exact aliases (extensions per
   [model-routing-extension-guide.md](model-routing-extension-guide.md)),
   `timeout`/`headerTimeout`/`chunkTimeout: false`, auxiliary-call disable flags
   (`agent.title/summary/compaction.disable: true`, `compaction.auto: false`),
   and global `model`/`small_model` set to the agent's selected alias.
   `bridge.json.j2` adds the `llm` block (`scope: llm.infer`, exact gateway
   origin, exact allowed paths from `agentgateway_llm_allowed_paths` (default
-  `/v1/models` and `/v1/chat/completions`), and `requiredRoles`/`forbiddenRoles`
-  derived from the selected alias grant and other registered specialized roles).
+  `/v1/models` and `/v1/chat/completions`), and the per-alias authorization map
+  `aliases.<alias>.requiredRoles`/`forbiddenRoles` for that identity's
+  authorized aliases).
 - Later-merged `OPENCODE_CONFIG_CONTENT`: at each managed execute the adapter
   always emits a reconciled document even when Paperclip supplied none, sets
   `OPENCODE_DISABLE_PROJECT_CONFIG=1` so project `.opencode` config/plugin

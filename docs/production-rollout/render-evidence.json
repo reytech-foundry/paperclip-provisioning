@@ -42,46 +42,46 @@
   },
   "render_mode": "real-production-render",
   "rendered": {
-    "agentgateway_config_semantic_sha256": "0718e804ba2abd57e03c2238da58f807c4ffe96ae3f6cddca720d21a06659069",
-    "agentgateway_config_sha256": "78900845a0fd13f3ce895ffa424b61233435315191f515dd15a6e41ec855d534",
+    "agentgateway_config_semantic_sha256": "e59e47dcda591470272cdf554ab0ff66bb368f6f4959eae0de44de915fcd5754",
+    "agentgateway_config_sha256": "1b93d096c29bdd6f7a776333f144aa0186b6d9d83063167224f2db5a21b8d881",
     "environment_config_image": "ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:0f6d981a3419c29c7a8e0fe3fc66e742d1eb53088e54314be01bd5dad9395b31",
     "environment_config_sha256": "87b099c256e4518c6d248d35b4274d34ce8c08c0419094f4b04c5da705ced251",
     "feature_off_agentgateway_config_sha256": "fa60da3ff051ff1fba58b58790bcd78cbe15efe9386dda291c1b75baa08fe583",
     "initial_agents_sha256": "4eb0b9fee7b2e85b8874a8deb6dece42f2af88a4acdaa8f0dd30d93257fd226b",
     "per_agent": {
       "chief-of-staff": {
-        "bridge_sha256": "59fae0080f10e406f54c69823d6f7c0008dc419f58e01ba2508eeca834420bc2",
-        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+        "bridge_sha256": "f6f9f35cd87abc316fbb9c197a4a006934191b85168a2e6435271e18027d8f8a",
+        "opencode_sha256": "6ea55eb273c48b0f1e05960ae45b6affc5110427dd1ab713f74f2730c527721d",
         "selected_alias": "default"
       },
       "cto": {
-        "bridge_sha256": "e3b89cd75710ac81c9633a38535d5852030626be1a1828bc9bb31d9103b02ebf",
-        "opencode_sha256": "2298a3cda5bfc36fa839c068b951099dfffe3f103c83de3b61bc08e2c35b1612",
+        "bridge_sha256": "ab6c7ec5a487bf2a2eec7437b12b926f261a97de50e062b1183d2ee38d6564f2",
+        "opencode_sha256": "a5d47373339f54b2afc8e2d21646ddee119b0c15e03a013b74922e6de3b0f666",
         "selected_alias": "architect"
       },
       "delivery-quality-engineer": {
-        "bridge_sha256": "8ffdf017ed7f3f6a273e9b511aacb7639413b6d4008ee4d81043c5d12aceaa10",
-        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+        "bridge_sha256": "a4485ccd471c7575c9cf70c3b0fc8d215149f5a49f0e27c33b10c420502ec4b4",
+        "opencode_sha256": "6ea55eb273c48b0f1e05960ae45b6affc5110427dd1ab713f74f2730c527721d",
         "selected_alias": "default"
       },
       "identity-secrets-engineer": {
-        "bridge_sha256": "eb88513b7c0a889cd18912384c5e9c3fdbc37d1e64ec4b23b3f9b611a8e28705",
-        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+        "bridge_sha256": "bf666e5fa461bd1d7c04ebbcbf5361684c5a449aa444d2650ed6148e40019753",
+        "opencode_sha256": "6ea55eb273c48b0f1e05960ae45b6affc5110427dd1ab713f74f2730c527721d",
         "selected_alias": "default"
       },
       "platform-runtime-engineer": {
-        "bridge_sha256": "35f2f7140b9c808b6ca3dd0bfdac80c3be3a301088772de4fb62d187c25c0eab",
-        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+        "bridge_sha256": "08cf788c2b7b28888a90392037f02cb0397541c5a25326a7db12f8b08f1ca31c",
+        "opencode_sha256": "6ea55eb273c48b0f1e05960ae45b6affc5110427dd1ab713f74f2730c527721d",
         "selected_alias": "default"
       },
       "pr-review-engineer": {
-        "bridge_sha256": "f894d23b31c50c9a1d46d0a059b6c5a6d0d3762ee8d6da4704c90300b98062f0",
-        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+        "bridge_sha256": "4d3d04223fd8fceb11fbcdadfba70243c9646e2f44f713437406d6555c485fd6",
+        "opencode_sha256": "6ea55eb273c48b0f1e05960ae45b6affc5110427dd1ab713f74f2730c527721d",
         "selected_alias": "default"
       },
       "security-engineer": {
-        "bridge_sha256": "588e3f9f24cf6fbf0fd2116809990e0b248cf5c8db3d317725bc87f1e49ee9b7",
-        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+        "bridge_sha256": "cf3089ff0db3e69236b4bbfc678b5de391154804f375f3494cb40d6d7db1f3ea",
+        "opencode_sha256": "6ea55eb273c48b0f1e05960ae45b6affc5110427dd1ab713f74f2730c527721d",
         "selected_alias": "default"
       }
     }

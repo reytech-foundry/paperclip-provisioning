@@ -15,14 +15,8 @@
   ansible.builtin.assert:
     that:
       - >-
-        (keycloak_realms_model.llm.default_grant.alias | default('default'))
-        in agentgateway_llm_models
-      - >-
         (agentgateway_llm_models.keys() | list | sort)
-        == (([keycloak_realms_model.llm.default_grant.alias | default('default')]
-             + (keycloak_realms_model.llm.model_grants | default([])
-                | map(attribute='alias') | list))
-            | unique | sort)
+        == (keycloak_realms_model.llm.managed_aliases | default([]) | sort)
       - >-
         (keycloak_realms_model.llm.model_grants | default([])
          | map(attribute='alias') | unique | list

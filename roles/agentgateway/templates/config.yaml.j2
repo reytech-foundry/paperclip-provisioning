@@ -179,35 +179,26 @@ llm:
     authorization:
       rules:
 {% set grant_clauses = [] %}
-{% if alias == 'default' %}
-{% for default_realm in llm_config.default_grant.realms | default([]) %}
-{% set realm = realm_map.get(default_realm.realm) %}
-{% if realm is not none %}
-{% set realm_issuer = ('https://' ~ keycloak_domain ~ '/realms/' ~ realm.name) if keycloak_domain is defined else agentgateway_issuer %}
-{% set execution_role = default_realm.execution_role | default(realm.execution_role | default(agentgateway_executor_role | default('executor'))) %}
-{% set excluded_clauses = [] %}
-{% for excluded_role in default_realm.excluded_roles | default([]) %}
-{% set _ = excluded_clauses.append('!' ~ '(' ~ (excluded_role | to_json) ~ ' in jwt.realm_access.roles)') %}
-{% endfor %}
-{% for client in default_realm.clients | default([]) %}
-{% set clause = llm_identity_guard ~ ' && jwt.iss == ' ~ (realm_issuer | to_json) ~ ' && jwt.azp == ' ~ (client.client_id | to_json) ~ ' && jwt.scope == ' ~ (llm_scope | to_json) ~ ' && ' ~ (execution_role | to_json) ~ ' in jwt.realm_access.roles' ~ (' && ' ~ (excluded_clauses | join(' && ')) if excluded_clauses else '') ~ ' && request.startTime < timestamp(jwt.exp)' %}
-{% set _ = grant_clauses.append('(' ~ clause ~ ')') %}
-{% endfor %}
-{% endif %}
-{% endfor %}
-{% else %}
-{% for grant in llm_config.model_grants | default([]) | selectattr('alias', 'equalto', alias) | list %}
-{% set realm = realm_map.get(grant.realm) %}
+{% for llm_agent in llm_config.agents | default([]) %}
+{% set authorization = (llm_agent.aliases | default({})).get(alias) %}
+{% if authorization %}
+{% set realm = realm_map.get(llm_agent.realm) %}
 {% if realm is not none %}
 {% set realm_issuer = ('https://' ~ keycloak_domain ~ '/realms/' ~ realm.name) if keycloak_domain is defined else agentgateway_issuer %}
 {% set execution_role = realm.execution_role | default(agentgateway_executor_role | default('executor')) %}
-{% for client in grant.clients | default([]) %}
-{% set clause = llm_identity_guard ~ ' && jwt.iss == ' ~ (realm_issuer | to_json) ~ ' && jwt.azp == ' ~ (client.client_id | to_json) ~ ' && jwt.scope == ' ~ (llm_scope | to_json) ~ ' && ' ~ (grant.specialized_role | to_json) ~ ' in jwt.realm_access.roles && ' ~ (execution_role | to_json) ~ ' in jwt.realm_access.roles && request.startTime < timestamp(jwt.exp)' %}
+{% set required_clauses = [] %}
+{% for required_role in authorization.required_roles | default([]) %}
+{% set _ = required_clauses.append((required_role | to_json) ~ ' in jwt.realm_access.roles') %}
+{% endfor %}
+{% set forbidden_clauses = [] %}
+{% for forbidden_role in authorization.forbidden_roles | default([]) %}
+{% set _ = forbidden_clauses.append('!(' ~ (forbidden_role | to_json) ~ ' in jwt.realm_access.roles)') %}
+{% endfor %}
+{% set clause = llm_identity_guard ~ ' && jwt.iss == ' ~ (realm_issuer | to_json) ~ ' && jwt.azp == ' ~ (llm_agent.client_id | to_json) ~ ' && jwt.scope == ' ~ (llm_scope | to_json) ~ ' && ' ~ (execution_role | to_json) ~ ' in jwt.realm_access.roles' ~ (' && ' ~ (required_clauses | join(' && ')) if required_clauses else '') ~ (' && ' ~ (forbidden_clauses | join(' && ')) if forbidden_clauses else '') ~ ' && request.startTime < timestamp(jwt.exp)' %}
 {% set _ = grant_clauses.append('(' ~ clause ~ ')') %}
-{% endfor %}
+{% endif %}
 {% endif %}
 {% endfor %}
-{% endif %}
 {% if grant_clauses %}
         - require: {{ grant_clauses | join(' || ') | to_json }}
 {% else %}

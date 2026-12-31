@@ -116,14 +116,13 @@ Feature-off installs keep v1.1.4 OpenCode configuration and the
 `openai/gpt-5.2-codex` new-agent fallback. With `llm.enabled: true`:
 
 - `roles/podman_environment/templates/opencode.json.j2` renders the staged
-  MCP block plus only the managed `agentgateway` facade, every exact alias from
-  the normalized model (`default` plus each grant alias), the bundled helper
-  plugin, the agent's selected alias, `timeout`/`headerTimeout`/`chunkTimeout:
-  false`, and auxiliary-call disable flags (`agent.title/summary/compaction
-  .disable: true`, `compaction.auto: false`). `bridge.json.j2` adds the
-  matching `llm` block with exact `allowedPaths` and
-  `requiredRoles`/`forbiddenRoles` derived from the realm's registered
-  specialized roles.
+  MCP block plus only the managed `agentgateway` facade, only that identity's
+  authorized aliases, the bundled helper plugin, the agent's selected alias,
+  `timeout`/`headerTimeout`/`chunkTimeout: false`, and auxiliary-call disable
+  flags (`agent.title/summary/compaction.disable: true`, `compaction.auto:
+  false`). `bridge.json.j2` adds the matching `llm` block with exact
+  `allowedPaths` and the per-alias authorization map
+  `llm.aliases.<alias>.requiredRoles` / `forbiddenRoles`.
 - `initial-agents.json.j2` adds `opencode_model` per agent.
   `ensure_paperclip_agents.py` and `provision_paperclip.py` use it for new
   agents; a null/unknown selection fails closed.
@@ -181,7 +180,10 @@ paths.
 
 `llm.model_grants` is the deny-by-default **model grant matrix**. Each entry
 maps one realm, one exact non-`default` managed model alias, one specialized
-realm role, and explicitly listed per-agent Keycloak client IDs:
+realm role, an optional `default_access` (`retain` or `revoke`; default
+`revoke`), and explicitly listed per-agent Keycloak client IDs. A client may
+appear in any number of grants and a specialized role may authorize any number
+of aliases:
 
 ```yaml
 llm:
@@ -190,6 +192,7 @@ llm:
     - realm: paperclip
       alias: architect
       specialized_role: architect
+      default_access: retain
       clients: ["pc-agent-cto"]
 ```
 
@@ -203,15 +206,20 @@ existing profile attributes and groups.
 
 The realm must declare `specialized_role` in `roles`, the role must differ
 from the realm `execution_role` and must grant no MCP tools, and every listed
-client must exist in that realm and hold that role. A client may appear in
-only one grant so each managed identity has one authorized and selected alias.
-The `default` alias is reserved and is never accepted as an input grant alias:
-provisioning generates the default authorization contract for each realm from
-the execution role and the exclusion of **all** registered specialized model
-roles in that realm (initially `architect`). An enrolled agent receives
-`default` only when it holds the execution role and no registered specialized
-model role. Assigning a registered specialized role without listing the client
-in its grant denies both that alias and `default`.
+client must exist in that realm and hold that role. The `default` alias is
+reserved and is never accepted as an input grant alias: provisioning generates
+the default authorization map for each enrolled identity. An identity without
+any grant receives `default` only when it holds the execution role and no
+registered specialized model role; a granted identity keeps `default` only
+when its grants select `default_access: retain`, and conflicting `retain` /
+`revoke` values across one identity's grants fail closed. Normalization emits
+`authorized_aliases`, a fail-closed `selected_alias` (`default` when
+authorized, otherwise the single authorized alias; multiple specialized
+aliases without default are rejected as ambiguous) and the per-alias
+authorization map rendered into Agentgateway, `bridge.json`, `opencode.json`
+(staging only the identity's authorized aliases) and `initial-agents.json`.
+Assigning a registered specialized role without listing the client in its
+grant denies both that alias and `default`.
 
 Initial CTO-only disposable-test membership example (add the role and agent to
 the `paperclip` realm from the declarative example above; no other agent gets
@@ -257,8 +265,9 @@ llm:
 ```
 
 In this example `pc-agent-cto` is the only architect and receives the
-specialized alias `architect`; `pc-agent-worker` receives only the
-generated `default` alias. The exact `llm.infer` scope, mapper placement,
+specialized alias `architect`; `pc-agent-worker` receives only the generated
+`default` alias. Adding `default_access: retain` keeps `default` alongside the
+specialized aliases. The exact `llm.infer` scope, mapper placement,
 feature-off invariance, combined-scope rejection and default-exclusion contract
 are verified by `tests/model_access_contract_test.py` and
 `scripts/verify_profile_a.py`. See

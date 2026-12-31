@@ -31,7 +31,8 @@ AGENT_KEYS = {"agent_id", "agent_name", "target", "roles", "paperclip_agent_id",
 LLM_SCOPE = "llm.infer"
 DEFAULT_MODEL_ALIAS = "default"
 LLM_KEYS = {"enabled", "model_grants"}
-LLM_GRANT_KEYS = {"realm", "alias", "specialized_role", "clients"}
+LLM_GRANT_KEYS = {"realm", "alias", "specialized_role", "default_access", "clients"}
+LLM_DEFAULT_ACCESS_VALUES = {"retain", "revoke"}
 
 LEGACY_DEFAULTS = {
     "client_id_prefix": "pc-agent-",
@@ -327,13 +328,14 @@ def _normalize_realms_schema(raw_realms, shared):
 
 
 def _normalize_llm(raw_llm, model):
-    """Validate the opt-in model grant matrix and generate the default contract.
+    """Validate the opt-in multi-alias model entitlement contract.
 
     The input is deny-by-default: only exact realm + alias + specialized role
-    + per-agent client entries grant a specialized model. The ``default`` alias
-    is never accepted as an input alias; it is generated only for explicitly
-    enrolled agents that hold the realm execution role and no registered
-    specialized model role. The contract is inert when the feature is disabled.
+    + per-agent client entries grant a specialized model. A client may appear
+    in any number of grants and a specialized role may authorize any number of
+    aliases. Each grant selects whether its clients retain the generated
+    ``default`` alias (``default_access: retain``) or lose it (the default,
+    ``revoke``). The ``default`` alias is never accepted as an input alias.
     """
     path = "llm"
     if raw_llm is None:
@@ -356,8 +358,6 @@ def _normalize_llm(raw_llm, model):
 
     grants = []
     seen_realm_alias = set()
-    seen_realm_role = set()
-    seen_clients = set()
     for index, raw_grant in enumerate(raw_grants):
         grant_path = f"{path}.model_grants[{index}]"
         raw_grant = _mapping(raw_grant, grant_path)
@@ -372,6 +372,9 @@ def _normalize_llm(raw_llm, model):
         if (realm_name, alias) in seen_realm_alias:
             _fail(f"{grant_path}.alias", f"duplicate model grant for {realm_name!r}/{alias!r}")
         seen_realm_alias.add((realm_name, alias))
+        default_access = raw_grant.get("default_access", "revoke")
+        if not isinstance(default_access, str) or default_access not in LLM_DEFAULT_ACCESS_VALUES:
+            _fail(f"{grant_path}.default_access", "must be 'retain' or 'revoke'")
         role_name = _ident(raw_grant.get("specialized_role"), f"{grant_path}.specialized_role")
         roles_by_name = {role["name"]: role for role in realm["roles"]}
         if role_name not in roles_by_name:
@@ -384,14 +387,8 @@ def _normalize_llm(raw_llm, model):
         if roles_by_name[role_name]["tools"]:
             _fail(
                 f"{grant_path}.specialized_role",
-                "specialized model role must not grant MCP tools; role grants affect MCP only and specialized roles grant only their model alias",
+                "specialized model role must not grant MCP tools; role grants affect MCP only and specialized roles grant only model aliases",
             )
-        if (realm_name, role_name) in seen_realm_role:
-            _fail(
-                f"{grant_path}.specialized_role",
-                f"role {role_name!r} already authorizes another model alias in realm {realm_name!r}",
-            )
-        seen_realm_role.add((realm_name, role_name))
 
         raw_clients = _list(raw_grant.get("clients"), f"{grant_path}.clients")
         if not raw_clients:
@@ -408,12 +405,6 @@ def _normalize_llm(raw_llm, model):
                     f"{grant_path}.clients[{client_index}]",
                     f"unknown client {client_id!r} in realm {realm_name!r}",
                 )
-            if client_id in seen_clients:
-                _fail(
-                    f"{grant_path}.clients[{client_index}]",
-                    f"client {client_id!r} is listed in more than one model grant; one selected alias per identity",
-                )
-            seen_clients.add(client_id)
             agent = clients_by_realm[realm_name][client_id]
             if role_name not in agent["roles"]:
                 _fail(
@@ -425,34 +416,26 @@ def _normalize_llm(raw_llm, model):
             "realm": realm_name,
             "alias": alias,
             "specialized_role": role_name,
+            "default_access": default_access,
             "clients": resolved_clients,
         })
 
-    registered_by_realm = {name: [] for name in realms}
+    registered_by_realm = {name: set() for name in realms}
     for grant in grants:
-        registered_by_realm[grant["realm"]].append(grant["specialized_role"])
-    for realm in model["realms"]:
-        excluded = set(registered_by_realm[realm["name"]])
-        for agent in realm["agents"]:
-            held = [role for role in agent["roles"] if role in excluded]
-            if len(held) > 1:
-                _fail(
-                    f"keycloak_realms[{realm['name']}].agents[{agent['agent_id']}]",
-                    "holds multiple specialized model roles; one selected alias per identity",
-                )
+        registered_by_realm[grant["realm"]].add(grant["specialized_role"])
+    grants_by_client = {}
+    for grant in grants:
+        for client in grant["clients"]:
+            grants_by_client.setdefault((grant["realm"], client["client_id"]), []).append(grant)
+    managed_aliases = sorted({DEFAULT_MODEL_ALIAS} | {grant["alias"] for grant in grants}) if enabled else []
 
-    grant_by_client = {
-        client["client_id"]: grant
-        for grant in grants
-        for client in grant["clients"]
-    }
     if not enabled:
         return {
             "enabled": False,
             "scope": LLM_SCOPE,
+            "managed_aliases": [],
             "model_grants": [],
             "specialized_roles": {name: [] for name in realms},
-            "default_grant": {"alias": DEFAULT_MODEL_ALIAS, "realms": []},
             "agents": [
                 {
                     "realm": realm["name"],
@@ -462,6 +445,7 @@ def _normalize_llm(raw_llm, model):
                     "llm_scope": None,
                     "authorized_aliases": [],
                     "selected_alias": None,
+                    "aliases": {},
                 }
                 for realm in model["realms"]
                 for agent in realm["agents"]
@@ -469,24 +453,58 @@ def _normalize_llm(raw_llm, model):
         }
 
     agents_llm = []
-    default_realms = []
     for realm in model["realms"]:
-        excluded = sorted(registered_by_realm[realm["name"]])
-        excluded_set = set(excluded)
-        default_clients = []
+        registered = sorted(registered_by_realm[realm["name"]])
+        registered_set = set(registered)
         for agent in realm["agents"]:
             client_id = model["shared"]["client_id_prefix"] + agent["agent_id"]
-            grant = grant_by_client.get(client_id)
-            if grant is not None:
-                authorized = [grant["alias"]]
-                selected = grant["alias"]
-            elif any(role in excluded_set for role in agent["roles"]):
-                authorized = []
-                selected = None
+            agent_path = f"keycloak_realms[{realm['name']}].agents[{agent['agent_id']}]"
+            client_grants = grants_by_client.get((realm["name"], client_id), [])
+            if not client_grants:
+                held_specialized = [role for role in agent["roles"] if role in registered_set]
+                if held_specialized:
+                    authorized = []
+                    selected = None
+                    alias_map = {}
+                else:
+                    authorized = [DEFAULT_MODEL_ALIAS]
+                    selected = DEFAULT_MODEL_ALIAS
+                    alias_map = {
+                        DEFAULT_MODEL_ALIAS: {
+                            "required_roles": [],
+                            "forbidden_roles": registered,
+                        }
+                    }
             else:
-                authorized = [DEFAULT_MODEL_ALIAS]
-                selected = DEFAULT_MODEL_ALIAS
-                default_clients.append({"agent_id": agent["agent_id"], "client_id": client_id})
+                access_values = {grant["default_access"] for grant in client_grants}
+                if len(access_values) > 1:
+                    _fail(agent_path, "conflicting default_access values across model grants")
+                retain_default = "retain" in access_values
+                specialized_aliases = sorted({grant["alias"] for grant in client_grants})
+                granted_roles = sorted({grant["specialized_role"] for grant in client_grants})
+                forbidden_roles = sorted(role for role in registered if role not in granted_roles)
+                authorized = sorted(specialized_aliases + ([DEFAULT_MODEL_ALIAS] if retain_default else []))
+                if DEFAULT_MODEL_ALIAS in authorized:
+                    selected = DEFAULT_MODEL_ALIAS
+                elif len(specialized_aliases) == 1:
+                    selected = specialized_aliases[0]
+                else:
+                    _fail(
+                        agent_path,
+                        "ambiguous model selection: multiple specialized aliases without authorized default",
+                    )
+                alias_map = {}
+                for alias in authorized:
+                    if alias == DEFAULT_MODEL_ALIAS:
+                        required_roles = []
+                    else:
+                        required_roles = sorted({
+                            grant["specialized_role"] for grant in client_grants if grant["alias"] == alias
+                        })
+                    alias_map[alias] = {
+                        "required_roles": required_roles,
+                        "forbidden_roles": forbidden_roles,
+                    }
             agents_llm.append({
                 "realm": realm["name"],
                 "agent_id": agent["agent_id"],
@@ -495,22 +513,16 @@ def _normalize_llm(raw_llm, model):
                 "llm_scope": LLM_SCOPE,
                 "authorized_aliases": authorized,
                 "selected_alias": selected,
+                "aliases": alias_map,
             })
-        default_realms.append({
-            "realm": realm["name"],
-            "execution_role": realm["execution_role"],
-            "excluded_roles": excluded,
-            "clients": default_clients,
-        })
     return {
         "enabled": True,
         "scope": LLM_SCOPE,
+        "managed_aliases": managed_aliases,
         "model_grants": grants,
         "specialized_roles": {name: sorted(registered_by_realm[name]) for name in realms},
-        "default_grant": {"alias": DEFAULT_MODEL_ALIAS, "realms": default_realms},
         "agents": agents_llm,
     }
-
 
 def _legacy_non_empty(value, field):
     if not isinstance(value, str) or value.strip() == "":

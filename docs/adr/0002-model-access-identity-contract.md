@@ -57,23 +57,30 @@ cases.
 Model access is opt-in through the top-level `llm` input, disabled by default.
 When enabled, `llm.model_grants` is the deny-by-default model grant matrix. An
 entry binds exactly one realm, one exact non-`default` managed model alias
-(such as `architect`), one specialized realm role, and explicitly listed
-per-agent Keycloak client IDs. A grant is rejected unless the role is declared
-in that realm, is not the execution role, grants no MCP tools, and every listed
-client belongs to that realm and holds the role. One client may appear in only
-one grant, so each managed identity has one authorized and selected alias.
+(such as `architect`), one specialized realm role, an optional
+`default_access` (`retain` or `revoke`; default `revoke`), and explicitly
+listed per-agent Keycloak client IDs. A grant is rejected unless the role is
+declared in that realm, is not the execution role, grants no MCP tools, and
+every listed client belongs to that realm and holds the role. A client may
+appear in any number of grants and a specialized role may authorize any
+number of aliases.
 
 The `default` alias is reserved and generated, never accepted as an input
-grant alias. Provisioning generates the default authorization contract for
-every declared realm from the realm execution role and the exclusion of **all**
-registered specialized model roles in that realm (initially the architect
-role). An enrolled agent receives `default` only when it holds the execution
-role and no registered specialized model role. A registered specialized role
-assigned to a client that is not explicitly listed in its grant is denied
-both that alias and `default`; role assignment never bypasses per-client
-enrollment. Role names colliding in another realm are bound to their own
-realm issuer, and only roles registered in that realm's matrix entries affect
-its default exclusion.
+grant alias. Normalization emits `authorized_aliases`, a fail-closed
+`selected_alias` (`default` when authorized, otherwise the single authorized
+alias; multiple specialized aliases without `default` are rejected as
+ambiguous) and a per-alias authorization map rendered into Agentgateway
+config, `bridge.json` (`llm.aliases.<alias>.requiredRoles`/`forbiddenRoles`),
+`opencode.json` (staging only the identity's authorized aliases) and
+`initial-agents.json`. An enrolled agent without grants receives `default`
+only when it holds the execution role and no registered specialized model
+role; a granted identity retains `default` only when its grants select
+`default_access: retain`, and conflicting values fail closed. A registered
+specialized role assigned to a client that is not explicitly listed in its
+grant is denied both that alias and `default`; role assignment never bypasses
+per-client enrollment. Role names colliding in another realm are bound to
+their own realm issuer, and only roles registered in that realm's matrix
+entries affect its default exclusion.
 
 ### Rationale and consequences
 

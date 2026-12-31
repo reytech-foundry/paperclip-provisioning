@@ -54,6 +54,15 @@ def test_inventory_fragment_contract():
             "clients": ["pc-agent-cto"],
         }
     ]
+    assert model["llm"]["model_grants"] == [
+        {
+            "realm": "reytech-foundry",
+            "alias": "architect",
+            "specialized_role": "architect",
+            "default_access": "revoke",
+            "clients": [{"agent_id": "cto", "client_id": "pc-agent-cto"}],
+        }
+    ]
     realm = vars_["keycloak_realms"][0]
     assert realm["name"] == "reytech-foundry"
     roles = {role["name"]: role for role in realm["roles"]}

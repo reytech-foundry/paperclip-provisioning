@@ -85,17 +85,18 @@ Edit the reviewed inventory (`inventory.yml`) in one pass:
    add one `llm.model_grants` entry mapping that realm + exact alias +
    specialized role + explicit client IDs. Role assignment alone grants
    nothing; the client must hold the specialized role and be listed explicitly.
-3. Keep one selected alias per managed identity unless a later approved change
-   requests multi-model access. The generator excludes **all** registered
-   specialized model roles of a realm from that realm's `default` grant; a new
-   specialized role therefore removes its holders from `default` only after the
-   reviewed grant exists, and role names colliding in another realm have no
-   effect there.
+3. Any identity may authorize any number of aliases and any specialized role
+   may authorize multiple aliases. A grant's `default_access` is `revoke` by
+   default; set `retain` when the granted identity should keep the generated
+   `default` alias alongside its specialized aliases. A realm's registered
+   specialized roles are excluded from `default` for identities that do not
+   retain it; role names colliding in another realm have no effect there.
 4. `roles/podman_environment/files/normalize_realms.py` validates and generates
-   the entitlement contract (`selected_alias`, `authorized_aliases`,
-   `specialized_roles`, `default_grant`). It rejects a grant whose client does
-   not hold the specialized role (`grant_without_role=rejected`) and rejects
-   multiple specialized roles for one identity.
+   the entitlement contract (`authorized_aliases`, fail-closed `selected_alias`,
+   `aliases` per-alias authorization map, `specialized_roles`,
+   `managed_aliases`). It rejects a grant whose client does not hold the
+   specialized role, conflicting `default_access` values and ambiguous
+   multi-alias selections without `default`.
 
 ### Role-assignment order (no contradiction)
 
@@ -154,8 +155,9 @@ virtual/weighted/conditional route, failover or direct provider route.
 `roles/agentgateway/templates/config.yaml.j2` already iterates
 `agentgateway_llm_models` and the normalized grants, so no template edit is
 needed for an exact alias. It renders `llm.models[].name` from the alias key,
-the authorization rule from the grant's `specialized_role` and `clients`, and
-the `default` exclusion from `keycloak_realms_model.llm.default_grant`.
+the authorization rule from the identity's per-alias authorization map
+(`keycloak_realms_model.llm.agents[].aliases`), including exact client,
+required roles and forbidden registered specialized roles.
 
 ### 3.2 Provider credential wiring (edit)
 
@@ -223,9 +225,9 @@ provider call.
 ## 4. Reconcile OpenCode and adapter
 
 1. **Staged OpenCode config (no edit for an alias/role):**
-   `roles/podman_environment/templates/opencode.json.j2` derives the exact
-   facade model keys from `llm.default_grant.alias` plus every
-   `llm.model_grants[].alias`, and emits the selected alias for that agent. It
+   `roles/podman_environment/templates/opencode.json.j2` stages only the exact
+   facade model keys from that identity's `authorized_aliases`, and emits the
+   selected alias for that agent. It
    stages `enabled_providers: ["agentgateway"]`, the single
    `@ai-sdk/openai-compatible` provider at `https://<gateway>/v1`, the bundled
    absolute-path plugin, `timeout`/`headerTimeout`/`chunkTimeout: false`, and
@@ -235,10 +237,10 @@ provider call.
    `small_model` equal to the selected alias.
 2. **Bridge config (no edit for an alias/role):**
    `roles/podman_environment/templates/bridge.json.j2` emits exact
-   `allowedPaths` and computes `requiredRoles` from the selected alias's
-   specialized-role grant and `forbiddenRoles` from the realm's other registered
-   specialized roles. The helper validates those exact roles; it no longer
-   relies on a hardcoded `architect` boolean.
+   `allowedPaths` and the per-alias authorization map
+   `llm.aliases.<alias>.requiredRoles` / `forbiddenRoles` for that identity's
+   authorized aliases. The helper validates the requested exact alias against
+   that map; it no longer relies on a hardcoded alias or role name.
 3. **Initial agents and new-agent creation (no edit):**
    `roles/podman_environment/templates/initial-agents.json.j2`,
    `roles/podman_environment/files/ensure_paperclip_agents.py` and
@@ -280,8 +282,8 @@ provider call.
 1. Run the host-free extension proof on a clean fake-only fixture (the
    repository includes a `reviewer` alias/role fixture):
    `python3 tests/model_routing_extension_test.py`. It proves the exact alias
-   renders through the normalized model, OpenCode facade, bridge
-   `requiredRoles`/`forbiddenRoles`, initial-agent selection, gateway config,
+   renders through the normalized model, OpenCode facade, bridge per-alias
+   authorization map, initial-agent selection, gateway config,
    env wiring, new-agent resolution and migration map, and that unregistered
    roles, grant-without-role, tampered aliases, wildcard models and unlisted
    paths remain denied.

@@ -137,7 +137,7 @@ def test_reviewer_extension_renders_exact_alias_role_and_paths():
     cto = next(a for a in model["agents"] if a["agent_id"] == "cto1")
 
     oc = json.loads(render("podman_environment", "opencode.json.j2", **ctx, item=reviewer))
-    assert set(oc["provider"]["agentgateway"]["models"]) == {"architect", "default", "reviewer"}
+    assert set(oc["provider"]["agentgateway"]["models"]) == {"reviewer"}
     assert oc["model"] == "agentgateway/reviewer"
     assert oc["small_model"] == "agentgateway/reviewer"
     assert oc["provider"]["agentgateway"]["options"]["timeout"] is False
@@ -154,8 +154,9 @@ def test_reviewer_extension_renders_exact_alias_role_and_paths():
     ))
     assert bridge_reviewer["llm"]["allowedPaths"] == ["/v1/models", "/v1/chat/completions"]
     assert "/v1/embeddings" not in bridge_reviewer["llm"]["allowedPaths"]
-    assert bridge_reviewer["llm"]["requiredRoles"] == ["reviewer"]
-    assert bridge_reviewer["llm"]["forbiddenRoles"] == ["architect"]
+    assert bridge_reviewer["llm"]["aliases"] == {
+        "reviewer": {"requiredRoles": ["reviewer"], "forbiddenRoles": ["architect"]},
+    }
 
     bridge_worker = json.loads(render(
         "podman_environment",
@@ -163,8 +164,9 @@ def test_reviewer_extension_renders_exact_alias_role_and_paths():
         **ctx,
         item={**worker, "kid": "k", "identity": worker["identity"]},
     ))
-    assert bridge_worker["llm"]["requiredRoles"] == []
-    assert bridge_worker["llm"]["forbiddenRoles"] == ["architect", "reviewer"]
+    assert bridge_worker["llm"]["aliases"] == {
+        "default": {"requiredRoles": [], "forbiddenRoles": ["architect", "reviewer"]},
+    }
 
     bridge_cto = json.loads(render(
         "podman_environment",
@@ -172,8 +174,9 @@ def test_reviewer_extension_renders_exact_alias_role_and_paths():
         **ctx,
         item={**cto, "kid": "k", "identity": cto["identity"]},
     ))
-    assert bridge_cto["llm"]["requiredRoles"] == ["architect"]
-    assert bridge_cto["llm"]["forbiddenRoles"] == ["reviewer"]
+    assert bridge_cto["llm"]["aliases"] == {
+        "architect": {"requiredRoles": ["architect"], "forbiddenRoles": ["reviewer"]},
+    }
 
     initial = json.loads(render("podman_environment", "initial-agents.json.j2", **ctx))
     selected = {entry["agent_id"]: entry["opencode_model"] for entry in initial}
@@ -328,7 +331,7 @@ def test_unregistered_role_alias_and_path_remain_denied():
     assertion = by_name["Require gateway-only provider credentials and exact aliases when model access is enabled"]
     text = yaml.safe_dump(assertion)
     assert "MOONSHOT_API_KEY" not in text and "DEEPSEEK_API_KEY" not in text
-    assert "default_grant.alias" in text and "agentgateway_llm_provider_secrets_map" in text
+    assert "managed_aliases" in text and "agentgateway_llm_provider_secrets_map" in text
 
 
 def main():
