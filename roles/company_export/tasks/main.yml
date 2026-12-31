@@ -105,6 +105,22 @@
       become: true
       check_mode: false
 
+    - name: Verify imported agent instruction bundles against inventory assertions
+      ansible.builtin.script:
+        cmd: >-
+          {{ role_path }}/files/verify_instruction_bundles.py
+          --base-url {{ company_export_base_url }}
+          --token-file {{ company_export_token_file }}
+          --company-name "{{ company_export_company_name }}"
+          --receipt-file {{ company_export_receipt_path }}
+          --assertions-b64 {{ (agent_instruction_assertions | default([])) | to_json | b64encode }}
+          --realm-model-b64 {{ ((keycloak_realms_model | default({})) | to_json) | b64encode }}
+        executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+      changed_when: false
+      register: company_export_instruction_verification
+      become: true
+      check_mode: false
+
     - name: Remove the staged company export checkout after apply
       ansible.builtin.file:
         path: "{{ company_export_plan.checkout_dir }}"

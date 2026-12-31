@@ -93,6 +93,18 @@ all:
     company_export_collision_policy: "skip"
     company_export_secret_bindings: {}
     company_export_agent_bindings: {}
+    # Declarative instruction-bundle verification. Each assertion checks literal
+    # required/forbidden markers in scoped imported agent instruction bundles.
+    # Omit scope (or set all_agents: true) for an every-agent assertion, or scope
+    # by roles or explicit package agent keys. An empty list skips verification.
+    agent_instruction_assertions: []
+    # Example with invented markers only:
+    # agent_instruction_assertions:
+    #   - name: "example-every-agent"
+    #     scope:
+    #       all_agents: true
+    #     required_markers: ["EXAMPLE-REQUIRED-MARKER"]
+    #     forbidden_markers: ["EXAMPLE-FORBIDDEN-MARKER"]
     dns_acme_enabled: false
 
     # Neutral empty maps by default.

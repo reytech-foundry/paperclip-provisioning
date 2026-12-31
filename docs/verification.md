@@ -20,6 +20,11 @@ The host-free suite includes:
 - `tests/declarative_realms_wiring_test.py` — per-realm gateway providers,
   issuer-bound agent/role/tool authorization, per-agent bridge issuer/target
   and grants, per-realm JWKS staging and role reconciliation wiring.
+- `tests/instruction_bundle_verification_test.py` — inventory-declared
+  instruction marker assertions scoped to all agents, roles and explicit agent
+  keys, every-agent failure when one agent is missing a marker, forbidden
+  marker rejection, actionable failure output, absent-assertion skip and
+  wiring into company import and verification.
 - `tests/model_access_contract_test.py` — opt-in `llm.model_grants`
   deny-by-default matrix, generated `default` specialized-role exclusions,
   feature-off inertness, target-scope MCP mapper placement, service-account
@@ -70,8 +75,10 @@ and passes it to the read-only verifiers. It checks every declared realm's
 issuer, token endpoint and JWKS discovery; every declared agent's Paperclip
 binding; per-realm staged JWKS and bridge issuer/token endpoint; client
 authenticity, audiences, scopes, namespace permissions and assigned realm
-roles; real token acquisition and `private_key_jwt` flow; and the real
-gateway's `exp+1s` rejection.
+roles; real token acquisition and `private_key_jwt` flow; the real
+gateway's `exp+1s` rejection; and inventory-declared instruction-bundle markers
+(including every-agent and role/agent-key scoped assertions, skipped when the
+list is absent).
 
 For the full synthetic/MCP and fresh-host qualification (including wrong-realm,
 wrong-role, unknown-tool, role addition/revocation and denial before any MCP

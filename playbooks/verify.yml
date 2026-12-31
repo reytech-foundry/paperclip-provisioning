@@ -99,6 +99,35 @@
         fail_msg: "Paperclip verification failed"
         quiet: true
 
+    - name: Verify imported agent instruction bundles against inventory assertions
+      ansible.builtin.script:
+        cmd: >-
+          {{ playbook_dir }}/../roles/company_export/files/verify_instruction_bundles.py
+          --base-url http://127.0.0.1:{{ paperclip_port | default(3100) }}
+          --token-file {{ paperclip_board_token_file | default('/etc/paperclip-provisioning/board-token.json') }}
+          --company-name "{{ company_export_company_name | default('') }}"
+          --receipt-file {{ company_export_receipt_path | default('/opt/paperclip-provisioning/company-export-receipt.json') }}
+          --assertions-b64 {{ (agent_instruction_assertions | default([])) | to_json | b64encode }}
+          --realm-model-b64 {{ keycloak_realms_model | to_json | b64encode }}
+        executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+      register: verify_instruction_bundles
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Require instruction-bundle verification to pass or be skipped
+      ansible.builtin.assert:
+        that:
+          - verify_instruction_bundles.rc == 0
+          - >-
+            ('instruction_verification=pass' in (verify_instruction_bundles.stdout | default(''))) or
+            ('instruction_verification=skip' in (verify_instruction_bundles.stdout | default('')))
+        fail_msg: >-
+          Instruction-bundle verification failed:
+          {{ (verify_instruction_bundles.stderr | default('')) ~ '\n' ~
+             (verify_instruction_bundles.stdout | default('')) }}
+        quiet: true
+
     - name: Run the read-only signed-JWT and Profile-A verification
       ansible.builtin.script:
         cmd: >-

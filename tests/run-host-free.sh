@@ -128,6 +128,7 @@ fi
 echo "collection_visibility=pass"
 $PYTHON tests/requirements_pinning_test.py
 $PYTHON tests/company_export_bootstrap_test.py
+$PYTHON tests/instruction_bundle_verification_test.py
 $PYTHON tests/disabled_features_test.py
 $PYTHON tests/tampered_mirror_fixture_test.py
 $PYTHON tests/cosign_legacy_compat_test.py

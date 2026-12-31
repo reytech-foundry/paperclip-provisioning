@@ -46,6 +46,9 @@ request, never written to the package, logs or receipt.
 - `company_export_agent_bindings`: optional normalized binding overrides keyed
   by stable package agent key (for example `selected_model`, `identity`,
   `defaultEnvironmentId`, `adapterConfig`)
+- `agent_instruction_assertions`: optional list of inventory-declared
+  required/forbidden marker assertions over imported instruction bundles
+  (empty default skips verification)
 
 ## Provisioning flow
 
@@ -69,6 +72,13 @@ request, never written to the package, logs or receipt.
    never secret values. A rerun with the same package, target name, include
    set and collision policy verifies the existing company and agents and does
    not create duplicate companies or agents.
+8. Verify imported instruction bundles against inventory-declared
+   `agent_instruction_assertions` required/forbidden marker assertions
+   (scoped to all agents, roles or explicit package agent keys). Verification
+   reads the managed bundles through the Paperclip instructions API, fails
+   closed with actionable marker/agent context, and is skipped when the
+   inventory assertion list is empty. See "Instruction-bundle verification" in
+   [configuration.md](configuration.md).
 
 ## Exporting a structure-only package
 

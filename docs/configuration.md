@@ -27,6 +27,7 @@ configuration file. SSH private-key contents never enter either file.
 | `agentgateway_llm_models`, `agentgateway_llm_allowed_paths`, `agentgateway_llm_base_url_overrides` | no | Role defaults for the exact model/provider/path/policy registry (initially only `architect` and `default`). `agentgateway_llm_base_url_overrides` is for hermetic fake renders only; leave empty in real renders. Extend only through [model-routing-extension-guide.md](model-routing-extension-guide.md) |
 | `agentgateway_ui_enabled`, `company_export_enabled`, `dns_acme_enabled`, `restricted_egress_enabled` | no | Disabled by default |
 | `company_export_*` | no | Structure-only portable company package import (disabled by default): `company_export_enabled`, `company_export_repo_url`, `company_export_ref` (full SHA or tag), `company_export_path` (optional subpath), `company_export_include` (subset of `company`, `agents`, `skills`), `company_export_company_name` (operator-chosen target name), `company_export_collision_policy` (`skip` or `rename`, never `replace`), `company_export_token` (defaults to vault `company_export_github_token`), optional `company_export_secret_bindings` and `company_export_agent_bindings`. See [company-export.md](company-export.md) |
+| `agent_instruction_assertions` | no | Empty list by default (skips verification). Declarative required/forbidden marker assertions checked against imported agent instruction bundles, scoped to all agents, roles, or explicit package agent keys. See "Instruction-bundle verification" below |
 | `component_mirror_base_url`, `runtime_image_registry_mirror` | test only | Approved controlled mirror and local registry fixture; leave empty for canonical release assets |
 | `component_cosign_public_key_path`, `component_helper_cosign_public_key_path` | no | Public cosign verification keys; default to the tracked `release/` keys. Relative filenames are staged from `release/`; absolute target paths are accepted for an approved mirror |
 
@@ -371,6 +372,47 @@ keycloak_realms:
         agent_name: Alpha One
         target: echo
         roles: [executor, echo_reader]
+```
+
+## Instruction-bundle verification
+
+Managed agent instructions come from the imported company export package; no
+rule text or agent names live in provisioning code. `agent_instruction_assertions`
+declares literal marker assertions that are verified against each imported
+agent's managed instruction bundle through the Paperclip instructions API
+during company import and during `playbooks/verify.yml`.
+
+Each assertion entry declares a unique `name`, a `scope`, and at least one of
+`required_markers` or `forbidden_markers` (non-empty literal strings):
+
+- `scope.all_agents: true` (or an omitted `scope`) is an every-agent assertion:
+  the required marker must be present, and a forbidden marker absent, in every
+  agent's bundle in the target company.
+- `scope.roles: [...]` applies the assertion to agents holding any listed role,
+  matching either the Paperclip agent role or a role assigned to the agent in
+  the normalized inventory. An unknown role fails verification.
+- `scope.agent_keys: [...]` applies the assertion to explicit package agent keys
+  from the import receipt. An unknown agent key fails verification.
+
+Markers are checked across all text files in the managed instruction bundle
+(entry file and referenced files), so a shared rules file included in each
+bundle is covered. Missing required markers, present forbidden markers, unknown
+scopes, missing bundles or unreadable files fail closed with the assertion name,
+agent key and marker in the error. Changing markers or scopes is an inventory or
+package change only. An empty or absent `agent_instruction_assertions` list
+skips verification.
+
+Example with invented markers only:
+
+```yaml
+agent_instruction_assertions:
+  - name: "example-shared-marker"
+    scope:
+      all_agents: true
+    required_markers:
+      - "EXAMPLE-REQUIRED-MARKER"
+    forbidden_markers:
+      - "EXAMPLE-FORBIDDEN-MARKER"
 ```
 
 ## Restricted egress (opt-in)
