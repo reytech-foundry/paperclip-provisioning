@@ -1,5 +1,6 @@
 ---
 - name: Import the optional company repository when enabled
+  when: company_import_enabled | bool
   block:
     - name: Require an explicit repository URL when company import is enabled
       ansible.builtin.assert:
@@ -20,4 +21,3 @@
       become: true
       become_user: "{{ paperclip_user | default('paperclip') }}"
       no_log: true
-  when: company_import_enabled | bool

@@ -1,5 +1,8 @@
 ---
 - name: Configure restricted egress when explicitly enabled
+  when:
+    - restricted_egress_enabled | default(false) | bool
+    - (podman_network_mode | default('none')) == 'restricted_egress'
   block:
     - name: Validate restricted egress host and helper facts
       ansible.builtin.assert:
@@ -261,7 +264,3 @@
         enabled: false
         state: stopped
       changed_when: false
-
-  when:
-    - restricted_egress_enabled | default(false) | bool
-    - (podman_network_mode | default('none')) == 'restricted_egress'
