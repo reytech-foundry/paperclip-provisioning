@@ -74,15 +74,16 @@ authenticity, audiences, scopes, namespace permissions and assigned realm
 roles; real token acquisition and `private_key_jwt` flow; and the real
 gateway's `exp+1s` rejection.
 
-Host-free checks also cover the generic configuration contracts: convention
-based credential resolution and inventory-only model/provider addition;
-multi-alias grants and `default_access`; per-alias helper authorization;
-structure-only export/import validation and operator-chosen company name;
-skill-library count/attachment checks; declarative instruction-marker
-verification including the every-agent shared ripwire directive; review/write
-identity and policy verification; pinned runtime tool manifest/version
-verification and the manifest-driven promotion pipeline. For the full
-synthetic/MCP and fresh-host qualification (including wrong-realm, wrong-role,
-unknown-tool, role addition/revocation and denial before any MCP backend call),
-follow the separate qualification procedure with exact candidate references and
-redacted evidence.
+The generic configuration contract implementations are landing separately and
+are expected to extend host-free checks to cover: convention based credential
+resolution and inventory-only model/provider addition; multi-alias grants and
+`default_access`; per-alias helper authorization; structure-only export/import
+validation and operator-chosen company name; skill-library count/attachment
+checks; declarative instruction-marker verification including the every-agent
+shared ripwire directive; review/write identity and policy verification; pinned
+runtime tool manifest/version verification and the manifest-driven promotion
+pipeline. Confirm this coverage in the final consistency pass before merge. For
+the full synthetic/MCP and fresh-host qualification (including wrong-realm,
+wrong-role, unknown-tool, role addition/revocation and denial before any MCP
+backend call), follow the separate qualification procedure with exact candidate
+references and redacted evidence.

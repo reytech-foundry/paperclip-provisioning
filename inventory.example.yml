@@ -183,7 +183,7 @@ all:
     # END keycloak_realms example
 
     # --- Opt-in model access identity contract ---------------------------
-    # Disabled by default; leave `enabled: false` to preserve v1.1.4
+    # Disabled by default; leave `enabled: false` for feature-off
     # behavior. When enabled, each declared per-agent client receives the
     # optional llm.infer scope and the generated default grant. Specialized
     # model aliases require one explicit model_grants entry binding realm +

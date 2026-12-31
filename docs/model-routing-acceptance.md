@@ -5,9 +5,10 @@ Expected checks and how to classify failures. Prerequisites are in
 contract shape and invented placeholder examples are in
 [model-routing-registry.yml](model-routing-registry.yml).
 
-All fixtures and examples use invented aliases, providers, roles, agents and
-credential names. No real tenant host, domain, agent, company or secret appears
-in public test fixtures or evidence.
+The documentation and examples updated by this contract use invented aliases,
+providers, roles, agents, hosts, domains, companies and credential names. No
+real tenant host, domain, agent, company or secret appears in the documentation
+changed here.
 
 ## Acceptance checks
 

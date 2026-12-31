@@ -36,9 +36,10 @@ All tenant-specific model configuration lives in `inventory.yml`:
   MCP target `token_env` values by vault convention; vault values stay in
   `vault.yml` only.
 
-No provider names, alias names, role names, agent names or credential names
-are hardcoded in role defaults, playbooks, templates or example files. Adding
-a model or provider edits only `inventory.yml` and `vault.yml`.
+No real or tenant provider, alias, role, agent or credential names are
+hardcoded in role defaults, playbooks or templates; examples intentionally use
+invented placeholders. Adding a model or provider edits only `inventory.yml`
+and `vault.yml`.
 
 ### Convention-based credential resolution
 
