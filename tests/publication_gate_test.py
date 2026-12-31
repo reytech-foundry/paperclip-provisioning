@@ -159,6 +159,49 @@ class PublicationGateTest(unittest.TestCase):
         self.assertIn("tenant-denylist", self.output(result))
         self.assertNotIn(tenant, self.output(result))
 
+    def test_denylist_term_in_path_is_redacted_from_output(self):
+        base = self.commit("chore: base", {"README.md": "# Example\n"})
+        tenant = invented_tenant()
+        head = self.commit(
+            "docs: add nested notes",
+            {f"docs/{tenant}/notes.md": "clean placeholder\n"},
+        )
+        result = self.run_gate(base, head, tenant)
+        self.assertEqual(result.returncode, 1, self.output(result))
+        text = self.output(result)
+        self.assertIn("tenant-denylist", text)
+        self.assertIn("path-sha256:", text)
+        self.assertNotIn(tenant, text)
+
+    def test_secret_in_path_fails_without_echoing_value(self):
+        base = self.commit("chore: base", {"README.md": "# Example\n"})
+        token = fake_github_token()
+        head = self.commit(
+            "docs: add file with unusual name",
+            {f"docs/{token}.txt": "clean placeholder\n"},
+        )
+        result = self.run_gate(base, head, invented_marker())
+        self.assertEqual(result.returncode, 1, self.output(result))
+        text = self.output(result)
+        self.assertIn("github-token", text)
+        self.assertIn("path-sha256:", text)
+        self.assertNotIn(token, text)
+
+    def test_merge_commit_does_not_scan_already_merged_base_content(self):
+        root = self.commit("chore: base", {"README.md": "# Example\n"})
+        self.git("checkout", "-q", "-b", "feature")
+        self.commit("docs: clean feature note", {"docs/notes.md": "clean placeholder\n"})
+        self.git("checkout", "-q", "main")
+        token = fake_github_token()
+        base = self.commit("chore: legacy base content", {"legacy.txt": f"{token}\n"})
+        self.git("checkout", "-q", "feature")
+        self.git("merge", "--no-ff", "-m", "Merge main into feature", "main")
+        head = self.git("rev-parse", "HEAD")
+        self.assertNotEqual(root, base)
+        result = self.run_gate(base, head, invented_marker())
+        self.assertEqual(result.returncode, 0, self.output(result))
+        self.assertIn("publication_gate=pass", self.output(result))
+
 
 if __name__ == "__main__":
     unittest.main()

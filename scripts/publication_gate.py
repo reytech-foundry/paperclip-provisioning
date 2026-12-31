@@ -8,6 +8,7 @@ touched by this tool.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import subprocess
@@ -122,13 +123,24 @@ def scan_text(location, text, deny_entries):
     return findings
 
 
-def scan_path(path, deny_entries):
-    findings = [(path, rule_id) for rule_id, pattern in PATH_RULES if pattern.search(path)]
+def path_has_denylist(path, deny_entries):
     folded = path.casefold()
-    for entry in deny_entries:
-        if entry in folded:
-            findings.append((path, "tenant-denylist"))
-            break
+    return any(entry in folded for entry in deny_entries)
+
+
+def safe_location(path, deny_entries):
+    if path_has_denylist(path, deny_entries) or any(pattern.search(path) for _, pattern in SECRET_RULES):
+        digest = hashlib.sha256(path.encode("utf-8", errors="replace")).hexdigest()[:16]
+        return f"path-sha256:{digest}"
+    return path
+
+
+def scan_path(path, deny_entries):
+    location = safe_location(path, deny_entries)
+    findings = [(location, rule_id) for rule_id, pattern in SECRET_RULES if pattern.search(path)]
+    findings.extend((location, rule_id) for rule_id, pattern in PATH_RULES if pattern.search(path))
+    if path_has_denylist(path, deny_entries):
+        findings.append((location, "tenant-denylist"))
     return findings
 
 
@@ -197,6 +209,7 @@ def parse_name_status(text):
 
 
 def scan_touched_file(git, head_sha, path, deny_entries, findings):
+    location = safe_location(path, deny_entries)
     findings.extend(scan_path(path, deny_entries))
     listing = git.run("ls-tree", "-z", head_sha, "--", path)
     entries = [entry for entry in listing.split("\0") if entry]
@@ -208,19 +221,19 @@ def scan_touched_file(git, head_sha, path, deny_entries, findings):
         raise GateConfigError("cannot parse touched file metadata")
     mode, obj_type, obj_hash = parts
     if mode == "120000":
-        findings.append((path, "symlink"))
+        findings.append((location, "symlink"))
         return
     if obj_type == "commit":
-        findings.append((path, "submodule"))
+        findings.append((location, "submodule"))
         return
     if obj_type != "blob":
-        findings.append((path, "unexpected-file-type"))
+        findings.append((location, "unexpected-file-type"))
         return
     blob = git.run("cat-file", "blob", obj_hash, binary=True)
     if len(blob) > MAX_FILE_BYTES:
-        findings.append((path, "oversized-file"))
+        findings.append((location, "oversized-file"))
         return
-    findings.extend(scan_text(path, blob.decode("utf-8", errors="replace"), deny_entries))
+    findings.extend(scan_text(location, blob.decode("utf-8", errors="replace"), deny_entries))
 
 
 def run_gate(root, base, head, environ):
@@ -231,7 +244,7 @@ def run_gate(root, base, head, environ):
     merge_base = git.merge_base(base_sha, head_sha)
 
     findings = []
-    commits = [c for c in git.run("rev-list", "--reverse", f"{merge_base}..{head_sha}").split() if c]
+    commits = [c for c in git.run("rev-list", "--reverse", "--no-merges", f"{merge_base}..{head_sha}").split() if c]
     for sha in commits:
         message = git.run("show", "-s", "--format=%B", sha)
         findings.extend(scan_text(f"commit {sha[:12]}", message, deny_entries))
@@ -250,7 +263,8 @@ def run_gate(root, base, head, environ):
         )
         for path, lineno, line in parse_added_lines(diff):
             if path:
-                findings.extend(scan_line(f"{path}:{lineno}", line, deny_entries))
+                location = safe_location(path, deny_entries)
+                findings.extend(scan_line(f"{location}:{lineno}", line, deny_entries))
 
     net_diff = git.run(
         "diff",
@@ -263,7 +277,8 @@ def run_gate(root, base, head, environ):
     )
     for path, lineno, line in parse_added_lines(net_diff):
         if path:
-            findings.extend(scan_line(f"{path}:{lineno}", line, deny_entries))
+            location = safe_location(path, deny_entries)
+            findings.extend(scan_line(f"{location}:{lineno}", line, deny_entries))
 
     name_status = git.run(
         "diff",
