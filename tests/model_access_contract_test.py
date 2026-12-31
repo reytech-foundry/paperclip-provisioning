@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import threading
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -30,6 +31,10 @@ VERIFY = load_module("model_access_verify_profile_a", "scripts/verify_profile_a.
 CLAIMS = load_module(
     "model_access_service_account_claims",
     "roles/podman_environment/files/configure_service_account_claims.py",
+)
+RECONCILE_SCOPE = load_module(
+    "model_access_reconcile_llm_scope",
+    "roles/podman_environment/files/reconcile_llm_scope.py",
 )
 FIXTURE = ROOT / "tests/fixtures/model_access/llm-token-profiles.json"
 
@@ -326,6 +331,13 @@ def test_keycloak_task_wiring_for_scope_and_mapper_placement():
     optional_expr = client_module["optional_client_scopes"]
     assert "item.target_def.scope" in str(optional_expr) and "llm.infer" in str(optional_expr)
     assert "keycloak_realms_model.llm.enabled" in str(optional_expr)
+    reconcile_task = by_name["Remove stale llm.infer optional client scope attachments when model access is disabled"]
+    assert "reconcile_llm_scope.py" in reconcile_task["ansible.builtin.script"]["cmd"]
+    assert "changed=1" in reconcile_task["changed_when"]
+    reconcile_when = reconcile_task["when"] if isinstance(reconcile_task["when"], list) else [reconcile_task["when"]]
+    assert any("llm.enabled" in str(entry) for entry in reconcile_when)
+    assert any("ansible_check_mode" in str(entry) for entry in reconcile_when)
+
     disabled_helper = load_module("model_access_disabled_helper", "tests/disabled_features_test.py")
     item = {"target_def": {"scope": "target:echo"}}
     disabled_rendered = yaml.safe_load(
@@ -524,6 +536,151 @@ def test_fresh_realm_user_profile_provisioning_uses_supported_api():
 
 
 
+def test_feature_off_reconcile_removes_stale_llm_scope_attachment():
+    state = {
+        "scopes": {
+            ("paperclip", "client-a"): [
+                {"id": "scope-llm-a", "name": "llm.infer"},
+                {"id": "scope-target-a", "name": "target:echo"},
+            ],
+            ("research", "client-b"): [
+                {"id": "scope-llm-b", "name": "llm.infer"},
+                {"id": "scope-target-b", "name": "target:echo-research"},
+            ],
+        },
+        "deletes": [],
+        "token_posts": 0,
+        "scope_gets": 0,
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def _send(self, status, payload=None):
+            body = b"" if payload is None else json.dumps(payload).encode()
+            self.send_response(status)
+            if payload is not None:
+                self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if body:
+                self.wfile.write(body)
+
+        def do_POST(self):
+            if self.path == "/realms/master/protocol/openid-connect/token":
+                length = int(self.headers.get("Content-Length") or 0)
+                self.rfile.read(length)
+                state["token_posts"] += 1
+                self._send(200, {"access_token": "test-admin-token", "expires_in": 60})
+            else:
+                self._send(404)
+
+        def do_GET(self):
+            assert self.headers.get("Authorization") == "Bearer test-admin-token"
+            parsed = urllib.parse.urlparse(self.path)
+            path = parsed.path
+            query = urllib.parse.parse_qs(parsed.query)
+            if path == "/admin/realms/paperclip/clients":
+                assert query.get("clientId") == ["pc-agent-alpha1"]
+                self._send(200, [{"id": "client-a", "clientId": "pc-agent-alpha1"}])
+            elif path == "/admin/realms/research/clients":
+                assert query.get("clientId") == ["pc-agent-beta1"]
+                self._send(200, [{"id": "client-b", "clientId": "pc-agent-beta1"}])
+            elif path == "/admin/realms/paperclip/clients/client-a/optional-client-scopes":
+                state["scope_gets"] += 1
+                self._send(200, state["scopes"][("paperclip", "client-a")])
+            elif path == "/admin/realms/research/clients/client-b/optional-client-scopes":
+                state["scope_gets"] += 1
+                self._send(200, state["scopes"][("research", "client-b")])
+            else:
+                self._send(404)
+
+        def do_DELETE(self):
+            assert self.headers.get("Authorization") == "Bearer test-admin-token"
+            path = urllib.parse.urlparse(self.path).path
+            for (realm, uuid), scopes in state["scopes"].items():
+                prefix = f"/admin/realms/{realm}/clients/{uuid}/optional-client-scopes/"
+                if path.startswith(prefix):
+                    scope_id = path[len(prefix):]
+                    remaining = [s for s in scopes if s["id"] != scope_id]
+                    if len(remaining) == len(scopes):
+                        self._send(404)
+                        return
+                    state["scopes"][(realm, uuid)] = remaining
+                    state["deletes"].append((realm, uuid, scope_id))
+                    self._send(204)
+                    return
+            self._send(404)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        def model(enabled):
+            return {
+                "llm": {"enabled": enabled},
+                "agents": [
+                    {
+                        "agent_id": "alpha1",
+                        "realm": "paperclip",
+                        "target": "echo",
+                        "permissions": ["echo.read"],
+                        "identity": {"client_id_prefix": "pc-agent-"},
+                    },
+                    {
+                        "agent_id": "beta1",
+                        "realm": "research",
+                        "target": "echo",
+                        "permissions": ["echo.read"],
+                        "identity": {"client_id_prefix": "pc-agent-"},
+                    },
+                ],
+            }
+
+        def run(enabled):
+            payload = base64.b64encode(json.dumps(model(enabled)).encode()).decode()
+            cmd = [
+                sys.executable,
+                str(ROOT / "roles/podman_environment/files/reconcile_llm_scope.py"),
+                "--base-url", f"http://127.0.0.1:{server.server_address[1]}",
+                "--admin-user", "admin",
+                "--model-b64", payload,
+            ]
+            env = {**os.environ, "KEYCLOAK_ADMIN_PASSWORD": "super-secret-password"}
+            return subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=30)
+
+        first = run(False)
+        assert first.returncode == 0, first.stderr
+        assert first.stdout == "llm_scope_reconcile=ok changed=1\n"
+        assert "super-secret-password" not in first.stdout + first.stderr
+        assert "test-admin-token" not in first.stdout + first.stderr
+        assert state["deletes"] == [
+            ("paperclip", "client-a", "scope-llm-a"),
+            ("research", "client-b", "scope-llm-b"),
+        ]
+        assert state["scopes"][("paperclip", "client-a")] == [
+            {"id": "scope-target-a", "name": "target:echo"}
+        ]
+        assert state["scopes"][("research", "client-b")] == [
+            {"id": "scope-target-b", "name": "target:echo-research"}
+        ]
+
+        second = run(False)
+        assert second.returncode == 0, second.stderr
+        assert second.stdout == "llm_scope_reconcile=ok changed=0\n"
+        assert len(state["deletes"]) == 2
+
+        token_posts = state["token_posts"]
+        enabled = run(True)
+        assert enabled.returncode == 0, enabled.stderr
+        assert enabled.stdout == "llm_scope_reconcile=ok changed=0\n"
+        assert state["token_posts"] == token_posts
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_llm_token_validator_fixtures_and_combined_scope_rejection():
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
     now = fixture["now"]
@@ -642,6 +799,11 @@ def main():
     test_keycloak_task_wiring_for_scope_and_mapper_placement()
     test_service_account_namespace_attribute_is_dynamic_and_idempotent()
     test_fresh_realm_user_profile_provisioning_uses_supported_api()
+    assert RECONCILE_SCOPE.stale_llm_scope_ids([
+        {"id": "a", "name": "llm.infer"},
+        {"id": "b", "name": "target:echo"},
+    ]) == ["a"]
+    test_feature_off_reconcile_removes_stale_llm_scope_attachment()
     test_llm_token_validator_fixtures_and_combined_scope_rejection()
     test_identity_docs_and_glossary_contract()
     print("model_access_contract_tests=pass")
