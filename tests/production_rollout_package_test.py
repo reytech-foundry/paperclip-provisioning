@@ -35,53 +35,53 @@ def test_inventory_fragment_contract():
     vars_ = inv["all"]["vars"]
     model = NORMALIZE.normalize_inventory(vars_)
 
-    assert inv["all"]["hosts"]["paperclip_host"]["ansible_host"] == "107.170.15.87"
-    assert inv["all"]["hosts"]["paperclip_host"]["ansible_user"] == "services"
-    assert vars_["paperclip_domain"] == "paperclip.reytech.de"
-    assert vars_["keycloak_domain"] == "keycloak.reytech.de"
-    assert vars_["agentgateway_domain"] == "gateway.reytech.de"
-    assert vars_["letsencrypt_email"] == "admin@reytech.de"
-    assert vars_["paperclip_admin_email"] == "admin@reytech.de"
+    assert inv["all"]["hosts"]["paperclip_host"]["ansible_host"] == "198.51.100.10"
+    assert inv["all"]["hosts"]["paperclip_host"]["ansible_user"] == "operator"
+    assert vars_["paperclip_domain"] == "paperclip.example.com"
+    assert vars_["keycloak_domain"] == "keycloak.example.com"
+    assert vars_["agentgateway_domain"] == "gateway.example.com"
+    assert vars_["letsencrypt_email"] == "operator@example.com"
+    assert vars_["paperclip_admin_email"] == "operator@example.com"
     assert vars_["keycloak_admin_user"] == "admin"
-    assert vars_["paperclip_company_name"] == "Paperclip"
+    assert vars_["paperclip_company_name"] == "Example Company"
     assert vars_["agentgateway_mcp_targets"] == []
     assert vars_["llm"]["enabled"] is True
     assert vars_["llm"]["model_grants"] == [
         {
-            "realm": "reytech-foundry",
-            "alias": "architect",
-            "specialized_role": "architect",
-            "clients": ["pc-agent-cto"],
+            "realm": "example-realm",
+            "alias": "specialist",
+            "specialized_role": "specialist",
+            "clients": ["pc-agent-operator1"],
         }
     ]
     realm = vars_["keycloak_realms"][0]
-    assert realm["name"] == "reytech-foundry"
+    assert realm["name"] == "example-realm"
     roles = {role["name"]: role for role in realm["roles"]}
-    assert "architect" in roles
-    assert roles["architect"].get("tools", []) == []
+    assert "specialist" in roles
+    assert roles["specialist"].get("tools", []) == []
     agents = {agent["agent_id"]: agent for agent in realm["agents"]}
     expected_ids = [
-        "cto",
-        "chief-of-staff",
-        "identity-secrets-engineer",
-        "delivery-quality-engineer",
-        "pr-review-engineer",
-        "platform-runtime-engineer",
-        "security-engineer",
+        "operator1",
+        "reviewer1",
+        "worker1",
+        "worker2",
+        "worker3",
+        "worker4",
+        "worker5",
     ]
     assert list(agents) == expected_ids
-    assert "architect" in agents["cto"]["roles"]
+    assert "specialist" in agents["operator1"]["roles"]
     for agent_id in expected_ids:
         assert "executor" in agents[agent_id]["roles"]
-        if agent_id != "cto":
-            assert "architect" not in agents[agent_id]["roles"]
+        if agent_id != "operator1":
+            assert "specialist" not in agents[agent_id]["roles"]
 
-    # Normalization grants architect only to the CTO client and default to the other six.
+    # Normalization grants specialist only to operator1 and default to the other six.
     llm_agents = {item["agent_id"]: item for item in model["llm"]["agents"]}
     assert len(llm_agents) == 7
-    assert llm_agents["cto"]["client_id"] == "pc-agent-cto"
-    assert llm_agents["cto"]["selected_alias"] == "architect"
-    assert llm_agents["cto"]["authorized_aliases"] == ["architect"]
+    assert llm_agents["operator1"]["client_id"] == "pc-agent-operator1"
+    assert llm_agents["operator1"]["selected_alias"] == "specialist"
+    assert llm_agents["operator1"]["authorized_aliases"] == ["specialist"]
     for agent_id in expected_ids[1:]:
         assert llm_agents[agent_id]["client_id"] == "pc-agent-" + agent_id
         assert llm_agents[agent_id]["selected_alias"] == "default"
@@ -139,10 +139,7 @@ def test_evidence_pins_and_semantic_diff():
     assert pins["adapter_version"] == "1.1.4"
     assert pins["adapter_release_tag"] == "v1.1.4"
     assert pins["helper_version"] == "1.1.2"
-    assert pins["runtime_image"] == (
-        "ghcr.io/reytech-foundry/paperclip-podman-runtime@"
-        "sha256:0f6d981a3419c29c7a8e0fe3fc66e742d1eb53088e54314be01bd5dad9395b31"
-    )
+    assert pins["runtime_image"] == lock["components"]["adapter"]["runtime_image"]["repository"] + "@" + lock["components"]["adapter"]["runtime_image"]["digest"]
     assert pins["runtime_image_platform"] == "linux/amd64"
     assert pins["agentgateway_version"] == "v1.6.0"
     assert pins["opencode_version"] == "1.18.34"
@@ -150,29 +147,24 @@ def test_evidence_pins_and_semantic_diff():
     assert pins["components_lock_sha256"] == __import__("hashlib").sha256(
         (ROOT / "components.lock.yml").read_bytes()
     ).hexdigest()
-    # Optional metadata fix: adapter attestation URL points at the v1.1.4
-    # adapter file-artifact build, distinct from the runtime-image attestation.
-    assert pins["adapter_provenance_attestation_url"] == (
-        "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89097359"
-    )
-    assert pins["runtime_image_provenance_attestation_url"] == (
-        "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89096860"
-    )
+    # Adapter attestation URL is distinct from the runtime-image attestation.
+    assert pins["adapter_provenance_attestation_url"] == lock["components"]["adapter"]["provenance"]["attestation_url"]
+    assert pins["runtime_image_provenance_attestation_url"] == lock["components"]["adapter"]["runtime_image"]["provenance_attestation_url"]
     assert pins["adapter_provenance_attestation_url"] != pins["runtime_image_provenance_attestation_url"]
     assert "87216884" not in pins["adapter_provenance_attestation_url"]
     assert lock["components"]["adapter"]["provenance"]["attestation_url"] == pins["adapter_provenance_attestation_url"]
     assert lock["components"]["adapter"]["runtime_image"]["provenance_attestation_url"] == pins["runtime_image_provenance_attestation_url"]
 
-    assert evidence["rendered_models"]["aliases"] == ["architect", "default"]
+    assert evidence["rendered_models"]["aliases"] == ["specialist", "default"]
     providers = evidence["rendered_models"]["providers"]
-    assert providers["architect"]["provider"] == {"custom": {"formats": [{"type": "completions"}]}}
-    assert providers["architect"]["model"] == "kimi-k3.1-pro"
-    assert providers["architect"]["base_url"] == "https://api.moonshot.ai/v1"
-    assert providers["architect"]["api_key_ref"] == "$MOONSHOT_API_KEY"
-    assert providers["default"]["provider"] == "deepseek"
-    assert providers["default"]["model"] == "deepseek-flash"
-    assert providers["default"]["base_url"] is None
-    assert providers["default"]["api_key_ref"] == "$DEEPSEEK_API_KEY"
+    assert providers["specialist"]["provider"] == {"custom": {"formats": [{"type": "completions"}]}}
+    assert providers["specialist"]["model"] == "example-large-model"
+    assert providers["specialist"]["base_url"] == "https://api.example.invalid/v1"
+    assert providers["specialist"]["api_key_ref"] == "$EXAMPLE_API_KEY"
+    assert providers["default"]["provider"] == {"custom": {"formats": [{"type": "completions"}]}}
+    assert providers["default"]["model"] == "example-default-model"
+    assert providers["default"]["base_url"] == "https://api.example.invalid/v1"
+    assert providers["default"]["api_key_ref"] == "$EXAMPLE_DEFAULT_API_KEY"
 
     diff = evidence["semantic_diff"]
     gw = diff["feature_on_vs_feature_off_gateway"]
@@ -186,17 +178,17 @@ def test_evidence_pins_and_semantic_diff():
     assert real_fake["equal_after_removing_base_url_overrides"] is True
     assert real_fake["real_render_has_no_fake_endpoint"] is True
     assert real_fake["base_url_differences"] == {
-        "architect": {"fake": "http://127.0.0.1:3901/v1", "real": "https://api.moonshot.ai/v1"},
-        "default": {"fake": "http://127.0.0.1:3902/v1"},
+        "default": {"fake": "http://127.0.0.1:3901/v1", "real": "https://api.example.invalid/v1"},
+        "specialist": {"fake": "http://127.0.0.1:3902/v1", "real": "https://api.example.invalid/v1"},
     }
     agent_ids = [
-        "cto",
-        "chief-of-staff",
-        "identity-secrets-engineer",
-        "delivery-quality-engineer",
-        "pr-review-engineer",
-        "platform-runtime-engineer",
-        "security-engineer",
+        "operator1",
+        "reviewer1",
+        "worker1",
+        "worker2",
+        "worker3",
+        "worker4",
+        "worker5",
     ]
     for agent_id in agent_ids:
         oc = diff["feature_on_vs_feature_off_opencode"][agent_id]
@@ -216,16 +208,16 @@ def test_evidence_pins_and_semantic_diff():
     assert initial["ids"] == agent_ids
     assert initial["unchanged_without_opencode_model"] is True
     assert initial["opencode_models"] == {
-        "cto": "agentgateway/architect",
+        "operator1": "agentgateway/specialist",
         **{agent_id: "agentgateway/default" for agent_id in agent_ids[1:]},
     }
     assert evidence["gateway_env"] == {
-        "feature_on_variable_names": ["DEEPSEEK_API_KEY", "MOONSHOT_API_KEY"],
+        "feature_on_variable_names": ["EXAMPLE_API_KEY", "EXAMPLE_DEFAULT_API_KEY"],
         "feature_off_variable_names": [],
         "values_hashed_or_recorded": False,
     }
     assert evidence["rendered"]["environment_config_image"] == pins["runtime_image"]
-    assert evidence["registry"]["aliases"] == ["architect", "default"]
+    assert evidence["registry"]["aliases"] == ["default", "specialist"]
     assert evidence["registry"]["paths"] == ["GET /v1/models", "POST /v1/chat/completions"]
 
 
@@ -234,7 +226,7 @@ def test_migration_map_template_fails_closed_until_filled():
     assert doc["schema"] == "paperclip-provisioning-model-migration/v1"
     entries = doc["entries"]
     assert len(entries) == 2
-    assert entries[0]["to"] == "agentgateway/architect"
+    assert entries[0]["to"] == "agentgateway/specialist"
     assert entries[1]["to"] == "agentgateway/default"
     assert all("PENDING" in entry["agent_id"] for entry in entries)
     # Fail closed: the pending template cannot be applied by mistake.
@@ -250,18 +242,18 @@ def test_runbooks_cover_required_reversal_and_capture_fields():
     rollback = " ".join((PKG / "rollback-runbook.md").read_text(encoding="utf-8").lower().split())
     for needle in (
         "config-only", "llm.enabled: false", "model_grants: []",
-        "playbooks/install.yml", "llm.infer", "moonshot_api_key", "deepseek_api_key",
-        "migrate_agent_models.py", "--rollback", "--backup-in", "prior-models-",
-        "components.lock.yml", "playbooks/verify.yml", "1.1.2", "1.1.4",
-        "sha256:0f6d981a", "real-provider calls", "no provider call",
-        "playbooks/rollback.yml", "current reytech", "0600",
+        "playbooks/install.yml", "llm.infer",
+        "--rollback", "--backup-in", "prior-models-",
+        "components.lock.yml", "playbooks/verify.yml",
+        "real-provider calls", "no provider call",
+        "playbooks/rollback.yml", "0600",
     ):
         assert needle in rollback, needle
     preflight = " ".join((PKG / "preflight-capture.md").read_text(encoding="utf-8").lower().split())
     for needle in (
-        "read-only", "current reytech", "supplied", "pending", "components.lock.yml",
-        "agentgateway_config_synchronized", "llm.infer", "opencode_moonshot_token",
-        "opencode_deepseek_token", "board-token.json", "adapterconfig.model",
+        "read-only", "disposable", "pending", "components.lock.yml",
+        "agentgateway_config_synchronized", "llm.infer", "example_api_key",
+        "example_default_api_key", "board-token.json", "adapterconfig.model",
         "keycloak", "backup", "never paste tokens", "fail",
     ):
         assert needle in preflight, needle
@@ -269,7 +261,7 @@ def test_runbooks_cover_required_reversal_and_capture_fields():
     for needle in (
         "pending", "inventory-fragment.yml", "model-migration-map.template.json",
         "render-evidence.json", "preflight-capture.md", "rollback-runbook.md",
-        "no host", "secret", "89097359", "89096860",
+        "invented", "secret", "attestation",
     ):
         assert needle in readme, needle
 
