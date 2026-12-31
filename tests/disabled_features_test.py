@@ -531,19 +531,49 @@ def main():
     assert "host_opencode=absent" in pe_tasks_text and "host_opendesign=absent" in pe_tasks_text
     assert "no host OpenCode" in pe_tasks_text.lower() or "host OpenCode" in pe_tasks_text
 
-    # 6. Company import disabled by default; guard precedes clone.
+    # 6. Company import disabled by default; supported ansible-core 2.16 guard.
     ci_defaults = load_yaml(ROOT / "roles/company_import/defaults/main.yml")
     assert ci_defaults["company_import_enabled"] is False
     assert ci_defaults["company_import_repo_url"] == ""
     ci_tasks = load_yaml(ROOT / "roles/company_import/tasks/main.yml")
-    first = ci_tasks[0]
-    assert first["name"] == "Do nothing when company import is disabled (default)"
-    assert first.get("ansible.builtin.meta") == "end_role" or first.get("meta") == "end_role"
-    assert "not (company_import_enabled | bool)" in when_text(first)
-    assert_idx = next(i for i, t in enumerate(ci_tasks) if t.get("name") == "Require an explicit repository URL when company import is enabled")
-    clone_idx = next(i for i, t in enumerate(ci_tasks) if t.get("name") == "Clone the optional company repository")
+
+    def flatten_tasks(tasks, inherited_when=""):
+        flattened = []
+        for task in tasks:
+            if not isinstance(task, dict):
+                continue
+            own_when = when_text(task)
+            combined = " && ".join(part for part in (inherited_when, own_when) if part)
+            if "block" in task:
+                flattened.extend(flatten_tasks(task["block"], combined))
+            else:
+                flattened.append((task, combined))
+        return flattened
+
+    flat = flatten_tasks(ci_tasks)
+    names = [task.get("name") for task, _ in flat]
+    for task, effective_when in flat:
+        meta_value = task.get("ansible.builtin.meta", task.get("meta"))
+        assert meta_value != "end_role", "meta: end_role is unsupported on ansible-core 2.16.3"
+        assert "company_import_enabled | bool" in effective_when, task.get("name")
+    assert_idx = next(
+        i for i, (task, _) in enumerate(flat)
+        if task.get("name") == "Require an explicit repository URL when company import is enabled"
+    )
+    clone_idx = next(
+        i for i, (task, _) in enumerate(flat)
+        if task.get("name") == "Clone the optional company repository"
+    )
     assert assert_idx < clone_idx
-    assert "git" in str(ci_tasks[clone_idx])
+    assert "git" in str(flat[clone_idx][0])
+    assert "Do nothing when company import is disabled (default)" not in names
+    for path in (ROOT / "playbooks").rglob("*.yml"):
+        doc = load_yaml(path)
+        for play in doc or []:
+            for task in (play or {}).get("tasks", []) + (play or {}).get("pre_tasks", []) + (play or {}).get("post_tasks", []):
+                if isinstance(task, dict):
+                    meta_value = task.get("ansible.builtin.meta", task.get("meta"))
+                    assert meta_value != "end_role", path
 
     # 7. No host OpenCode/OpenDesign installation paths in public roles/playbooks.
     for bad in ("roles/opencode", "roles/opendesign"):

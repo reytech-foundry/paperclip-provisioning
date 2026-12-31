@@ -49,6 +49,15 @@ fi
 $ANSIBLE -i inventory.example.yml $vault_args --syntax-check playbooks/install.yml
 $ANSIBLE -i inventory.example.yml $vault_args --syntax-check playbooks/verify.yml
 $ANSIBLE -i inventory.example.yml $vault_args --syntax-check playbooks/rollback.yml
+cat > "$tmp/company-import-disabled.yml" <<'EOF'
+- hosts: localhost
+  gather_facts: false
+  vars:
+    company_import_enabled: false
+  roles:
+    - company_import
+EOF
+$ANSIBLE -i 'localhost,' -c local "$tmp/company-import-disabled.yml"
 if [ "$created_vault" = 1 ]; then rm -f vault.yml; created_vault=0; fi
 if [ "$moved_vault" = 1 ]; then mv "$tmp/operator-vault.yml" vault.yml; moved_vault=0; fi
 # lock validation and tamper checks
@@ -122,6 +131,7 @@ $PYTHON tests/model_access_contract_test.py
 $PYTHON tests/model_enrollment_test.py
 $PYTHON tests/model_routing_extension_test.py
 $PYTHON tests/model_routing_qualification_test.py
+$PYTHON tests/model_canary_runner_test.py
 $PYTHON tests/production_rollout_package_test.py
 $PYTHON tests/agentgateway_llm_routing_test.py
 $PYTHON tests/agentgateway_trust_bundle_test.py
