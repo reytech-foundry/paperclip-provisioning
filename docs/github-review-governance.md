@@ -54,8 +54,12 @@ backend auth env names. Missing, empty or shared token values fail closed.
    contents write, workflow write, administration, or merge permission. For a
    classic token this means no `repo`/`public_repo` or other write scopes; prefer
    a GitHub App installation or fine-grained token with contents read and pull
-   request review permission only. GitHub does not let an identity approve its
-   own pull request, so review and write identities must be different accounts.
+   request review permission only. Classic token scopes cannot prove read-only
+   repository access, so the token check fails closed for a review identity that
+   only supplies classic scopes; supply repository collaborator permissions or
+   fine-grained capability evidence instead. GitHub does not let an identity
+   approve its own pull request, so review and write identities must be
+   different accounts.
 3. Grant each write identity contents write/pull-request write as needed, and
    no ability to approve pull requests. Keep its review approval tool absent
    from the inventory role.
@@ -69,6 +73,10 @@ backend auth env names. Missing, empty or shared token values fail closed.
    separation, binding, token or policy mismatch before changing the host.
 
 ## Verification commands
+
+The CLI reads the `github_review_governance` section from a flat section file
+or from an Ansible inventory at `all.vars.github_review_governance`. Pass
+`--section <name>` on any subcommand to select a different variable name.
 
 Offline inventory/contract checks (host-free):
 
@@ -102,7 +110,9 @@ protection document. It fails closed unless:
   for rulesets, `dismiss_stale_reviews` for branch protection);
 - the inventory review identity's login is listed as a required reviewer;
 - direct pushes are blocked (`enforcement: active` and no bypass actors for
-  rulesets; enforced administrators for branch protection).
+  rulesets; enforced administrators for branch protection);
+- a ruleset targets `branch` and its `conditions.ref_name` includes the
+  declared `branch` (exact ref, glob, or `~ALL`) and does not exclude it.
 
 Live token permission check where available: retrieve a read-only observation
 with `fetch_token_observation` (repository permissions map or classic OAuth
@@ -119,10 +129,21 @@ python3 roles/podman_environment/files/github_review_governance.py \
 Without `--require-live`, an API response that exposes no permission evidence
 is reported as `unavailable` rather than silently treated as a pass. With
 `--require-live`, missing or unavailable observations fail closed. Review
-identities pass only with read access and without push/admin/maintain
-permissions or write scopes; a write identity carrying merge/approval
-capability fails. Policy capture filenames are
-`<owner>__<repo>.json` under `--policy-dir`.
+identities pass only with positive read/review evidence: repository
+permissions with pull and without push/admin/maintain, or fine-grained
+capabilities with contents read and pull request review (write) permission,
+administration none and no merge/workflow write. Classic scopes alone cannot
+prove read-only repository access and fail closed. Write identities require
+positive repository write evidence (push permission or a repository write
+scope) and fail if they carry admin/delete scopes or merge/approval
+capability. Policy capture filenames are `<owner>__<repo>.json` under
+`--policy-dir`.
+
+`playbooks/verify.yml` asserts that every identity resolves to a distinct,
+non-empty vault token. When `github_review_governance_policy_dir` is supplied
+(optionally with `github_review_governance_token_observations` and
+`github_review_governance_require_live: true`), it runs the same `verify`
+command on the controller and fails closed on any policy or token mismatch.
 
 ## Residual GitHub plan limits
 

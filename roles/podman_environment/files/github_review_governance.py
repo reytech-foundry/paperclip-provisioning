@@ -11,6 +11,7 @@ from the inventory; nothing here hardcodes them.
 """
 import argparse
 import base64
+import fnmatch
 import json
 import os
 import re
@@ -28,6 +29,8 @@ REVIEW_CAPABILITIES = {"read", "approve"}
 WRITE_CAPABILITIES = {"read", "write", "commit", "push"}
 WRITE_SCOPES = {"repo", "public_repo", "write:org", "write:packages", "write:discussion", "delete_repo"}
 WRITE_SCOPE_PREFIXES = ("write:", "admin:", "delete_")
+ADMIN_SCOPE_PREFIXES = ("admin:", "delete_")
+REPO_WRITE_SCOPES = {"repo", "public_repo"}
 SECTION_KEYS = {"mcp_targets", "service_targets", "roles", "identities", "repositories"}
 MCP_TARGET_KEYS = {"name", "url", "kind", "header"}
 SERVICE_TARGET_KEYS = {"name", "mcp_target", "kind", "serviceAudience", "scope", "permissions"}
@@ -604,8 +607,12 @@ def verify_token_permissions(kind, observation):
 
     status is "pass", "fail" or "unavailable". Observations may carry a GitHub
     ``permissions`` collaborator map, classic OAuth ``scopes``, or explicit
-    ``capabilities``. Fail closed on contradictory or unknown shapes.
+    ``capabilities``. Fail closed on contradictory, insufficient or unknown
+    shapes: positive read/review evidence is required for review identities and
+    positive repository write evidence is required for write identities.
     """
+    if kind not in KINDS:
+        return "fail", [f"unknown identity kind {kind!r}"]
     if not isinstance(observation, dict):
         return "fail", ["observation must be a mapping"]
     status = observation.get("status")
@@ -616,48 +623,78 @@ def verify_token_permissions(kind, observation):
     capabilities = observation.get("capabilities")
     errors = []
     if isinstance(permissions, dict):
-        for key in ("push", "admin", "maintain"):
+        if kind == "review":
+            for key in ("push", "admin", "maintain"):
+                if permissions.get(key) is True:
+                    errors.append(f"token identity has {key} repository permission")
+            if permissions.get("pull") is not True:
+                errors.append("token identity lacks read (pull) repository permission")
+            return ("fail" if errors else "pass"), errors
+        for key in ("admin", "maintain"):
             if permissions.get(key) is True:
-                errors.append(f"token identity has {key} repository permission")
+                errors.append(f"write identity has {key} repository permission")
+        if permissions.get("push") is not True:
+            errors.append("write identity lacks push (write) repository permission")
         if permissions.get("pull") is not True:
-            errors.append("token identity lacks read (pull) repository permission")
+            errors.append("write identity lacks read (pull) repository permission")
         return ("fail" if errors else "pass"), errors
     if scopes is not None:
-        write_scopes = sorted(
+        admin_scopes = sorted(
             scope
             for scope in scopes
-            if scope in WRITE_SCOPES
-            or scope.startswith(WRITE_SCOPE_PREFIXES)
+            if scope in ADMIN_SCOPE_PREFIXES or scope.startswith(ADMIN_SCOPE_PREFIXES)
         )
-        if write_scopes:
-            errors.append("token has write scopes: " + ",".join(write_scopes))
+        if admin_scopes:
+            errors.append("token has administrative scopes: " + ",".join(admin_scopes))
         if kind == "review":
-            return ("fail" if errors else "pass"), errors
-        if kind == "write":
-            read_ok = bool(scopes) or observation.get("read_access") is True
-            if not read_ok:
-                errors.append("write token has no observable read scope")
-            return ("fail" if errors else "pass"), errors
-        return "fail", [f"unknown identity kind {kind!r}"]
+            write_scopes = sorted(
+                scope
+                for scope in scopes
+                if scope in WRITE_SCOPES or scope.startswith(WRITE_SCOPE_PREFIXES)
+            )
+            if write_scopes:
+                errors.append("token has write scopes: " + ",".join(write_scopes))
+            if not errors:
+                errors.append(
+                    "classic token scopes cannot prove read/review-only repository access; "
+                    "supply repository permissions or fine-grained capabilities evidence"
+                )
+            return "fail", errors
+        if not any(scope in REPO_WRITE_SCOPES for scope in scopes):
+            errors.append(
+                "write token lacks repository write scope (repo or public_repo)"
+            )
+        return ("fail" if errors else "pass"), errors
     if isinstance(capabilities, dict):
         if kind == "review":
-            for key in ("contents", "administration", "pull_requests_merge"):
+            contents = capabilities.get("contents")
+            if contents in ("write", "admin"):
+                errors.append(f"review token capability contents={contents!r} is not read-only")
+            elif contents != "read":
+                errors.append("review token lacks explicit read contents capability")
+            for key in ("administration", "pull_requests_merge", "workflows"):
                 value = capabilities.get(key)
                 if value in ("write", "admin"):
                     errors.append(f"review token capability {key}={value!r} is not read-only")
-            if capabilities.get("contents") not in ("read", "none"):
-                errors.append("review token lacks explicit read contents capability")
-            if capabilities.get("pull_requests") not in ("read", "write", None):
-                errors.append("review token pull_requests capability is invalid")
-            if capabilities.get("administration") not in (None, "none", "read"):
-                errors.append("review token has administration capability")
+                elif value not in (None, "none"):
+                    errors.append(f"review token capability {key}={value!r} is not 'none'")
+            if capabilities.get("pull_requests") != "write":
+                errors.append("review token lacks pull request review (write) capability")
             return ("fail" if errors else "pass"), errors
-        if capabilities.get("administration") in ("write", "admin"):
-            errors.append("write token has administration capability")
-        if capabilities.get("contents") not in ("write", "admin"):
+        contents = capabilities.get("contents")
+        if contents == "admin":
+            errors.append("write token capability contents='admin' is over-privileged")
+        elif contents != "write":
             errors.append("write token lacks contents write capability")
+        administration = capabilities.get("administration")
+        if administration in ("write", "admin"):
+            errors.append("write token has administration capability")
+        elif administration not in (None, "none"):
+            errors.append(f"write token administration capability {administration!r} is invalid")
         if capabilities.get("pull_requests_merge") in ("write", "admin"):
             errors.append("write token has merge/approval capability")
+        if capabilities.get("pull_requests") in ("admin", "approve"):
+            errors.append("write token has approval capability")
         return ("fail" if errors else "pass"), errors
     return "unavailable", ["token API returned no observable permissions or scopes"]
 
@@ -754,6 +791,41 @@ def evaluate_policy(requirement, document):
     required_count = requirement["required_approving_reviews"]
 
     if "rules" in document or "enforcement" in document or "bypass_actors" in document:
+        target = document.get("target")
+        if target != "branch":
+            errors.append(f"ruleset target is {target!r}, expected 'branch'")
+        branch = requirement["branch"]
+        branch_ref = branch if branch.startswith("refs/heads/") else "refs/heads/" + branch
+        conditions = document.get("conditions")
+        if not isinstance(conditions, dict):
+            errors.append("ruleset conditions must be a mapping")
+            ref_name = {}
+        else:
+            ref_name = conditions.get("ref_name")
+            if not isinstance(ref_name, dict):
+                errors.append("ruleset conditions.ref_name must be a mapping")
+                ref_name = {}
+        include = ref_name.get("include")
+        if not isinstance(include, list) or not include:
+            errors.append("ruleset conditions.ref_name.include must be a non-empty list")
+        else:
+            covered = any(
+                isinstance(pattern, str)
+                and (pattern == "~ALL" or fnmatch.fnmatchcase(branch_ref, pattern))
+                for pattern in include
+            )
+            if not covered:
+                errors.append(
+                    f"ruleset does not include required branch {branch_ref!r}"
+                )
+        exclude = ref_name.get("exclude")
+        if isinstance(exclude, list):
+            excluded = any(
+                isinstance(pattern, str) and fnmatch.fnmatchcase(branch_ref, pattern)
+                for pattern in exclude
+            )
+            if excluded:
+                errors.append(f"ruleset excludes required branch {branch_ref!r}")
         enforcement = document.get("enforcement")
         if enforcement != "active":
             errors.append(f"ruleset enforcement is {enforcement!r}, expected 'active'")
@@ -862,53 +934,60 @@ def _load_json_argument(path):
         return yaml.safe_load(text)
 
 
+def _select_inventory_section(raw, section_name):
+    if not isinstance(raw, dict):
+        raise ValueError("inventory must be a mapping")
+    if section_name in raw:
+        return raw[section_name]
+    all_group = raw.get("all")
+    if isinstance(all_group, dict):
+        variables = all_group.get("vars")
+        if isinstance(variables, dict) and section_name in variables:
+            return variables[section_name]
+    raise ValueError(f"inventory has no {section_name!r} section")
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
 
+    def add_inventory(parser_obj):
+        group = parser_obj.add_mutually_exclusive_group(required=True)
+        group.add_argument("--inventory")
+        group.add_argument("--inventory-b64")
+        parser_obj.add_argument("--section", default="github_review_governance")
+
     normalize = sub.add_parser("normalize")
-    group = normalize.add_mutually_exclusive_group(required=True)
-    group.add_argument("--inventory")
-    group.add_argument("--inventory-b64")
+    add_inventory(normalize)
 
     verify = sub.add_parser("verify")
-    vgroup = verify.add_mutually_exclusive_group(required=True)
-    vgroup.add_argument("--inventory")
-    vgroup.add_argument("--inventory-b64")
-    verify.add_argument("--section")
+    add_inventory(verify)
     verify.add_argument("--policy-dir")
     verify.add_argument("--token-observations")
     verify.add_argument("--require-live", action="store_true")
 
     probe = sub.add_parser("probe-token")
-    prgroup = probe.add_mutually_exclusive_group(required=True)
-    prgroup.add_argument("--inventory")
-    prgroup.add_argument("--inventory-b64")
+    add_inventory(probe)
     probe.add_argument("--identity", required=True)
     probe.add_argument("--base-url", default="https://api.github.com")
     probe.add_argument("--repository")
 
     policy = sub.add_parser("policy-check")
-    pgroup = policy.add_mutually_exclusive_group(required=True)
-    pgroup.add_argument("--inventory")
-    pgroup.add_argument("--inventory-b64")
+    add_inventory(policy)
     policy.add_argument("--requirement", required=True)
     policy.add_argument("--policy", required=True)
 
     args = parser.parse_args()
     try:
-        if args.command in ("normalize", "verify", "probe-token", "policy-check"):
-            if args.inventory_b64 is not None:
-                raw = json.loads(base64.b64decode(args.inventory_b64).decode("utf-8"))
-            else:
-                raw = _load_json_argument(args.inventory)
-            section_name = getattr(args, "section", None) or "github_review_governance"
-            section = raw.get(section_name, raw) if isinstance(raw, dict) else raw
-            model = normalize_inventory(section)
+        if args.inventory_b64 is not None:
+            raw = json.loads(base64.b64decode(args.inventory_b64).decode("utf-8"))
+        else:
+            raw = _load_json_argument(args.inventory)
+        section = _select_inventory_section(raw, args.section)
+        model = normalize_inventory(section)
     except Exception as exc:
         print(f"github_review_governance=fail reason={exc}", file=sys.stderr)
         return 2
-
     if args.command == "normalize":
         print("github_review_governance_normalize=ok " + json.dumps(model, sort_keys=True))
         return 0

@@ -3,7 +3,9 @@
 import copy
 import importlib.util
 import json
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -242,35 +244,74 @@ def test_reviewer_token_permissions_verified_read_only_and_fail_closed():
         "permissions": {"pull": True, "push": True, "admin": False},
     })
     assert status == "fail" and any("push" in error for error in errors)
-    assert GOV.verify_token_permissions("review", {
-        "status": 200, "scopes": "read:org, user",
-    }) == ("pass", [])
+    status, errors = GOV.verify_token_permissions("review", {
+        "status": 200,
+        "permissions": {"pull": False, "push": False, "admin": False},
+    })
+    assert status == "fail" and any("read (pull)" in error for error in errors)
+    # Classic scopes cannot prove read/review-only repository access and must not pass.
+    for scopes in ("read:org, user", "", "repo, read:org", "write:packages"):
+        status, _ = GOV.verify_token_permissions("review", {"status": 200, "scopes": scopes})
+        assert status == "fail", scopes
     status, errors = GOV.verify_token_permissions("review", {
         "status": 200, "scopes": "repo, read:org",
     })
-    assert status == "fail" and any("write scopes" in error for error in errors)
-    status, errors = GOV.verify_token_permissions("review", {
-        "status": 200, "scopes": "write:packages",
-    })
-    assert status == "fail"
-    status, errors = GOV.verify_token_permissions("review", {
+    assert any("write scopes" in error for error in errors)
+    # Fine-grained capabilities require positive read contents and review submission,
+    # and reject absent or elevated capabilities.
+    assert GOV.verify_token_permissions("review", {
         "status": 200,
         "capabilities": {"contents": "read", "pull_requests": "write", "administration": "none", "pull_requests_merge": "none"},
-    })
-    assert (status, errors) == ("pass", [])
-    status, _ = GOV.verify_token_permissions("review", {
-        "status": 200,
-        "capabilities": {"contents": "write", "pull_requests": "write", "administration": "none"},
-    })
-    assert status == "fail"
+    }) == ("pass", [])
+    for capabilities in (
+        {"contents": "none", "pull_requests": "write", "administration": "none"},
+        {"contents": "read", "administration": "none"},
+        {"contents": "read", "pull_requests": "read", "administration": "none"},
+        {"contents": "write", "pull_requests": "write", "administration": "none"},
+        {"contents": "read", "pull_requests": "write", "administration": "read"},
+        {"contents": "read", "pull_requests": "write", "administration": "none", "pull_requests_merge": "write"},
+    ):
+        status, _ = GOV.verify_token_permissions("review", {
+            "status": 200, "capabilities": capabilities,
+        })
+        assert status == "fail", capabilities
     assert GOV.verify_token_permissions("review", {"status": 200})[0] == "unavailable"
     assert GOV.verify_token_permissions("review", {"status": 401})[0] == "fail"
-    # Write identity is detected when it carries merge/approval capability.
+
+    # Write identities require positive write capability and still reject merge/approval.
+    assert GOV.verify_token_permissions("write", {
+        "status": 200,
+        "capabilities": {"contents": "write", "administration": "none"},
+    }) == ("pass", [])
     status, errors = GOV.verify_token_permissions("write", {
         "status": 200,
         "capabilities": {"contents": "write", "pull_requests_merge": "write", "administration": "none"},
     })
     assert status == "fail" and any("merge/approval" in error for error in errors)
+    for capabilities in (
+        {"contents": "read", "administration": "none"},
+        {"contents": "admin", "administration": "none"},
+        {"contents": "write", "administration": "write"},
+    ):
+        status, _ = GOV.verify_token_permissions("write", {
+            "status": 200, "capabilities": capabilities,
+        })
+        assert status == "fail", capabilities
+    assert GOV.verify_token_permissions("write", {
+        "status": 200, "scopes": "repo, read:org",
+    }) == ("pass", [])
+    for scopes in ("read:org, user", "", "repo, admin:org", "delete_repo"):
+        status, _ = GOV.verify_token_permissions("write", {"status": 200, "scopes": scopes})
+        assert status == "fail", scopes
+    assert GOV.verify_token_permissions("write", {
+        "status": 200,
+        "permissions": {"pull": True, "push": True, "admin": False, "maintain": False},
+    }) == ("pass", [])
+    status, errors = GOV.verify_token_permissions("write", {
+        "status": 200,
+        "permissions": {"pull": True, "push": False, "admin": False},
+    })
+    assert status == "fail" and any("push (write)" in error for error in errors)
 
 
 def test_policy_check_passes_compliant_and_fails_missing_or_violated_requirement():
@@ -317,6 +358,23 @@ def test_policy_check_passes_compliant_and_fails_missing_or_violated_requirement
         "unrecognized policy document shape; expected branch protection or repository ruleset"
     ]
 
+    # Ruleset must target a branch and cover the declared branch.
+    violated = copy.deepcopy(compliant)
+    violated["target"] = "tag"
+    assert any("target" in error for error in GOV.evaluate_policy(requirement, violated))
+    violated = copy.deepcopy(compliant)
+    violated["conditions"] = {"ref_name": {"include": ["refs/heads/other"], "exclude": []}}
+    assert any("does not include required branch" in error for error in GOV.evaluate_policy(requirement, violated))
+    violated = copy.deepcopy(compliant)
+    violated["conditions"] = {"ref_name": {"include": ["refs/heads/trunk"], "exclude": ["refs/heads/trunk"]}}
+    assert any("excludes required branch" in error for error in GOV.evaluate_policy(requirement, violated))
+    violated = copy.deepcopy(compliant)
+    violated.pop("conditions")
+    assert any("conditions" in error for error in GOV.evaluate_policy(requirement, violated))
+    violated = copy.deepcopy(compliant)
+    violated["conditions"] = {"ref_name": {"include": ["refs/heads/*"], "exclude": []}}
+    assert GOV.evaluate_policy(requirement, violated) == []
+
     # Branch protection must enforce requirements for admins and require the reviewer.
     violated = copy.deepcopy(branch)
     violated["enforce_admins"]["enabled"] = False
@@ -359,6 +417,67 @@ def test_verify_aggregates_policy_and_token_live_requirement():
     assert optional_live["tokens"]["quill-reviewer"]["status"] == "unavailable"
 
 
+def test_cli_reads_ansible_inventory_and_runs_policy_and_token_verification():
+    script = ROOT / "roles/podman_environment/files/github_review_governance.py"
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        inventory = tmp / "inventory.yml"
+        inventory.write_text(yaml.safe_dump({
+            "all": {"hosts": {}, "vars": {"github_review_governance": invented_section()}},
+        }), encoding="utf-8")
+        policy_dir = tmp / "captures"
+        policy_dir.mkdir()
+        compliant = (FIXTURES / "ruleset-compliant.json").read_text(encoding="utf-8")
+        (policy_dir / "invented-org__invented-ledger.json").write_text(compliant, encoding="utf-8")
+        observations = tmp / "observations.json"
+        observations.write_text(json.dumps({
+            "quill-reviewer": {
+                "status": 200,
+                "permissions": {"pull": True, "push": False, "admin": False, "maintain": False},
+            },
+            "quill-writer": {
+                "status": 200,
+                "capabilities": {"contents": "write", "administration": "none"},
+            },
+        }), encoding="utf-8")
+
+        def run(*args):
+            return subprocess.run(
+                [sys.executable, str(script), *args],
+                capture_output=True, text=True, check=False,
+            )
+
+        normalized = run("normalize", "--inventory", str(inventory))
+        assert normalized.returncode == 0, normalized.stderr
+        assert "github_review_governance_normalize=ok " in normalized.stdout
+        policy_ok = run(
+            "policy-check", "--inventory", str(inventory),
+            "--requirement", "invented-org/invented-ledger",
+            "--policy", str(FIXTURES / "ruleset-compliant.json"),
+        )
+        assert policy_ok.returncode == 0, policy_ok.stderr
+        policy_bad = run(
+            "policy-check", "--inventory", str(inventory),
+            "--requirement", "invented-org/invented-ledger",
+            "--policy", str(FIXTURES / "ruleset-missing-review.json"),
+        )
+        assert policy_bad.returncode != 0
+        verified = run(
+            "verify", "--inventory", str(inventory),
+            "--policy-dir", str(policy_dir),
+            "--token-observations", str(observations),
+            "--require-live",
+        )
+        assert verified.returncode == 0, verified.stdout + verified.stderr
+        assert "verify=pass " in verified.stdout
+        # A missing inventory section fails closed instead of treating the whole file as the section.
+        missing = tmp / "missing.yml"
+        missing.write_text("all:\n  vars:\n    paperclip_domain: example.test\n", encoding="utf-8")
+        absent = run("normalize", "--inventory", str(missing))
+        assert absent.returncode != 0
+        assert "no 'github_review_governance' section" in absent.stderr
+
+
 def test_provisioning_templates_and_playbooks_wire_governance_targets():
     disabled = load_module("governance_disabled_features", "tests/disabled_features_test.py")
     model = GOV.normalize_inventory(invented_section())
@@ -396,6 +515,8 @@ def test_provisioning_templates_and_playbooks_wire_governance_targets():
     assert "github_review_governance.py" in install and "github_review_governance.py" in verify
     assert "github_review_governance_normalize=ok " in install
     assert "lookup('vars', identity.token_vault, default='')" in install
+    assert "lookup('vars', identity.token_vault, default='')" in verify
+    assert "github_review_governance_env_secrets" in verify
     tasks = yaml.safe_load((ROOT / "roles/agentgateway/tasks/main.yml").read_text(encoding="utf-8"))
     assert any(
         isinstance(task, dict) and "GitHub review governance" in str(task.get("name"))
@@ -411,6 +532,7 @@ def main():
         test_reviewer_token_permissions_verified_read_only_and_fail_closed,
         test_policy_check_passes_compliant_and_fails_missing_or_violated_requirement,
         test_verify_aggregates_policy_and_token_live_requirement,
+        test_cli_reads_ansible_inventory_and_runs_policy_and_token_verification,
         test_provisioning_templates_and_playbooks_wire_governance_targets,
     ]
     for test in tests:

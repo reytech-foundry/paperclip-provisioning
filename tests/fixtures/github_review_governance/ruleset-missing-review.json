@@ -10,5 +10,14 @@
         "required_reviewers": []
       }
     }
-  ]
+  ],
+  "target": "branch",
+  "conditions": {
+    "ref_name": {
+      "include": [
+        "refs/heads/trunk"
+      ],
+      "exclude": []
+    }
+  }
 }
