@@ -97,11 +97,33 @@ def test_render_install_idempotent_changed_semantics():
         assert "render_changed=0" in fourth.stdout
         assert rendered.read_text(encoding="utf-8") == updated
 
-    tasks = yaml.safe_load(
+    raw_tasks = yaml.safe_load(
         (ROOT / "roles/restricted_egress/tasks/main.yml").read_text(encoding="utf-8")
     )
+
+    def flatten(items, inherited_when=""):
+        out = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            own = item.get("when")
+            if isinstance(own, list):
+                own = " && ".join(str(x) for x in own)
+            combined = " && ".join(part for part in (inherited_when, str(own or "")) if part)
+            if "block" in item:
+                out.extend(flatten(item["block"], combined))
+            else:
+                item["_effective_when"] = combined
+                out.append(item)
+        return out
+
+    tasks = flatten(raw_tasks)
     by_name = {task["name"]: task for task in tasks if isinstance(task, dict)}
     assert "Remove the temporary rendered ruleset" not in by_name
+    for task in tasks:
+        assert task.get("ansible.builtin.meta", task.get("meta")) != "end_role"
+        assert "restricted_egress_enabled" in task["_effective_when"], task.get("name")
+        assert "podman_network_mode" in task["_effective_when"], task.get("name")
     render_task = next(
         task
         for task in tasks
