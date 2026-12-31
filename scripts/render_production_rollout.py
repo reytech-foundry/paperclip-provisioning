@@ -218,8 +218,8 @@ def render_evidence(inventory_path, allow_pending=False):
         ctx,
         keycloak_realms_model=model,
         agentgateway_llm_base_url_overrides={
-            "architect": "http://127.0.0.1:3901/v1",
-            "default": "http://127.0.0.1:3902/v1",
+            alias: f"http://127.0.0.1:{3901 + idx}/v1"
+            for idx, alias in enumerate(sorted(vars_.get("agentgateway_llm_models", {})))
         },
     )
     fake_gateway = yaml.safe_load(fake_gateway_text)
@@ -229,16 +229,28 @@ def render_evidence(inventory_path, allow_pending=False):
     off_gateway = yaml.safe_load(off_gateway_text)
 
     # Provider credential env mapping (values never rendered or hashed here).
+    # Resolve by convention from inventory api_key_env names; pass the derived
+    # map so the render matches the generic contract independent of role defaults.
+    generic_env_map = {
+        spec["api_key_env"]: "__PENDING_VAULT_VALUE__"
+        for spec in vars_.get("agentgateway_llm_models", {}).values()
+    }
     env_ctx = dict(ctx)
-    env_ctx["opencode_moonshot_token"] = "__PENDING_VAULT_VALUE__"
-    env_ctx["opencode_deepseek_token"] = "__PENDING_VAULT_VALUE__"
-    env_text = render_template("agentgateway", "agentgateway.env.j2", env_ctx, keycloak_realms_model=model)
+    for name in generic_env_map:
+        env_ctx[name.lower()] = "__PENDING_VAULT_VALUE__"
+    env_text = render_template(
+        "agentgateway", "agentgateway.env.j2", env_ctx,
+        keycloak_realms_model=model,
+        agentgateway_llm_provider_secrets_map=generic_env_map,
+        agentgateway_effective_env_secrets_map=generic_env_map,
+    )
     env_names = sorted(line.split("=", 1)[0] for line in env_text.splitlines() if line.strip())
     off_env_ctx = dict(disabled_ctx)
-    off_env_ctx["opencode_moonshot_token"] = "__PENDING_VAULT_VALUE__"
-    off_env_ctx["opencode_deepseek_token"] = "__PENDING_VAULT_VALUE__"
     off_env_text = render_template(
-        "agentgateway", "agentgateway.env.j2", off_env_ctx, keycloak_realms_model=disabled_model
+        "agentgateway", "agentgateway.env.j2", off_env_ctx,
+        keycloak_realms_model=disabled_model,
+        agentgateway_llm_provider_secrets_map={},
+        agentgateway_effective_env_secrets_map={},
     )
     off_env_names = sorted(line.split("=", 1)[0] for line in off_env_text.splitlines() if line.strip())
 
@@ -346,7 +358,7 @@ def render_evidence(inventory_path, allow_pending=False):
         },
         "registry": {
             "schema": registry["schema"],
-            "aliases": [item["alias"] for item in registry["aliases"]],
+            "aliases": sorted(vars_.get("agentgateway_llm_models", {})),
             "paths": [f"{item['method']} {item['path']}" for item in registry["public_paths"]],
             "registry_sha256": sha256_text((ROOT / "docs/model-routing-registry.yml").read_text(encoding="utf-8")),
         },
