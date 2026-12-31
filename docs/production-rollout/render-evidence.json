@@ -37,7 +37,7 @@
       "GET /v1/models",
       "POST /v1/chat/completions"
     ],
-    "registry_sha256": "f426ab0941bab2f0efdfbf2dea5ea95dc4e612f80f8381084b483b32849e1031",
+    "registry_sha256": "5fb90324a7848b92813d0528f596333bf1c53231b897fc4fd47d330eb9a52e4f",
     "schema": "paperclip-provisioning-model-routing-registry/v1"
   },
   "render_mode": "real-production-render",

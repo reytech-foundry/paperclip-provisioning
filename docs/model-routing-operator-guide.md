@@ -60,12 +60,16 @@ the approved disposable installation.
 
 | Managed alias | Selection | Upstream | Authorized identities |
 |---|---|---|---|
-| `architect` | `agentgateway/architect` | Moonshot `kimi-k3.1-pro`, custom completions, `https://api.moonshot.ai/v1` | Only service-account clients explicitly listed in an `architect` grant and holding the realm's dedicated `architect` role |
-| `default` | `agentgateway/default` | DeepSeek `deepseek-flash`, native preset base URL | Enrolled agents holding the realm execution role and no registered specialized model role in that realm |
+| `architect` | `agentgateway/architect` | Moonshot `kimi-k3.1-pro`, custom completions, `https://api.moonshot.ai/v1` | Only service-account clients explicitly listed in a grant naming the `architect` specialized role and holding that role (a role may authorize multiple aliases) |
+| `default` | `agentgateway/default` | DeepSeek `deepseek-flash`, native preset base URL | Enrolled agents holding the realm execution role and no registered specialized model role in that realm, plus granted identities whose grants set `default_access: retain` |
 
 Initial disposable membership: CTO (`pc-agent-cto`) is the only `architect`;
-all other enrolled execution-role agents receive `default`. Membership is
-always the per-agent Keycloak identity, never a Paperclip title.
+all other enrolled execution-role agents receive `default`. A client may be
+listed in any number of grants and a specialized role may authorize multiple
+aliases; `authorized_aliases`, fail-closed `selected_alias` and `default`
+retention/revocation follow the normalized contract in
+[configuration.md](configuration.md). Membership is always the per-agent
+Keycloak identity, never a Paperclip title.
 
 ## 3. Per-agent enrollment and gateway-only credentials
 
@@ -176,7 +180,9 @@ curl -sS -H "Authorization: Bearer $DISPOSABLE_ARCHITECT_JWT" \
 
 Denial checks must return forbidden/unauthorized with no provider call:
 
-- Architect token requesting `default`; executor token requesting `architect`.
+- Token requesting any alias outside its identity's `authorized_aliases` (in
+  the initial example, architect token requesting `default`; executor token
+  requesting `architect`).
 - MCP Profile-A token requesting `/v1/models` or `/v1/chat/completions`.
 - LLM-only token calling `/mcp` discovery/tools.
 - Combined-scope token on both paths.
@@ -198,9 +204,12 @@ replayed after a 401. Check gateway metrics/logs for sanitized entries only.
   `openai/gpt-5.2-codex` fallback in both provisioning creation paths
   (`ensure_paperclip_agents.py` and `provision_paperclip.py`). When
   `llm.enabled` is true, `initial-agents.json.j2` adds each agent's selected
-  `opencode_model` and both paths create new managed agents with
-  `agentgateway/default`, except enrolled architects with
-  `agentgateway/architect`. An agent with no authorized alias fails closed
+  `opencode_model` from the normalized contract (`default` when authorized,
+  otherwise the single authorized alias; multi-alias without default fails
+  closed) and both paths create new managed agents with
+  `agentgateway/<selected_alias>` (initial membership: CTO selects
+  `agentgateway/architect`, other enrolled agents select
+  `agentgateway/default`). An agent with no authorized alias fails closed
   instead of receiving a direct-provider fallback. Existing saved agents are
   never rewritten implicitly.
 - **Migration:** after the bounded canary passes, copy

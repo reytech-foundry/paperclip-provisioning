@@ -39,6 +39,7 @@ authorization:
   realm: <realm>
   specialized_role: <new-or-existing-role>
   required_execution_role: <realm-execution-role>
+  default_access: <retain|revoke>
   clients: ["pc-agent-<id>"]
   scope: llm.infer
 entitlement_effect:
@@ -83,8 +84,9 @@ Edit the reviewed inventory (`inventory.yml`) in one pass:
 2. Add the same role name to each intended agent's `roles` list under
    `keycloak_realms[].agents[]` (while keeping the realm execution role) and
    add one `llm.model_grants` entry mapping that realm + exact alias +
-   specialized role + explicit client IDs. Role assignment alone grants
-   nothing; the client must hold the specialized role and be listed explicitly.
+   specialized role + optional `default_access` (`retain` or `revoke`; default
+   `revoke`) + explicit client IDs. Role assignment alone grants nothing; the
+   client must hold the specialized role and be listed explicitly.
 3. Any identity may authorize any number of aliases and any specialized role
    may authorize multiple aliases. A grant's `default_access` is `revoke` by
    default; set `retain` when the granted identity should keep the generated
@@ -289,7 +291,8 @@ provider call.
    paths remain denied.
 2. Also run feature-off regression, clean feature-on rendering, exact
    model-list filtering, allowed-role success, role-less/unenrolled/other-role
-   denial, default-exclusivity, cross-realm collision, unknown model/path
+   denial, default exclusion/retention (`default_access`), ambiguous
+   multi-alias selection, cross-realm collision, unknown model/path
    denial, no-upstream-call-on-denial, exact upstream model/base-URL checks,
    request/stream/tool-call shapes, renewal, no-replay/no-fallback, config
    precedence, offline startup and secret scans.
@@ -315,7 +318,7 @@ provider call.
    role-assignment-only or route-only change is incomplete.
 3. **Rollback:** stop callers; restore recorded prior OpenCode selections and
    component/config refs; remove the new role assignments and exact alias/path
-   grant; regenerate default exclusions; verify prior model access and all MCP
+   grant; regenerate default exclusions/retention; verify prior model access and all MCP
    checks without real-provider calls. Remove the role definition, provider
    secret mapping and vault variable only after no caller or configuration
    references them. Denying the specialized alias takes effect immediately for

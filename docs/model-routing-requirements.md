@@ -54,22 +54,30 @@ OpenCode upgrades/forks/patches, and runtime plugin or package downloads.
   client scope has `include.in.token.scope: "true"` and no MCP audience,
   namespace, target or tool-permission mapper; it is attached only to each
   declared per-agent client when enabled.
-- `llm.model_grants` (the deny-by-default model grant matrix) binds realm +
-  exact non-`default` alias + specialized realm role (granting no MCP tools and
-  different from the execution role) + explicit per-agent client IDs. The
-  `default` alias is reserved and generated only for enrolled clients that
-  hold the realm execution role and none of that realm's registered
-  specialized model roles.
+- `llm.model_grants` (the deny-by-default model grant matrix) binds one realm,
+  one exact non-`default` alias, one specialized realm role (granting no MCP
+  tools and different from the execution role), an optional `default_access:
+  retain | revoke` (default `revoke`) and explicit per-agent client IDs. A
+  client may appear in any number of grants and a specialized role may
+  authorize any number of aliases. The `default` alias is reserved and
+  generated: ungranted enrolled clients holding the realm execution role and
+  no registered specialized model role receive it, while granted clients keep
+  it only when their grants set `default_access: retain` (conflicting values
+  fail closed). Normalization emits `authorized_aliases`, a fail-closed
+  `selected_alias` (`default` when authorized, otherwise the single authorized
+  alias; multiple specialized aliases without `default` are rejected as
+  ambiguous) and the per-alias authorization map.
 - Exact single-purpose profiles:
   - **MCP Profile-A:** exact target scope, gateway plus fixed service audience,
     namespace target/permission claims, execution role, lifetime ≤120s.
   - **LLM token profile:** exact scope `llm.infer`, audience exactly the
     gateway audience, exact per-agent `azp`, issuer, subject, `jti`, `iat`,
-    `exp`, lifetime ≤120s, execution role and only enrolled `architect` role;
-    no MCP target/tool claims. Keycloak serializes a single audience as a
-    scalar `aud` string, so both that scalar and a one-element array are
-    accepted; any extra, duplicate or MCP service audience is rejected. A
-    combined-scope token is denied by both paths.
+    `exp`, lifetime ≤120s, execution role and specialized role claims matching
+    the identity's per-alias authorization map; no MCP target/tool claims.
+    Keycloak serializes a single audience as a scalar `aud` string, so both
+    that scalar and a one-element array are accepted; any extra, duplicate or
+    MCP service audience is rejected. A combined-scope token is denied by both
+    paths.
 - Proactive renewal at 60 seconds is performed in memory; assertions and bearer
   tokens are never persisted.
 - New realm roles have no authority until an exact alias grant is rendered by

@@ -42,9 +42,9 @@ The two accepted profiles are exact:
 - **LLM token profile:** `scope` is exactly `llm.infer`; `aud` is the gateway
   audience only (Keycloak emits it as a scalar string for one audience, accepted
   alongside the one-element array form) and no MCP service audience; issuer, subject, `azp`, `jti`,
-  `iat`, `exp` and lifetime are valid; the execution role is present;
-  `architect` appears only for enrolled architects; no MCP target or tool
-  permission claims are present.
+  `iat`, `exp` and lifetime are valid; the execution role is present and
+  specialized role claims match the identity's per-alias authorization map;
+  no MCP target or tool permission claims are present.
 
 A token carrying both the MCP target scope and `llm.infer` is outside both
 profiles and is rejected by both validators and both gateway paths. The helper

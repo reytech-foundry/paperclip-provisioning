@@ -35,6 +35,7 @@ aliases:
       kind: specialized
       specialized_role: architect
       required_execution_role: executor
+      default_access: optional per grant (retain | revoke; default revoke)
       scope: llm.infer
   - selection: agentgateway/default
     alias: default
@@ -52,7 +53,8 @@ aliases:
     entitlement:
       kind: generated-default
       required_execution_role: executor
-      excluded_roles: all registered specialized model roles in the realm
+      default_access: retain | revoke (per grant; default revoke; conflicting values fail closed)
+      excluded_roles: all registered specialized model roles in the realm unless a grant sets default_access retain
       scope: llm.infer
 initial_membership:
   architect:
@@ -63,6 +65,9 @@ initial_membership:
     - identity: other enrolled execution-role service-account clients
       realm: paperclip
       condition: holds executor role and no registered specialized model role
+    - identity: granted service-account clients with default_access retain
+      realm: paperclip
+      condition: listed in a model grant with default_access retain and all grants agree
 unsupported:
   - wildcard alias or upstream model id
   - arbitrary client-selectable upstream model id

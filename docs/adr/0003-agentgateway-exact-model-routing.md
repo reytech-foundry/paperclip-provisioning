@@ -66,11 +66,14 @@ and `jti`, positive `iat`, `aud` exactly the gateway audience (scalar string or
 one-element array), lifetime at most
 120 seconds, unexpired at request start), and only an exact allowed path
 (`GET /v1/models` or `POST /v1/chat/completions`). Per-model rules additionally
-bind realm-specific roles and exact clients: `architect` requires a model
-grant's specialized role and client in that realm; `default` requires the
-realm execution role, an exact generated-default client, and the absence of
-all of that realm's registered specialized model roles. It fails closed when
-the model endpoint has no matching rule.
+bind realm-specific roles and exact clients from the identity's normalized
+per-alias authorization map: a specialized alias requires its granting
+specialized role and exact client in that realm; `default` is authorized for
+an ungranted identity with the realm execution role and no registered
+specialized model role, or for a granted identity whose grants set
+`default_access: retain`, while grants that revoke it or ungranted
+specialized-role holders exclude it (conflicting values fail closed). It fails
+closed when the model endpoint has no matching rule.
 
 ### Gateway-only provider credentials
 
