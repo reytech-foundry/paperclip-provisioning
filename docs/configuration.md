@@ -23,6 +23,7 @@ configuration file. SSH private-key contents never enter either file.
 | `initial_agents` | yes for verification (legacy mode) | Legacy single-realm entries: `agent_id` (inventory/Keycloak slug), `agent_name`, `target`, optional `paperclip_agent_id` (saved Paperclip UUID; otherwise resolved or created unbound before staging). Per-agent credential trees are staged under the resolved Paperclip UUID. Must be omitted when `keycloak_realms` is present. The installer accepts an empty list, but `verify.yml` requires at least one declared agent so binding/readiness checks are non-vacuous |
 | `agent_identity` | no | Shared non-secret defaults (`client_id_prefix`, `claim_namespace`, `gateway_audience`) for both modes, plus the legacy single-realm `executor_role`, `service_targets` and `tool_rules`. In legacy mode provisioning validates the installed helper bridge schema: each service target requires `name`, `serviceAudience`, `scope` and non-empty `permissions`; `executionServiceClient` defaults to `<serviceAudience>-client`; empty or missing per-target `tool_rules` default to `{target: <name>, tool: <name>, permission: <first permission>}`. The legacy execution/service-target/tool-rule fields must be omitted when `keycloak_realms` is present |
 | `llm` | no | Opt-in model-access identity contract, disabled by default (`enabled: false`, no `model_grants`). When enabled, adds the optional `llm.infer` scope to each declared per-agent client and generates the `default` grant/exclusion contract from the deny-by-default `model_grants` matrix. See "Model access identity contract" below |
+| `github_review_governance` | no | Optional declarative GitHub review/write identity separation: MCP targets, service targets, roles with capability tags, per-identity target bindings and repository approval requirements. Token env names resolve to vault variables by lowercased env-name convention. Absent by default; fails closed on role/target separation violations. See [github-review-governance.md](github-review-governance.md) |
 | `agentgateway_mcp_targets`, `agentgateway_env_secrets_map` | no | Empty by default. When `llm.enabled` is true, the existing vault placeholders `opencode_moonshot_token` and `opencode_deepseek_token` are additionally mapped only to the gateway-only `MOONSHOT_API_KEY` and `DEEPSEEK_API_KEY` variables; missing values prevent enablement. See [model-routing-requirements.md](model-routing-requirements.md) |
 | `agentgateway_llm_models`, `agentgateway_llm_allowed_paths`, `agentgateway_llm_base_url_overrides` | no | Role defaults for the exact model/provider/path/policy registry (initially only `architect` and `default`). `agentgateway_llm_base_url_overrides` is for hermetic fake renders only; leave empty in real renders. Extend only through [model-routing-extension-guide.md](model-routing-extension-guide.md) |
 | `agentgateway_ui_enabled`, `company_import_enabled`, `dns_acme_enabled`, `restricted_egress_enabled` | no | Disabled by default |
@@ -371,6 +372,19 @@ keycloak_realms:
         target: echo
         roles: [executor, echo_reader]
 ```
+
+## GitHub review governance (opt-in)
+
+The optional `github_review_governance` section declares distinct review and
+write GitHub identities, their MCP targets and service targets, capability-
+tagged roles, per-identity target bindings and repository approval policy
+requirements. Provisioning normalizes and validates it before host changes,
+resolves identity tokens from vault variables by lowercased env-name
+convention, and renders separate gateway targets. The verification CLI checks
+review/write tool separation, branch-protection or ruleset policy documents and
+live token permission evidence where available. Operator identity creation,
+policy checks and residual GitHub plan limits are documented in
+[github-review-governance.md](github-review-governance.md).
 
 ## Restricted egress (opt-in)
 

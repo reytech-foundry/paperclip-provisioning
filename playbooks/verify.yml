@@ -66,6 +66,51 @@
               | select('match', '^realms_normalization=ok ')
               | first | regex_replace('^realms_normalization=ok ', '')) | from_json }}
 
+    - name: Normalize and validate the GitHub review governance inventory for verification
+      ansible.builtin.script:
+        cmd: >-
+          {{ playbook_dir }}/../roles/podman_environment/files/github_review_governance.py
+          normalize --inventory-b64 {{ {'github_review_governance': github_review_governance} | to_json | b64encode }}
+      register: verify_governance_validation
+      changed_when: false
+      check_mode: false
+      when: github_review_governance is defined
+
+    - name: Require valid GitHub review governance identity and tool separation for verification
+      ansible.builtin.assert:
+        that:
+          - verify_governance_validation.rc == 0
+          - >-
+            'github_review_governance_normalize=ok ' in
+            ((verify_governance_validation.stdout | default('')) ~ '\n' ~
+             (verify_governance_validation.stderr | default('')))
+        fail_msg: >-
+          GitHub review governance inventory validation failed:
+          {{ (verify_governance_validation.stdout | default('')) ~ '\n' ~
+             (verify_governance_validation.stderr | default('')) }}
+        quiet: true
+      when: github_review_governance is defined
+
+    - name: Record the normalized GitHub review governance model for verification
+      ansible.builtin.set_fact:
+        github_review_governance_model: >-
+          {{ (((verify_governance_validation.stdout | default('')) ~ '\n' ~
+               (verify_governance_validation.stderr | default(''))).splitlines()
+              | select('match', '^github_review_governance_normalize=ok ')
+              | first | regex_replace('^github_review_governance_normalize=ok ', '')) | from_json }}
+      when: github_review_governance is defined
+
+    - name: Resolve GitHub review governance vault tokens by naming convention for verification
+      ansible.builtin.set_fact:
+        github_review_governance_env_secrets: >-
+          {%- set resolved = {} -%}
+          {%- for identity in github_review_governance_model.identities -%}
+          {%- set _ = resolved.update({identity.token_env: lookup('vars', identity.token_vault, default='')}) -%}
+          {%- endfor -%}
+          {{ resolved }}
+      when: github_review_governance is defined
+      no_log: true
+
   tasks:
     - name: Run the read-only state verification
       ansible.builtin.script:

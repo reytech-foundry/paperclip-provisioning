@@ -41,13 +41,32 @@
         | reject('match', '^[A-Z][A-Z0-9_]*$') | list | length == 0
       - >-
         (agentgateway_llm_provider_secrets_map | default({}) | dict2items
-         | rejectattr('value', 'match', '^\\S+$') | list) | length == 0
+         | rejectattr('value', 'match', '^\S+$') | list) | length == 0
     fail_msg: >-
       Model access requires gateway-only vault-backed provider credentials for
       every alias api_key_env, exact registered aliases only (no wildcard or
       unregistered grant alias), and no missing provider secret value.
     quiet: true
   when: agentgateway_llm_enabled | bool
+  no_log: true
+
+- name: Require distinct, non-empty GitHub review governance identity tokens
+  ansible.builtin.assert:
+    that:
+      - >-
+        (github_review_governance_env_secrets | default({}) | list | sort)
+        == (github_review_governance_model.identities | map(attribute='token_env') | list | sort)
+      - >-
+        (github_review_governance_env_secrets | default({}).values()
+         | map('string') | reject('match', '^\S+$') | list) | length == 0
+      - >-
+        (github_review_governance_env_secrets | default({}).values() | list | length)
+        == (github_review_governance_env_secrets | default({}).values() | unique | list | length)
+    fail_msg: >-
+      GitHub review governance requires every declared identity token env to
+      resolve to a distinct non-empty vault value.
+    quiet: true
+  when: github_review_governance_model is defined and (github_review_governance_model.enabled | default(false) | bool)
   no_log: true
 
 - name: Ensure the Agentgateway config directory exists
@@ -138,6 +157,7 @@
   environment: >-
     {{ (agentgateway_env_secrets_map | default({}, true)) | combine(
          agentgateway_llm_provider_secrets_map | default({}, true)) | combine(
+         github_review_governance_env_secrets | default({}, true)) | combine(
          {'SSL_CERT_FILE': agentgateway_conf_dir ~ '/staging-ca-roots.pem'}
          if (letsencrypt_environment | default('staging')) == 'staging' else {}) }}
   changed_when: false

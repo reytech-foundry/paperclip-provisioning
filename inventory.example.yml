@@ -170,6 +170,65 @@ all:
     #     agents: []
     # END keycloak_realms example
 
+    # --- Optional GitHub review governance (identity separation) ---------
+    # Leave absent/disabled unless distinct review and write GitHub identities
+    # are provisioned. Token env names resolve to vault variables by lowercased
+    # env-name convention (GITHUB_<IDENTITY>_TOKEN -> github_<identity>_token).
+    # Example with invented names only:
+    #
+    # github_review_governance:
+    #   mcp_targets:
+    #     - name: quill-review-mcp
+    #       url: https://mcp-review.invented.example/rpc
+    #       kind: review
+    #       header: X-Quill-Auth
+    #     - name: quill-write-mcp
+    #       url: https://mcp-write.invented.example/rpc
+    #       kind: write
+    #   service_targets:
+    #     - name: quill-review-svc
+    #       mcp_target: quill-review-mcp
+    #       kind: review
+    #       serviceAudience: svc-quill-review
+    #       scope: target:quill-review
+    #       permissions: [quill.inspect, quill.approve]
+    #     - name: quill-write-svc
+    #       mcp_target: quill-write-mcp
+    #       kind: write
+    #       serviceAudience: svc-quill-write
+    #       scope: target:quill-write
+    #       permissions: [quill.read, quill.publish]
+    #   roles:
+    #     - name: quill_reviewer_role
+    #       kind: review
+    #       tools:
+    #         - {target: quill-review-svc, tool: ledger_inspect, permission: quill.inspect, capabilities: [read]}
+    #         - {target: quill-review-svc, tool: ledger_sign_off, permission: quill.approve, capabilities: [approve]}
+    #     - name: quill_writer_role
+    #       kind: write
+    #       tools:
+    #         - {target: quill-write-svc, tool: ledger_read, permission: quill.read, capabilities: [read]}
+    #         - {target: quill-write-svc, tool: ledger_publish, permission: quill.publish, capabilities: [write, commit, push]}
+    #   identities:
+    #     - name: quill-reviewer
+    #       kind: review
+    #       service_target: quill-review-svc
+    #       roles: [quill_reviewer_role]
+    #       github_login: invented-quill-reviewer
+    #     - name: quill-writer
+    #       kind: write
+    #       service_target: quill-write-svc
+    #       roles: [quill_writer_role]
+    #       github_login: invented-quill-writer
+    #   repositories:
+    #     - name: invented-org/invented-ledger
+    #       branch: trunk
+    #       review_identity: quill-reviewer
+    #       required_approving_reviews: 1
+    #       dismiss_stale_reviews: true
+    #       require_pull_request: true
+    #       block_direct_pushes: true
+
     # --- Opt-in model access identity contract ---------------------------
     # Disabled by default; leave `enabled: false` to preserve v1.1.4
     # behavior. When enabled, each declared per-agent client receives the
