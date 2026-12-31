@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Host-free checks for the reviewed canary request construction (REYA-568)."""
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import shutil
 import subprocess
@@ -108,6 +110,252 @@ def main():
             assert "tool-schema.json" in str(exc)
         else:
             raise AssertionError("tampered canary fixture unexpectedly passed")
+
+    for phase, request_id in (
+        ("initial", "post-migration-synthetic-architect-tool-stream"),
+        ("initial", "renewal-synthetic-architect-basic"),
+        ("renewal", "canary-synthetic-architect-basic"),
+        ("post_migration", "canary-synthetic-architect-basic"),
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            result_path = Path(tmp) / "result.json"
+            state_path = Path(tmp) / "state.json"
+            bad = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "model_canary_runner.py"),
+                    "--phase",
+                    phase,
+                    "--request-ids",
+                    request_id,
+                    "--result",
+                    str(result_path),
+                    "--state",
+                    str(state_path),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            assert bad.returncode != 0, (phase, request_id)
+            assert "not in phase" in bad.stderr, (phase, request_id, bad.stderr)
+            assert not result_path.exists(), (phase, request_id)
+            assert not state_path.exists(), (phase, request_id)
+
+    fake_bridges = {
+        "cto": {"agentId": "cto"},
+        "chief-of-staff": {"agentId": "chief-of-staff"},
+    }
+
+    def fake_mint_factory():
+        counter = {"n": 0}
+
+        def fake_mint(bridge, scope):
+            counter["n"] += 1
+            return "tok-" + bridge["agentId"], {
+                "agentId": bridge["agentId"],
+                "clientId": "pc-agent-" + bridge["agentId"],
+                "kid": "k",
+                "scope": scope,
+                "aud": "aud",
+                "roles": [],
+                "iat": 100,
+                "exp": 150,
+                "jti": "jti-%d" % counter["n"],
+                "fingerprint": "fp-%d" % counter["n"],
+            }
+
+        return fake_mint
+
+    def run_phase(argv, http_json_fn, http_stream_fn):
+        saved = (
+            RUNNER.load_bridges,
+            RUNNER.mint,
+            RUNNER.http_json,
+            RUNNER.http_stream,
+            sys.argv,
+        )
+        RUNNER.load_bridges = lambda: fake_bridges
+        RUNNER.mint = fake_mint_factory()
+        RUNNER.http_json = http_json_fn
+        RUNNER.http_stream = http_stream_fn
+        sys.argv = ["model_canary_runner.py"] + argv
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                return RUNNER.main()
+        finally:
+            (
+                RUNNER.load_bridges,
+                RUNNER.mint,
+                RUNNER.http_json,
+                RUNNER.http_stream,
+                sys.argv,
+            ) = saved
+
+    def ok_json_payload(body):
+        if body.get("tools"):
+            message = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "tc-1",
+                        "type": "function",
+                        "function": {
+                            "name": "fixture_echo",
+                            "arguments": '{"text":"SYNTHETIC_TOOL_OK"}',
+                        },
+                    }
+                ],
+            }
+            finish = "tool_calls"
+        else:
+            message = {"role": "assistant", "content": "SYNTHETIC_OK"}
+            finish = "stop"
+        return json.dumps(
+            {
+                "id": "cmpl-1",
+                "object": "chat.completion",
+                "choices": [{"index": 0, "finish_reason": finish, "message": message}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+            }
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        result_path = Path(tmp) / "post-result.json"
+        state_path = Path(tmp) / "post-state.json"
+        posts = []
+        streams = []
+
+        def http_json_post(method, path, token, body=None, timeout=180):
+            posts.append({"method": method, "path": path, "token": token, "body": body})
+            return 200, ok_json_payload(body)
+
+        def http_stream_post(path, token, body, timeout=180):
+            streams.append({"path": path, "token": token, "body": body})
+            chunk = {
+                "id": "cmpl-2",
+                "object": "chat.completion.chunk",
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "function": {
+                                        "name": "fixture_echo",
+                                        "arguments": '{"text":"SYNTHETIC_TOOL_OK"}',
+                                    },
+                                }
+                            ]
+                        },
+                    }
+                ],
+            }
+            end = {
+                "id": "cmpl-2",
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+            }
+            return 200, [
+                "data: " + json.dumps(chunk),
+                "data: " + json.dumps(end),
+                "data: [DONE]",
+            ]
+
+        rc = run_phase(
+            [
+                "--phase",
+                "post_migration",
+                "--result",
+                str(result_path),
+                "--state",
+                str(state_path),
+            ],
+            http_json_post,
+            http_stream_post,
+        )
+        assert rc == 0
+        res = json.loads(result_path.read_text(encoding="utf-8"))
+        expected_post_ids = [
+            "post-migration-synthetic-architect-basic",
+            "post-migration-synthetic-architect-tool-stream",
+            "post-migration-synthetic-executor-basic",
+            "post-migration-synthetic-executor-tool-stream",
+        ]
+        assert res["executed_ids"] == expected_post_ids
+        assert res["expected_ids"] == expected_post_ids
+        assert res["post_migration_ok"] is True
+        assert [entry["id"] for entry in res["requests"]] == expected_post_ids
+        assert res["upstream_attempts"] == {"moonshot": 2, "deepseek": 2, "total": 4}
+        assert len(posts) == 2 and len(streams) == 2
+        assert [p["body"] for p in posts] == [
+            by_id["post-migration-synthetic-architect-basic"]["body"],
+            by_id["post-migration-synthetic-executor-basic"]["body"],
+        ]
+        assert [s["body"] for s in streams] == [
+            by_id["post-migration-synthetic-architect-tool-stream"]["body"],
+            by_id["post-migration-synthetic-executor-tool-stream"]["body"],
+        ]
+        assert all("tool_choice" not in p["body"] for p in posts + streams)
+        assert all(entry["ok"] for entry in res["requests"])
+
+        result_path.unlink()
+        rc = run_phase(
+            [
+                "--phase",
+                "post_migration",
+                "--request-ids",
+                "post-migration-synthetic-executor-tool-stream",
+                "--result",
+                str(result_path),
+                "--state",
+                str(state_path),
+            ],
+            http_json_post,
+            http_stream_post,
+        )
+        assert rc == 0
+        res = json.loads(result_path.read_text(encoding="utf-8"))
+        assert res["executed_ids"] == ["post-migration-synthetic-executor-tool-stream"]
+        assert res["upstream_attempts"] == {"moonshot": 0, "deepseek": 1, "total": 1}
+        assert len(streams) == 3 and len(posts) == 2
+
+    with tempfile.TemporaryDirectory() as tmp:
+        result_path = Path(tmp) / "initial-result.json"
+        state_path = Path(tmp) / "initial-state.json"
+        chats = []
+
+        def http_json_fail(method, path, token, body=None, timeout=180):
+            if method == "GET" and path == "/v1/models":
+                ids = ["architect"] if token == "tok-cto" else ["default"]
+                return 200, json.dumps({"data": [{"id": ids[0]}]})
+            chats.append(body)
+            return 500, json.dumps({"error": {"type": "server_error", "code": "upstream"}})
+
+        def http_stream_unused(path, token, body, timeout=180):
+            chats.append(body)
+            return 500, ["upstream error"]
+
+        rc = run_phase(
+            [
+                "--phase",
+                "initial",
+                "--result",
+                str(result_path),
+                "--state",
+                str(state_path),
+            ],
+            http_json_fail,
+            http_stream_unused,
+        )
+        assert rc == 1
+        res = json.loads(result_path.read_text(encoding="utf-8"))
+        assert res["state"] == "initial_failed"
+        assert res["executed_ids"] == ["canary-synthetic-architect-basic"]
+        assert len(chats) == 1
+        assert res["upstream_attempts"] == {"moonshot": 1, "deepseek": 0, "total": 1}
 
     print("model_canary_runner=pass manifest_sha256=" + manifest_sha)
 

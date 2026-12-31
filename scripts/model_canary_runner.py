@@ -240,9 +240,111 @@ def parse_selected(value):
     return {item.strip() for item in value.split(",") if item.strip()}
 
 
+PHASE_REQUEST_PHASES = {
+    "initial": {"canary"},
+    "renewal": {"renewal"},
+    "post_migration": {"post_migration"},
+    "all": {"canary", "renewal", "post_migration"},
+}
+
+
+def parse_sse(lines):
+    docs = []
+    for line in lines:
+        if line.startswith("data: {"):
+            try:
+                docs.append(json.loads(line[6:]))
+            except Exception:
+                continue
+    return docs
+
+
+def execute_request(res, manifest_request, fixtures, token, role):
+    provider = manifest_request["provider"]
+    body = build_chat_request(manifest_request, fixtures)
+    entry = {
+        "id": manifest_request["id"],
+        "role": role,
+        "alias": manifest_request["alias"],
+        "provider": provider,
+        "phase": manifest_request["phase"],
+        "stream": bool(manifest_request["stream"]),
+        "tools": bool(manifest_request["tools"]),
+        "max_output_tokens": manifest_request["max_output_tokens"],
+    }
+    res["upstream_attempts"]["total"] += 1
+    res["upstream_attempts"][provider] += 1
+    if manifest_request["stream"]:
+        status, lines = http_stream(manifest_request["path"], token, body)
+        entry["status"] = status
+        if status == 200:
+            ok_chunk = any('"chat.completion.chunk"' in line for line in lines)
+            done = any(line.strip() == "data: [DONE]" for line in lines)
+            entry["sse_objects"] = "chat.completion.chunk" if ok_chunk else None
+            entry["terminator"] = "data: [DONE]" if done else None
+            tool_call_delta = False
+            tool_name = None
+            for doc in parse_sse(lines):
+                if doc.get("usage"):
+                    entry["usage"] = doc.get("usage")
+                for choice in doc.get("choices") or []:
+                    delta = choice.get("delta") or {}
+                    for tool_call in delta.get("tool_calls") or []:
+                        tool_call_delta = True
+                        fn = tool_call.get("function") or {}
+                        if fn.get("name"):
+                            tool_name = fn.get("name")
+            entry["tool_call_delta"] = tool_call_delta
+            if tool_name:
+                entry["tool_name"] = tool_name
+            entry["ok"] = ok_chunk and done
+            if manifest_request["tools"]:
+                entry["ok"] = (
+                    entry["ok"]
+                    and tool_call_delta
+                    and (tool_name is None or tool_name == "fixture_echo")
+                )
+        else:
+            entry["ok"] = False
+            entry["error"] = sanitize_err(lines[0] if lines else "")
+    else:
+        status, raw = http_json(manifest_request["method"], manifest_request["path"], token, body)
+        entry["status"] = status
+        if status == 200:
+            try:
+                doc = json.loads(raw)
+                choice = (doc.get("choices") or [{}])[0]
+                msg = choice.get("message") or {}
+                entry["usage"] = doc.get("usage")
+                entry["finish_reason"] = choice.get("finish_reason")
+                entry["message_role"] = msg.get("role")
+                entry["has_tool_calls"] = bool(msg.get("tool_calls"))
+                if manifest_request["tools"]:
+                    tc = (msg.get("tool_calls") or [{}])[0]
+                    fn = tc.get("function") or {}
+                    entry["tool_name"] = fn.get("name")
+                    entry["tool_arguments_is_json"] = isinstance(fn.get("arguments"), str)
+                    entry["ok"] = entry["has_tool_calls"] and fn.get("name") == "fixture_echo"
+                else:
+                    entry["content_present"] = isinstance(msg.get("content"), str) and len(msg.get("content") or "") > 0
+                    entry["ok"] = all(k in doc for k in ("id", "object", "choices", "usage")) and msg.get("role") == "assistant"
+            except Exception as exc:
+                entry["ok"] = False
+                entry["parse_error"] = type(exc).__name__
+        else:
+            entry["ok"] = False
+            entry["error"] = sanitize_err(raw)
+    res["requests"].append(entry)
+    return entry.get("ok", False)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=["initial", "renewal", "all"], default="all")
+    parser.add_argument(
+        "--phase",
+        choices=["initial", "renewal", "post_migration", "all"],
+        default="all",
+    )
     parser.add_argument("--result", default="/tmp/reya560-canary-result.json")
     parser.add_argument("--state", default="/tmp/reya560-canary-state.json")
     parser.add_argument("--fixture-dir", default=os.environ.get("CANARY_FIXTURES", str(DEFAULT_FIXTURE_DIR)))
@@ -256,6 +358,22 @@ def main():
         unknown = selected - set(manifest_requests)
         if unknown:
             parser.error("unknown request ids: " + ",".join(sorted(unknown)))
+    phase_manifest_phases = PHASE_REQUEST_PHASES[args.phase]
+    phase_ids = [
+        request["id"]
+        for request in manifest["requests"]
+        if request["phase"] in phase_manifest_phases
+    ]
+    if selected:
+        out_of_phase = selected - set(phase_ids)
+        if out_of_phase:
+            parser.error(
+                "request ids not in phase %s: %s"
+                % (args.phase, ",".join(sorted(out_of_phase)))
+            )
+    expected_ids = [rid for rid in phase_ids if selected is None or rid in selected]
+    if not expected_ids:
+        parser.error("phase %s has no manifest requests to execute" % args.phase)
     if args.dump_requests:
         print(json.dumps(dump_requests(args.fixture_dir, selected), indent=2))
         return 0
@@ -274,6 +392,7 @@ def main():
     if os.path.exists(args.state):
         with open(args.state, encoding="utf-8") as fh:
             state = json.load(fh)
+    executed_ids = []
 
     if args.phase in ("initial", "all"):
         arch_b, exec_b = bridges.get("cto"), bridges.get("chief-of-staff")
@@ -310,73 +429,8 @@ def main():
 
         prompt_basic = fixtures["prompt-basic.json"]
 
-        def chat(role, alias, request_id):
-            manifest_request = manifest_requests[request_id]
-            provider = manifest_request["provider"]
-            body = build_chat_request(manifest_request, fixtures)
-            entry = {
-                "id": request_id,
-                "role": role,
-                "alias": alias,
-                "provider": provider,
-                "phase": manifest_request["phase"],
-                "stream": bool(manifest_request["stream"]),
-                "tools": bool(manifest_request["tools"]),
-                "max_output_tokens": manifest_request["max_output_tokens"],
-            }
-            res["upstream_attempts"]["total"] += 1
-            res["upstream_attempts"][provider] += 1
-            if manifest_request["stream"]:
-                status, lines = http_stream(manifest_request["path"], tokens[role], body)
-                entry["status"] = status
-                if status == 200:
-                    ok_chunk = any('"chat.completion.chunk"' in line for line in lines)
-                    done = any(line.strip() == "data: [DONE]" for line in lines)
-                    entry["ok"] = ok_chunk and done
-                    entry["sse_objects"] = "chat.completion.chunk" if ok_chunk else None
-                    entry["terminator"] = "data: [DONE]" if done else None
-                    try:
-                        first = next(line for line in lines if line.startswith("data: {"))
-                        doc = json.loads(first[6:])
-                        entry["usage"] = doc.get("usage")
-                        delta = (doc.get("choices") or [{}])[0].get("delta") or {}
-                        entry["tool_call_delta"] = bool(delta.get("tool_calls"))
-                    except Exception:
-                        pass
-                else:
-                    entry["ok"] = False
-                    entry["error"] = sanitize_err(lines[0] if lines else "")
-            else:
-                status, raw = http_json(manifest_request["method"], manifest_request["path"], tokens[role], body)
-                entry["status"] = status
-                if status == 200:
-                    try:
-                        doc = json.loads(raw)
-                        choice = (doc.get("choices") or [{}])[0]
-                        msg = choice.get("message") or {}
-                        entry["usage"] = doc.get("usage")
-                        entry["finish_reason"] = choice.get("finish_reason")
-                        entry["message_role"] = msg.get("role")
-                        entry["has_tool_calls"] = bool(msg.get("tool_calls"))
-                        if manifest_request["tools"]:
-                            tc = (msg.get("tool_calls") or [{}])[0]
-                            fn = tc.get("function") or {}
-                            entry["tool_name"] = fn.get("name")
-                            entry["tool_arguments_is_json"] = isinstance(fn.get("arguments"), str)
-                            entry["ok"] = entry["has_tool_calls"] and fn.get("name") == "fixture_echo"
-                        else:
-                            entry["content_present"] = isinstance(msg.get("content"), str) and len(msg.get("content") or "") > 0
-                            entry["ok"] = all(k in doc for k in ("id", "object", "choices", "usage")) and msg.get("role") == "assistant"
-                    except Exception as exc:
-                        entry["ok"] = False
-                        entry["parse_error"] = type(exc).__name__
-                else:
-                    entry["ok"] = False
-                    entry["error"] = sanitize_err(raw)
-            res["requests"].append(entry)
-            return entry.get("ok", False)
-
         ok = True
+        stop = False
         for role, alias in [("architect", "architect"), ("executor", "default")]:
             for request_id in (
                 f"canary-synthetic-{role}-basic",
@@ -385,8 +439,12 @@ def main():
             ):
                 if selected is not None and request_id not in selected:
                     continue
-                ok = chat(role, alias, request_id) and ok
-            if not ok:
+                executed_ids.append(request_id)
+                if not execute_request(res, manifest_requests[request_id], fixtures, tokens[role], role):
+                    ok = False
+                    stop = True
+                    break
+            if stop:
                 break
 
         def denial(name, method, path, token, body=None, expect=(401, 403, 404)):
@@ -457,14 +515,26 @@ def main():
             else:
                 res["denials"].append({"id": "combined-token-llm-models", "ok": False, "token_error": True})
 
+        initial_expected = [
+            rid for rid in expected_ids if manifest_requests[rid]["phase"] == "canary"
+        ]
+        initial_matches = sorted(executed_ids) == sorted(initial_expected)
+        initial_state_ok = ok and initial_matches and bool(executed_ids)
+        res["executed_ids"] = executed_ids
+        res["expected_ids"] = expected_ids
+        res["state"] = "initial_complete" if initial_state_ok else "initial_failed"
         with open(args.state, "w", encoding="utf-8") as fh:
             json.dump(state, fh, indent=2)
-        res["state"] = "initial_complete" if ok else "initial_failed"
         if args.phase == "initial":
             with open(args.result, "w", encoding="utf-8") as fh:
                 json.dump(res, fh, indent=2)
             print(json.dumps(res, indent=2))
-            return 0 if ok else 1
+            return 0 if initial_state_ok else 1
+        if not initial_state_ok:
+            with open(args.result, "w", encoding="utf-8") as fh:
+                json.dump(res, fh, indent=2)
+            print(json.dumps(res, indent=2))
+            return 1
 
     if args.phase in ("renewal", "all"):
         if args.phase == "renewal":
@@ -482,6 +552,7 @@ def main():
         if wait > 0:
             time.sleep(wait)
         ok = True
+        renewal_executed = []
         for role, bridge, alias in [("architect", arch_b, "architect"), ("executor", exec_b, "default")]:
             request_id = f"renewal-synthetic-{role}-basic"
             if selected is not None and request_id not in selected:
@@ -497,44 +568,119 @@ def main():
                 res["identities"][role] = meta
             if not token:
                 ok = False
-                continue
-            manifest_request = manifest_requests[request_id]
-            body = build_chat_request(manifest_request, fixtures)
-            provider = manifest_request["provider"]
-            res["upstream_attempts"]["total"] += 1
-            res["upstream_attempts"][provider] += 1
-            status, raw = http_json(manifest_request["method"], manifest_request["path"], token, body)
-            entry = {
-                "id": request_id,
-                "role": role,
-                "alias": alias,
-                "provider": provider,
-                "phase": manifest_request["phase"],
-                "status": status,
-            }
-            if status == 200:
-                try:
-                    doc = json.loads(raw)
-                    entry["usage"] = doc.get("usage")
-                    entry["ok"] = all(k in doc for k in ("id", "object", "choices", "usage"))
-                except Exception:
-                    entry["ok"] = False
-            else:
-                entry["ok"] = False
-                entry["error"] = sanitize_err(raw)
-            res["requests"].append(entry)
+                break
+            renewal_executed.append(request_id)
+            executed_ids.append(request_id)
+            entry_ok = execute_request(res, manifest_requests[request_id], fixtures, token, role)
             ok = (
                 ok
-                and entry.get("ok", False)
+                and entry_ok
                 and meta.get("fresh_jti", False)
                 and meta.get("seconds_since_prior_mint", 0) >= 60
             )
-        res["renewal_ok"] = ok
+            if not ok:
+                break
+        renewal_expected = [
+            rid for rid in expected_ids if manifest_requests[rid]["phase"] == "renewal"
+        ]
+        renewal_matches = sorted(renewal_executed) == sorted(renewal_expected)
+        res["renewal_ok"] = ok and renewal_matches and bool(renewal_executed)
+        if args.phase == "all" and not res["renewal_ok"]:
+            res["executed_ids"] = executed_ids
+            res["expected_ids"] = expected_ids
+            with open(args.result, "w", encoding="utf-8") as fh:
+                json.dump(res, fh, indent=2)
+            print(json.dumps(res, indent=2))
+            return 1
 
+    if args.phase in ("post_migration", "all"):
+        if args.phase == "post_migration":
+            res = {
+                "phase": "post_migration",
+                "gateway": GATEWAY,
+                "identities": {},
+                "requests": [],
+                "denials": [],
+                "upstream_attempts": {"moonshot": 0, "deepseek": 0, "total": 0},
+            }
+        my_bridges = load_bridges()
+        arch_b, exec_b = my_bridges.get("cto"), my_bridges.get("chief-of-staff")
+        if not arch_b or not exec_b:
+            res["executed_ids"] = executed_ids
+            res["expected_ids"] = expected_ids
+            res["post_migration_ok"] = False
+            with open(args.result, "w", encoding="utf-8") as fh:
+                json.dump(res, fh, indent=2)
+            print(json.dumps(res, indent=2))
+            return 2
+        tokens = {}
+        mint_ok = True
+        for role, bridge, alias in [
+            ("architect", arch_b, "architect"),
+            ("executor", exec_b, "default"),
+        ]:
+            token, meta = mint(bridge, "llm.infer")
+            if role in res.get("identities", {}):
+                res["identities"][role]["post_migration"] = meta
+            else:
+                res["identities"][role] = {"alias": alias, **meta}
+            if not token:
+                mint_ok = False
+            else:
+                tokens[role] = token
+        if not mint_ok:
+            res["executed_ids"] = executed_ids
+            res["expected_ids"] = expected_ids
+            res["post_migration_ok"] = False
+            with open(args.result, "w", encoding="utf-8") as fh:
+                json.dump(res, fh, indent=2)
+            print(json.dumps(res, indent=2))
+            return 3
+        role_by_alias = {"architect": "architect", "default": "executor"}
+        ok = True
+        post_executed = []
+        for manifest_request in manifest["requests"]:
+            if manifest_request["phase"] != "post_migration":
+                continue
+            request_id = manifest_request["id"]
+            if selected is not None and request_id not in selected:
+                continue
+            role = role_by_alias[manifest_request["alias"]]
+            post_executed.append(request_id)
+            executed_ids.append(request_id)
+            if not execute_request(res, manifest_request, fixtures, tokens[role], role):
+                ok = False
+                break
+        post_expected = [
+            rid for rid in expected_ids if manifest_requests[rid]["phase"] == "post_migration"
+        ]
+        post_matches = sorted(post_executed) == sorted(post_expected)
+        res["post_migration_ok"] = ok and post_matches and bool(post_executed)
+        res["executed_ids"] = executed_ids
+        res["expected_ids"] = expected_ids
+        if args.phase == "post_migration":
+            with open(args.result, "w", encoding="utf-8") as fh:
+                json.dump(res, fh, indent=2)
+            print(json.dumps(res, indent=2))
+            return 0 if res["post_migration_ok"] else 1
+
+    res["executed_ids"] = executed_ids
+    res["expected_ids"] = expected_ids
+    executed_matches = sorted(executed_ids) == sorted(expected_ids)
+    requests_ok = all(r.get("ok", False) for r in res.get("requests", []))
+    denials_ok = all(d.get("ok", False) for d in res.get("denials", []))
+    phases_ok = res.get("renewal_ok", True) and res.get("post_migration_ok", True)
+    result_ok = (
+        requests_ok
+        and denials_ok
+        and phases_ok
+        and executed_matches
+        and bool(executed_ids)
+    )
     with open(args.result, "w", encoding="utf-8") as fh:
         json.dump(res, fh, indent=2)
     print(json.dumps(res, indent=2))
-    return 0 if all(r.get("ok", False) for r in res.get("requests", [])) and all(d.get("ok", False) for d in res.get("denials", [])) else 1
+    return 0 if result_ok else 1
 
 
 if __name__ == "__main__":

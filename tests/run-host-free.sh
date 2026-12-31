@@ -58,6 +58,16 @@ cat > "$tmp/company-import-disabled.yml" <<'EOF'
     - company_import
 EOF
 $ANSIBLE -i 'localhost,' -c local "$tmp/company-import-disabled.yml"
+cat > "$tmp/restricted-egress-disabled.yml" <<'EOF'
+- hosts: localhost
+  gather_facts: false
+  vars:
+    restricted_egress_enabled: false
+    podman_network_mode: none
+  roles:
+    - restricted_egress
+EOF
+$ANSIBLE -i 'localhost,' -c local "$tmp/restricted-egress-disabled.yml"
 if [ "$created_vault" = 1 ]; then rm -f vault.yml; created_vault=0; fi
 if [ "$moved_vault" = 1 ]; then mv "$tmp/operator-vault.yml" vault.yml; moved_vault=0; fi
 # lock validation and tamper checks

@@ -567,13 +567,36 @@ def main():
     assert assert_idx < clone_idx
     assert "git" in str(flat[clone_idx][0])
     assert "Do nothing when company import is disabled (default)" not in names
-    for path in (ROOT / "playbooks").rglob("*.yml"):
-        doc = load_yaml(path)
-        for play in doc or []:
-            for task in (play or {}).get("tasks", []) + (play or {}).get("pre_tasks", []) + (play or {}).get("post_tasks", []):
-                if isinstance(task, dict):
-                    meta_value = task.get("ansible.builtin.meta", task.get("meta"))
-                    assert meta_value != "end_role", path
+
+    # 6b. Restricted egress uses the same supported guard and no role uses meta: end_role.
+    re_tasks = load_yaml(ROOT / "roles/restricted_egress/tasks/main.yml")
+    re_flat = flatten_tasks(re_tasks)
+    assert re_flat, "restricted_egress tasks must exist inside the guarded block"
+    for task, effective_when in re_flat:
+        assert task.get("ansible.builtin.meta", task.get("meta")) != "end_role"
+        assert "restricted_egress_enabled" in effective_when, task.get("name")
+        assert "podman_network_mode" in effective_when, task.get("name")
+
+    def task_dicts(node):
+        if isinstance(node, dict):
+            if any(key in node for key in ("name", "ansible.builtin.meta", "meta", "block")):
+                yield node
+            for value in node.values():
+                yield from task_dicts(value)
+        elif isinstance(node, list):
+            for item in node:
+                yield from task_dicts(item)
+
+    role_task_files = [
+        path
+        for path in sorted((ROOT / "roles").glob("*/tasks/*.yml"))
+        if not path.parts[-3].startswith(("geerlingguy.", "nginxinc."))
+    ]
+    assert role_task_files
+    for path in role_task_files + sorted((ROOT / "playbooks").rglob("*.yml")):
+        for task in task_dicts(load_yaml(path)):
+            meta_value = task.get("ansible.builtin.meta", task.get("meta"))
+            assert meta_value != "end_role", path
 
     # 7. No host OpenCode/OpenDesign installation paths in public roles/playbooks.
     for bad in ("roles/opencode", "roles/opendesign"):
