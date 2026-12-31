@@ -8,7 +8,7 @@
     "values_hashed_or_recorded": false
   },
   "inventory_path": "docs/production-rollout/inventory-fragment.yml",
-  "inventory_sha256": "014148b4d899fb3d99655ec7cba029e1ad8272f438fa5c5e9d9a38963a0ec4e6",
+  "inventory_sha256": "e97aa235ae582e0758b6409d02dde5a29bb405610d11e086a1db6a038fb467f3",
   "lock": {
     "adapter_provenance_attestation_url": "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89097359",
     "adapter_release_tag": "v1.1.4",
@@ -25,35 +25,8 @@
     "runtime_image_provenance_attestation_url": "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89096860",
     "runtime_image_tag": "v1.1.4"
   },
-  "pending_placeholder_count": 26,
-  "pending_placeholder_paths": [
-    "inventory.all.hosts.paperclip_host.ansible_host",
-    "inventory.all.hosts.paperclip_host.ansible_user",
-    "inventory.all.hosts.paperclip_host.ansible_ssh_private_key_file",
-    "inventory.all.vars.paperclip_domain",
-    "inventory.all.vars.keycloak_domain",
-    "inventory.all.vars.agentgateway_domain",
-    "inventory.all.vars.letsencrypt_email",
-    "inventory.all.vars.keycloak_admin_user",
-    "inventory.all.vars.paperclip_admin_email",
-    "inventory.all.vars.paperclip_company_name",
-    "inventory.all.vars.keycloak_realms[0].name",
-    "inventory.all.vars.keycloak_realms[0].service_targets[0].name",
-    "inventory.all.vars.keycloak_realms[0].service_targets[0].serviceAudience",
-    "inventory.all.vars.keycloak_realms[0].service_targets[0].scope",
-    "inventory.all.vars.keycloak_realms[0].service_targets[0].permissions[0]",
-    "inventory.all.vars.keycloak_realms[0].roles[2].tools[0].target",
-    "inventory.all.vars.keycloak_realms[0].roles[2].tools[0].tool",
-    "inventory.all.vars.keycloak_realms[0].roles[2].tools[0].permission",
-    "inventory.all.vars.keycloak_realms[0].agents[0].agent_id",
-    "inventory.all.vars.keycloak_realms[0].agents[0].agent_name",
-    "inventory.all.vars.keycloak_realms[0].agents[0].target",
-    "inventory.all.vars.keycloak_realms[0].agents[1].agent_id",
-    "inventory.all.vars.keycloak_realms[0].agents[1].agent_name",
-    "inventory.all.vars.keycloak_realms[0].agents[1].target",
-    "inventory.all.vars.llm.model_grants[0].realm",
-    "inventory.all.vars.llm.model_grants[0].clients[0]"
-  ],
+  "pending_placeholder_count": 0,
+  "pending_placeholder_paths": [],
   "real_provider_overrides": {},
   "registry": {
     "aliases": [
@@ -67,23 +40,48 @@
     "registry_sha256": "f426ab0941bab2f0efdfbf2dea5ea95dc4e612f80f8381084b483b32849e1031",
     "schema": "paperclip-provisioning-model-routing-registry/v1"
   },
-  "render_mode": "structural-template-render",
+  "render_mode": "real-production-render",
   "rendered": {
-    "agentgateway_config_semantic_sha256": "55084ea2c9c20333c6e9e6fcbc4dedf8c45680430403eab97d6303047f8c975c",
-    "agentgateway_config_sha256": "a8b60ea704cb70cd709fdbf078834676c37f35adca912feb9aa17a42a0bbeb17",
+    "agentgateway_config_semantic_sha256": "0718e804ba2abd57e03c2238da58f807c4ffe96ae3f6cddca720d21a06659069",
+    "agentgateway_config_sha256": "78900845a0fd13f3ce895ffa424b61233435315191f515dd15a6e41ec855d534",
     "environment_config_image": "ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:0f6d981a3419c29c7a8e0fe3fc66e742d1eb53088e54314be01bd5dad9395b31",
     "environment_config_sha256": "87b099c256e4518c6d248d35b4274d34ce8c08c0419094f4b04c5da705ced251",
-    "feature_off_agentgateway_config_sha256": "987d11b9375c54aa9a8a9f96b694b8654edc2d50360cf065e08b7d2c9321b322",
-    "initial_agents_sha256": "5a99cf98c8a3a27caffdc48787de4f98c550af21b8e694bcdc8c4528f68c131a",
+    "feature_off_agentgateway_config_sha256": "fa60da3ff051ff1fba58b58790bcd78cbe15efe9386dda291c1b75baa08fe583",
+    "initial_agents_sha256": "4eb0b9fee7b2e85b8874a8deb6dece42f2af88a4acdaa8f0dd30d93257fd226b",
     "per_agent": {
-      "PENDING_CTO_AGENT_SLUG": {
-        "bridge_sha256": "4db8691c77edf7faade1a34e27b18ff6a83bd7952db5bbb3adf078c1725f3301",
-        "opencode_sha256": "4689fa10e88d2949a48a2b9a794ffb67ec524aedb428ece1c6802abb9514da9a",
+      "chief-of-staff": {
+        "bridge_sha256": "59fae0080f10e406f54c69823d6f7c0008dc419f58e01ba2508eeca834420bc2",
+        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+        "selected_alias": "default"
+      },
+      "cto": {
+        "bridge_sha256": "e3b89cd75710ac81c9633a38535d5852030626be1a1828bc9bb31d9103b02ebf",
+        "opencode_sha256": "2298a3cda5bfc36fa839c068b951099dfffe3f103c83de3b61bc08e2c35b1612",
         "selected_alias": "architect"
       },
-      "PENDING_OTHER_AGENT_SLUG": {
-        "bridge_sha256": "7c940788c75b0ecf1957ee52bcdc8a19c77f2fd85aaea322a0097967e0b992c7",
-        "opencode_sha256": "77de1a06311225f20c5cf9ba8e569b051193a33627db5d5971d9250b71499db7",
+      "delivery-quality-engineer": {
+        "bridge_sha256": "8ffdf017ed7f3f6a273e9b511aacb7639413b6d4008ee4d81043c5d12aceaa10",
+        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+        "selected_alias": "default"
+      },
+      "identity-secrets-engineer": {
+        "bridge_sha256": "eb88513b7c0a889cd18912384c5e9c3fdbc37d1e64ec4b23b3f9b611a8e28705",
+        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+        "selected_alias": "default"
+      },
+      "platform-runtime-engineer": {
+        "bridge_sha256": "35f2f7140b9c808b6ca3dd0bfdac80c3be3a301088772de4fb62d187c25c0eab",
+        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+        "selected_alias": "default"
+      },
+      "pr-review-engineer": {
+        "bridge_sha256": "f894d23b31c50c9a1d46d0a059b6c5a6d0d3762ee8d6da4704c90300b98062f0",
+        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+        "selected_alias": "default"
+      },
+      "security-engineer": {
+        "bridge_sha256": "588e3f9f24cf6fbf0fd2116809990e0b248cf5c8db3d317725bc87f1e49ee9b7",
+        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
         "selected_alias": "default"
       }
     }
@@ -119,14 +117,49 @@
   "schema": "paperclip-provisioning-production-rollout-render/v1",
   "semantic_diff": {
     "feature_on_vs_feature_off_bridge": {
-      "PENDING_CTO_AGENT_SLUG": {
+      "chief-of-staff": {
         "added_top_level": [
           "llm"
         ],
         "removed_top_level": [],
         "unchanged_without_llm": true
       },
-      "PENDING_OTHER_AGENT_SLUG": {
+      "cto": {
+        "added_top_level": [
+          "llm"
+        ],
+        "removed_top_level": [],
+        "unchanged_without_llm": true
+      },
+      "delivery-quality-engineer": {
+        "added_top_level": [
+          "llm"
+        ],
+        "removed_top_level": [],
+        "unchanged_without_llm": true
+      },
+      "identity-secrets-engineer": {
+        "added_top_level": [
+          "llm"
+        ],
+        "removed_top_level": [],
+        "unchanged_without_llm": true
+      },
+      "platform-runtime-engineer": {
+        "added_top_level": [
+          "llm"
+        ],
+        "removed_top_level": [],
+        "unchanged_without_llm": true
+      },
+      "pr-review-engineer": {
+        "added_top_level": [
+          "llm"
+        ],
+        "removed_top_level": [],
+        "unchanged_without_llm": true
+      },
+      "security-engineer": {
         "added_top_level": [
           "llm"
         ],
@@ -143,19 +176,29 @@
       "shared_top_level_equal": true
     },
     "feature_on_vs_feature_off_initial_agents": {
-      "entries": 2,
+      "entries": 7,
       "ids": [
-        "PENDING_CTO_AGENT_SLUG",
-        "PENDING_OTHER_AGENT_SLUG"
+        "cto",
+        "chief-of-staff",
+        "identity-secrets-engineer",
+        "delivery-quality-engineer",
+        "pr-review-engineer",
+        "platform-runtime-engineer",
+        "security-engineer"
       ],
       "opencode_models": {
-        "PENDING_CTO_AGENT_SLUG": "agentgateway/architect",
-        "PENDING_OTHER_AGENT_SLUG": "agentgateway/default"
+        "chief-of-staff": "agentgateway/default",
+        "cto": "agentgateway/architect",
+        "delivery-quality-engineer": "agentgateway/default",
+        "identity-secrets-engineer": "agentgateway/default",
+        "platform-runtime-engineer": "agentgateway/default",
+        "pr-review-engineer": "agentgateway/default",
+        "security-engineer": "agentgateway/default"
       },
       "unchanged_without_opencode_model": true
     },
     "feature_on_vs_feature_off_opencode": {
-      "PENDING_CTO_AGENT_SLUG": {
+      "chief-of-staff": {
         "added_top_level": [
           "agent",
           "compaction",
@@ -168,7 +211,72 @@
         "mcp_identical": true,
         "removed_top_level": []
       },
-      "PENDING_OTHER_AGENT_SLUG": {
+      "cto": {
+        "added_top_level": [
+          "agent",
+          "compaction",
+          "enabled_providers",
+          "model",
+          "plugin",
+          "provider",
+          "small_model"
+        ],
+        "mcp_identical": true,
+        "removed_top_level": []
+      },
+      "delivery-quality-engineer": {
+        "added_top_level": [
+          "agent",
+          "compaction",
+          "enabled_providers",
+          "model",
+          "plugin",
+          "provider",
+          "small_model"
+        ],
+        "mcp_identical": true,
+        "removed_top_level": []
+      },
+      "identity-secrets-engineer": {
+        "added_top_level": [
+          "agent",
+          "compaction",
+          "enabled_providers",
+          "model",
+          "plugin",
+          "provider",
+          "small_model"
+        ],
+        "mcp_identical": true,
+        "removed_top_level": []
+      },
+      "platform-runtime-engineer": {
+        "added_top_level": [
+          "agent",
+          "compaction",
+          "enabled_providers",
+          "model",
+          "plugin",
+          "provider",
+          "small_model"
+        ],
+        "mcp_identical": true,
+        "removed_top_level": []
+      },
+      "pr-review-engineer": {
+        "added_top_level": [
+          "agent",
+          "compaction",
+          "enabled_providers",
+          "model",
+          "plugin",
+          "provider",
+          "small_model"
+        ],
+        "mcp_identical": true,
+        "removed_top_level": []
+      },
+      "security-engineer": {
         "added_top_level": [
           "agent",
           "compaction",
@@ -196,5 +304,5 @@
       "real_render_has_no_fake_endpoint": true
     }
   },
-  "status": "pending-readiness-inputs"
+  "status": "final"
 }

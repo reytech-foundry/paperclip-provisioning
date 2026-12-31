@@ -1,31 +1,35 @@
-# Production rollout inventory fragment (P1, approved plan revision 2).
+# Production rollout inventory fragment (P4, approved plan revision 2).
 #
-# Status: parameterized template. The new disposable production host, its
-# separate environment/Keycloak realm, and its exact enrolled agent list have
-# NOT been supplied yet. Every value containing PENDING is a placeholder, not a
-# guessed production value. Fill all PENDING values from the production
-# readiness record / pre-flight capture, regenerate render-evidence.json, and
-# return the changed bytes to P2/P3 review before P4 may run.
+# Status: readiness inputs bound from the REYA-442 production readiness record
+# and the user's confirmed binding answers. The target is the NEW disposable
+# production host supplied by the user; never apply this fragment to the
+# current Reytech Paperclip server.
 #
 # Never put secret values in this file. Provider credentials stay in vault.yml
 # under the aliases opencode_moonshot_token and opencode_deepseek_token.
+#
+# No Agentgateway MCP backend is intended: agentgateway_mcp_targets stays empty.
+# The pinned helper v1.1.2 bridge schema still requires one fixed service target
+# and tool rule, so this inventory declares the inert mcp-disabled target for
+# identity/LLM token plumbing only. No gateway MCP target is configured and no
+# MCP backend can be selected.
 all:
   hosts:
     paperclip_host:
-      ansible_host: "PENDING_PRODUCTION_HOST_ADDRESS"
-      ansible_user: "PENDING_PRODUCTION_SSH_USER"
-      ansible_ssh_private_key_file: "PENDING_SSH_PRIVATE_KEY_PATH"
+      ansible_host: "107.170.15.87"
+      ansible_user: "services"
+      ansible_ssh_private_key_file: "/home/paperclip/.ssh/id_rsa_reytech_remote"
       ansible_become: true
       ansible_python_interpreter: "/usr/bin/python3"
   vars:
-    # --- PENDING: supplied production host and separate disposable environment ---
-    paperclip_domain: "PENDING-PRODUCTION-PAPERCLIP.invalid"
-    keycloak_domain: "PENDING-PRODUCTION-KEYCLOAK.invalid"
-    agentgateway_domain: "PENDING-PRODUCTION-GATEWAY.invalid"
-    letsencrypt_email: "PENDING-LETSENCRYPT-EMAIL.invalid"
-    keycloak_admin_user: "PENDING_KEYCLOAK_ADMIN_USER"
-    paperclip_admin_email: "PENDING-PAPERCLIP-ADMIN-EMAIL.invalid"
-    paperclip_company_name: "PENDING_PAPERCLIP_COMPANY_NAME"
+    # --- Supplied production host and separate disposable environment ---
+    paperclip_domain: "paperclip.reytech.de"
+    keycloak_domain: "keycloak.reytech.de"
+    agentgateway_domain: "gateway.reytech.de"
+    letsencrypt_email: "admin@reytech.de"
+    keycloak_admin_user: "admin"
+    paperclip_admin_email: "admin@reytech.de"
+    paperclip_company_name: "Paperclip"
     letsencrypt_environment: "production"
     letsencrypt_challenge: "webroot"
     paperclip_port: 3100
@@ -63,45 +67,57 @@ all:
       claim_namespace: "paperclip"
       gateway_audience: "agentgateway"
 
-    # --- PENDING: exact separate Keycloak realm, MCP target, and enrolled agents ---
-    # Replace this single example realm with the exact realm from the supplied
-    # disposable environment. Replace PENDING_MCP_TARGET/PENDING_SERVICE_AUDIENCE/
-    # PENDING_TARGET_SCOPE/PENDING_MCP_TOOL/PENDING_TOOL_PERMISSION with the
-    # environment's declared MCP target and tool grant. Append every exact
-    # enrolled agent (at minimum the CTO service account) and mark the CTO with
-    # the architect role. Every client ID in llm.model_grants must be the exact
-    # '<client_id_prefix><agent_id>' value for that enrolled client.
+    # --- Separate Keycloak realm and exact 7 enrolled agents ---
+    # CTO is the sole architect and gets the architect model alias; the six
+    # other agents receive the generated default alias.
     keycloak_realms:
-      - name: "PENDING_PRODUCTION_REALM"
+      - name: "reytech-foundry"
         execution_role: executor
         service_targets:
-          - name: "PENDING_MCP_TARGET"
-            serviceAudience: "PENDING_SERVICE_AUDIENCE"
-            scope: "PENDING_TARGET_SCOPE"
-            permissions: ["PENDING_TOOL_PERMISSION"]
+          - name: "mcp-disabled"
+            serviceAudience: "svc-mcp-disabled"
+            scope: "target:mcp-disabled"
+            permissions: ["mcp.disabled"]
         roles:
           - name: executor
             description: Base execution role
           - name: architect
             description: CTO-only architect model role; grants no MCP tools
-          - name: mcp_reader
-            description: Read-only MCP tool role
+          - name: mcp_disabled
+            description: Inert helper identity rule for pinned helper v1.1.2; no MCP backend is configured
             tools:
-              - target: "PENDING_MCP_TARGET"
-                tool: "PENDING_MCP_TOOL"
-                permission: "PENDING_TOOL_PERMISSION"
+              - target: "mcp-disabled"
+                tool: "mcp_disabled"
+                permission: "mcp.disabled"
         agents:
-          - agent_id: "PENDING_CTO_AGENT_SLUG"
-            agent_name: "PENDING_CTO_AGENT_NAME"
-            target: "PENDING_MCP_TARGET"
-            roles: [executor, architect, mcp_reader]
-          # PENDING: replace with every other exact enrolled non-CTO agent, or
-          # delete this placeholder when the supplied environment confirms there
-          # are no other enrolled agents.
-          - agent_id: "PENDING_OTHER_AGENT_SLUG"
-            agent_name: "PENDING_OTHER_AGENT_NAME"
-            target: "PENDING_MCP_TARGET"
-            roles: [executor, mcp_reader]
+          - agent_id: "cto"
+            agent_name: "CTO"
+            target: "mcp-disabled"
+            roles: [executor, architect, mcp_disabled]
+          - agent_id: "chief-of-staff"
+            agent_name: "Chief of Staff"
+            target: "mcp-disabled"
+            roles: [executor, mcp_disabled]
+          - agent_id: "identity-secrets-engineer"
+            agent_name: "Identity & Secrets Engineer"
+            target: "mcp-disabled"
+            roles: [executor, mcp_disabled]
+          - agent_id: "delivery-quality-engineer"
+            agent_name: "Delivery & Quality Engineer"
+            target: "mcp-disabled"
+            roles: [executor, mcp_disabled]
+          - agent_id: "pr-review-engineer"
+            agent_name: "PR Review Engineer"
+            target: "mcp-disabled"
+            roles: [executor, mcp_disabled]
+          - agent_id: "platform-runtime-engineer"
+            agent_name: "Platform & Runtime Engineer"
+            target: "mcp-disabled"
+            roles: [executor, mcp_disabled]
+          - agent_id: "security-engineer"
+            agent_name: "Security Engineer"
+            target: "mcp-disabled"
+            roles: [executor, mcp_disabled]
 
     # Opt-in model routing, enabled only on this approved disposable production host.
     llm:
@@ -110,10 +126,10 @@ all:
         # CTO service-account client -> architect -> Moonshot kimi-k3.1-pro.
         # All other enrolled execution-role clients receive the generated
         # default alias -> DeepSeek deepseek-flash.
-        - realm: "PENDING_PRODUCTION_REALM"
+        - realm: "reytech-foundry"
           alias: architect
           specialized_role: architect
-          clients: ["pc-agent-PENDING_CTO_AGENT_SLUG"]
+          clients: ["pc-agent-cto"]
 
     # The per-agent migration map is applied only in P5 after the P4 canary
     # passes. Leave both keys unset during the P4 feature-on install.
