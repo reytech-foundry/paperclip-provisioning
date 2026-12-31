@@ -91,7 +91,8 @@ all:
     # source is an HTTPS repository URL, ref is a pinned full lowercase 40-hex
     # commit SHA, expected_count is the exact skill count in that source, and
     # attach is "all" (all declared agents) or an explicit list of inventory
-    # agent keys. Updates are explicit ref bumps, never branch tracking.
+    # agent keys. Never tracks a moving branch; a changed ref fails closed while
+    # an existing same-repository source remains in the company library.
     company_skills_enabled: false
     company_skills_source: ""
     company_skills_ref: ""

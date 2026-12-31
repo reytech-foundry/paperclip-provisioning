@@ -303,7 +303,9 @@ def test_validate_config_rejects_unknown_or_unpinned_inputs():
     assert ok.returncode == 0, ok.stderr
     assert ok.stdout == "company_skills_config=ok\n"
     assert SKILLS.validate_source(SOURCE + "/") == SOURCE
-    assert SKILLS.validate_source("https://GitHub.com/Example-Org/Example-Skills") == "https://github.com/Example-Org/Example-Skills"
+    assert SKILLS.validate_source("https://GitHub.com/Example-Org/Example-Skills") == SOURCE
+    assert SKILLS.validate_source("https://github.com/Example-Org/Example-Skills.git") == SOURCE
+    assert SKILLS.normalize_source("https://GitHub.com/Example-Org/Example-Skills/tree/" + REF) == SOURCE
 
 
 def test_fake_api_import_attach_preserves_existing_and_is_idempotent():
@@ -412,25 +414,35 @@ def test_unknown_explicit_attach_key_fails_before_any_mutation():
         assert state.sync_posts == []
 
 
-def test_existing_wrong_ref_is_reimported_then_attached_and_rerun_is_idempotent():
+def test_existing_wrong_ref_fails_closed_before_import():
     old_ref = OTHER_REF
-    state = State(library=[
-        skill("alpha-skill", 1, ref=old_ref),
-        skill("beta-skill", 2, ref=old_ref),
-        skill("gamma-skill", 3, ref=old_ref),
-    ], agents={UUID_A: list(s["key"] for s in expected_skills(ref=old_ref))}, import_mode="normal")
+    old_skills = expected_skills(ref=old_ref)
+    state = State(library=old_skills, agents={
+        UUID_A: [s["key"] for s in old_skills],
+        UUID_B: ["legacy/two/existing-skill"],
+    })
     with fake_server(state) as base_url:
-        config = skill_config(attach=["agent-one"])
-        first = run_script(base_url, config)
-        assert first.returncode == 0, first.stderr
-        assert "company_skills=ok changed=1 imported=3 attached=1" in first.stdout, first.stdout
+        result = run_script(base_url, skill_config(attach=["agent-one"]))
+        assert result.returncode != 0
+        assert "existing company skill library" in result.stderr, result.stderr
+        assert old_ref in result.stderr, result.stderr
+        assert state.import_posts == []
+        assert state.sync_posts == []
+        assert [s["key"] for s in state.library] == [s["key"] for s in old_skills]
+        assert state.agents[UUID_A] == [s["key"] for s in old_skills]
+        assert state.agents[UUID_B] == ["legacy/two/existing-skill"]
+
+
+def test_mixed_case_github_source_matches_lowercased_paperclip_locator():
+    state = State()
+    mixed_case = "https://GitHub.com/Example-Org/Example-Skills"
+    with fake_server(state) as base_url:
+        result = run_script(base_url, skill_config(source=mixed_case))
+        assert result.returncode == 0, result.stderr
         assert state.import_posts == [{"source": f"{SOURCE}/tree/{REF}"}]
-        assert all(s["sourceRef"] == REF for s in state.library)
-        assert state.agents[UUID_A] == [s["key"] for s in expected_skills(ref=REF)]
-        second = run_script(base_url, config)
-        assert second.returncode == 0, second.stderr
-        assert "company_skills=ok changed=0" in second.stdout, second.stdout
-        assert len(state.import_posts) == 1
+        assert state.agents[UUID_A] == [
+            "legacy/one/existing-skill",
+        ] + [s["key"] for s in expected_skills()]
 
 
 def test_inventory_defaults_and_task_wiring():

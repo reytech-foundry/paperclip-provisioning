@@ -62,7 +62,10 @@ def validate_source(value):
         segments[1] = segments[1][:-4]
     if not segments[0] or not segments[1]:
         fail("company_skills_source repository path is invalid")
-    return f"https://{parsed.hostname.lower()}/" + "/".join(segments)
+    hostname = parsed.hostname.lower()
+    if hostname == "github.com":
+        segments = [segment.lower() for segment in segments]
+    return f"https://{hostname}/" + "/".join(segments)
 
 
 def normalize_source(value):
@@ -73,11 +76,14 @@ def normalize_source(value):
         return None
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
         return None
+    hostname = parsed.hostname.lower()
     path = parsed.path.rstrip("/")
     path = re.sub(r"/tree/[0-9a-fA-F]{40}$", "", path)
     if path.endswith(".git"):
         path = path[:-4]
-    return f"https://{parsed.hostname.lower()}{path}"
+    if hostname == "github.com":
+        path = path.lower()
+    return f"https://{hostname}{path}"
 
 
 def validate_attach(value):
@@ -348,6 +354,13 @@ def run(args):
     if existing_keys is not None:
         target_keys = existing_keys
     else:
+        if source_skills:
+            refs = sorted({str(skill.get("sourceRef")) for skill in source_skills})
+            fail(
+                "existing company skill library has skills for this repository that do not match "
+                f"the configured pinned ref and inventory (refs: {', '.join(refs)}); "
+                "remove or reconcile the existing source before provisioning"
+            )
         _, response = http(
             "POST",
             api + f"/api/companies/{company_path}/skills/import",

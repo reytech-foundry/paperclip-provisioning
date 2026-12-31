@@ -389,15 +389,24 @@ attaches the skills to the selected saved agents.
 | `company_skills_attach` | `"all"` for every declared agent in the verified agent map, or a non-empty list of declared inventory agent keys |
 
 The pinned ref is passed through the Paperclip import API as the repository
-source with `/tree/<ref>` appended, so updates are explicit ref bumps and never
-track a moving branch. The import remains in the company library only if the
-import response and the resulting company skill library contain exactly the
-configured count of skills, every skill's `sourceLocator` matches the exact
-configured source, `sourceRef` equals the pinned ref, `sourceType` is `github`,
+source with `/tree/<ref>` appended; provisioning never tracks a moving branch.
+GitHub owner and repository path segments are normalized to lowercase to match
+the Paperclip `sourceLocator`. The import is accepted only if the import
+response and the resulting company skill library contain exactly the configured
+count of skills, every skill's `sourceLocator` matches the exact configured
+source, `sourceRef` equals the pinned ref, `sourceType` is `github`,
 `compatibility` is `compatible`, and the declared `trustLevel` is a known level
 that matches the file inventory (`markdown_only`, `assets` or
 `scripts_executables`). Any count, source, ref, trust or compatibility mismatch
 fails closed before any agent assignment changes.
+
+Paperclip keys GitHub sources by repository URL and pinned ref, so importing a
+different ref would create a second source with new skill keys and leave the
+old-ref skills in the company library. If any skills for the same repository
+already exist and do not exactly match the configured ref and inventory,
+provisioning therefore fails closed before calling import. Remove or reconcile
+the existing source from the company library before provisioning a different
+ref; there is no automatic migration or cleanup path.
 
 For each selected agent, provisioning reads the existing `desiredSkills` and
 posts only missing canonical skill keys to `POST
