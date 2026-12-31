@@ -25,7 +25,8 @@ configuration file. SSH private-key contents never enter either file.
 | `llm` | no | Opt-in model-access identity contract, disabled by default (`enabled: false`, no `model_grants`). When enabled, adds the optional `llm.infer` scope to each declared per-agent client and generates the `default` grant/exclusion contract from the deny-by-default `model_grants` matrix. See "Model access identity contract" below |
 | `agentgateway_mcp_targets`, `agentgateway_env_secrets_map` | no | Empty by default. When `llm.enabled` is true, the existing vault placeholders `opencode_moonshot_token` and `opencode_deepseek_token` are additionally mapped only to the gateway-only `MOONSHOT_API_KEY` and `DEEPSEEK_API_KEY` variables; missing values prevent enablement. See [model-routing-requirements.md](model-routing-requirements.md) |
 | `agentgateway_llm_models`, `agentgateway_llm_allowed_paths`, `agentgateway_llm_base_url_overrides` | no | Role defaults for the exact model/provider/path/policy registry (initially only `architect` and `default`). `agentgateway_llm_base_url_overrides` is for hermetic fake renders only; leave empty in real renders. Extend only through [model-routing-extension-guide.md](model-routing-extension-guide.md) |
-| `agentgateway_ui_enabled`, `company_import_enabled`, `dns_acme_enabled`, `restricted_egress_enabled` | no | Disabled by default |
+| `agentgateway_ui_enabled`, `company_export_enabled`, `dns_acme_enabled`, `restricted_egress_enabled` | no | Disabled by default |
+| `company_export_*` | no | Structure-only portable company package import (disabled by default): `company_export_enabled`, `company_export_repo_url`, `company_export_ref` (full SHA or tag), `company_export_path` (optional subpath), `company_export_include` (subset of `company`, `agents`, `skills`), `company_export_company_name` (operator-chosen target name), `company_export_collision_policy` (`skip` or `rename`, never `replace`), `company_export_token` (defaults to vault `company_export_github_token`), optional `company_export_secret_bindings` and `company_export_agent_bindings`. See [company-export.md](company-export.md) |
 | `component_mirror_base_url`, `runtime_image_registry_mirror` | test only | Approved controlled mirror and local registry fixture; leave empty for canonical release assets |
 | `component_cosign_public_key_path`, `component_helper_cosign_public_key_path` | no | Public cosign verification keys; default to the tracked `release/` keys. Relative filenames are staged from `release/`; absolute target paths are accepted for an approved mirror |
 
@@ -478,7 +479,7 @@ Optional empty values: `agentgateway_ui_basic_auth_password`,
 `opencode_deepseek_token`, `opencode_moonshot_token`,
 `agentgateway_cloudflare_api_token`, `agentgateway_digitalocean_token`,
 `agentgateway_github_token`, `agentgateway_context7_api_key`,
-`certbot_cloudflare_api_token`, `company_import_github_token`. Optional values
+`certbot_cloudflare_api_token`, `company_export_github_token`. Optional values
 are required only when their feature is enabled.
 
 Encrypt and edit the vault interactively:

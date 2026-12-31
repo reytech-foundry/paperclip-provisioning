@@ -1,0 +1,17 @@
+---
+company_export_enabled: false
+company_export_repo_url: ""
+company_export_ref: ""
+company_export_path: ""
+company_export_include: ["company", "agents", "skills"]
+company_export_company_name: ""
+company_export_collision_policy: "skip"
+company_export_token: "{{ company_export_github_token | default('') }}"
+company_export_secret_bindings: {}
+company_export_agent_bindings: {}
+company_export_bootstrap_company_name: "{{ paperclip_company_name | default('Paperclip') }}"
+company_export_base_url: "http://127.0.0.1:{{ paperclip_port | default(3100) }}"
+company_export_token_file: "{{ paperclip_board_token_file | default('/etc/paperclip-provisioning/board-token.json') }}"
+company_export_work_dir: "/opt/paperclip-provisioning/company-export"
+company_export_plan_path: "{{ company_export_work_dir }}/plan.json"
+company_export_receipt_path: "/opt/paperclip-provisioning/company-export-receipt.json"

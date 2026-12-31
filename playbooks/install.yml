@@ -145,7 +145,7 @@
 
     - name: Optional company import (disabled by default)
       ansible.builtin.include_role:
-        name: company_import
+        name: company_export
 
     - name: Report successful installation
       ansible.builtin.debug:

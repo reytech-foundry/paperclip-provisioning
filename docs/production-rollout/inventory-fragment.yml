@@ -49,8 +49,15 @@ all:
     agentgateway_ui_enabled: false
     agentgateway_ui_domain: ""
     agentgateway_ui_basic_auth_user: "admin"
-    company_import_enabled: false
-    company_import_repo_url: ""
+    company_export_enabled: false
+    company_export_repo_url: ""
+    company_export_ref: ""
+    company_export_path: ""
+    company_export_include: ["company", "agents", "skills"]
+    company_export_company_name: ""
+    company_export_collision_policy: "skip"
+    company_export_secret_bindings: {}
+    company_export_agent_bindings: {}
     dns_acme_enabled: false
 
     # --- Exact reviewed component refs (components.lock.yml; leave empty for canonical release assets) ---

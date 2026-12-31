@@ -49,15 +49,15 @@ fi
 $ANSIBLE -i inventory.example.yml $vault_args --syntax-check playbooks/install.yml
 $ANSIBLE -i inventory.example.yml $vault_args --syntax-check playbooks/verify.yml
 $ANSIBLE -i inventory.example.yml $vault_args --syntax-check playbooks/rollback.yml
-cat > "$tmp/company-import-disabled.yml" <<'EOF'
+cat > "$tmp/company-export-disabled.yml" <<'EOF'
 - hosts: localhost
   gather_facts: false
   vars:
-    company_import_enabled: false
+    company_export_enabled: false
   roles:
-    - company_import
+    - company_export
 EOF
-$ANSIBLE -i 'localhost,' -c local "$tmp/company-import-disabled.yml"
+$ANSIBLE -i 'localhost,' -c local "$tmp/company-export-disabled.yml"
 cat > "$tmp/restricted-egress-disabled.yml" <<'EOF'
 - hosts: localhost
   gather_facts: false
@@ -127,6 +127,7 @@ if ! (cd /tmp && ansible-galaxy collection list community.general 2>/dev/null | 
 fi
 echo "collection_visibility=pass"
 $PYTHON tests/requirements_pinning_test.py
+$PYTHON tests/company_export_bootstrap_test.py
 $PYTHON tests/disabled_features_test.py
 $PYTHON tests/tampered_mirror_fixture_test.py
 $PYTHON tests/cosign_legacy_compat_test.py

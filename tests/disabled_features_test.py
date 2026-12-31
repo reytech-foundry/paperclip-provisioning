@@ -122,7 +122,7 @@ def main():
     assert inv["agent_identity"]["tool_rules"] == []
     for flag in (
         "agentgateway_ui_enabled",
-        "company_import_enabled",
+        "company_export_enabled",
         "dns_acme_enabled",
         "restricted_egress_enabled",
     ):
@@ -531,11 +531,14 @@ def main():
     assert "host_opencode=absent" in pe_tasks_text and "host_opendesign=absent" in pe_tasks_text
     assert "no host OpenCode" in pe_tasks_text.lower() or "host OpenCode" in pe_tasks_text
 
-    # 6. Company import disabled by default; supported ansible-core 2.16 guard.
-    ci_defaults = load_yaml(ROOT / "roles/company_import/defaults/main.yml")
-    assert ci_defaults["company_import_enabled"] is False
-    assert ci_defaults["company_import_repo_url"] == ""
-    ci_tasks = load_yaml(ROOT / "roles/company_import/tasks/main.yml")
+    # 6. Company export/import disabled by default; supported ansible-core 2.16 guard.
+    ci_defaults = load_yaml(ROOT / "roles/company_export/defaults/main.yml")
+    assert ci_defaults["company_export_enabled"] is False
+    assert ci_defaults["company_export_repo_url"] == ""
+    assert ci_defaults["company_export_ref"] == ""
+    assert ci_defaults["company_export_company_name"] == ""
+    assert ci_defaults["company_export_collision_policy"] == "skip"
+    ci_tasks = load_yaml(ROOT / "roles/company_export/tasks/main.yml")
 
     def flatten_tasks(tasks, inherited_when=""):
         flattened = []
@@ -555,18 +558,23 @@ def main():
     for task, effective_when in flat:
         meta_value = task.get("ansible.builtin.meta", task.get("meta"))
         assert meta_value != "end_role", "meta: end_role is unsupported on ansible-core 2.16.3"
-        assert "company_import_enabled | bool" in effective_when, task.get("name")
+        assert "company_export_enabled | bool" in effective_when, task.get("name")
     assert_idx = next(
         i for i, (task, _) in enumerate(flat)
-        if task.get("name") == "Require an explicit repository URL when company import is enabled"
+        if task.get("name") == "Require explicit company export inputs when enabled"
     )
-    clone_idx = next(
+    plan_idx = next(
         i for i, (task, _) in enumerate(flat)
-        if task.get("name") == "Clone the optional company repository"
+        if task.get("name") == "Validate the pinned company export package and compute required bindings"
     )
-    assert assert_idx < clone_idx
-    assert "git" in str(flat[clone_idx][0])
-    assert "Do nothing when company import is disabled (default)" not in names
+    apply_idx = next(
+        i for i, (task, _) in enumerate(flat)
+        if task.get("name") == "Apply the pinned structure-only company export"
+    )
+    assert assert_idx < plan_idx < apply_idx
+    assert "company_export_bootstrap.py" in str(flat[plan_idx][0])
+    assert "company_export_bootstrap.py" in str(flat[apply_idx][0])
+    assert "Do nothing when company export is disabled (default)" not in names
 
     # 6b. Restricted egress uses the same supported guard and no role uses meta: end_role.
     re_tasks = load_yaml(ROOT / "roles/restricted_egress/tasks/main.yml")

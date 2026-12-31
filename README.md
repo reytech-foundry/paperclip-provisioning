@@ -120,8 +120,10 @@ recreating them. Drift is reported or corrected rather than hidden.
 
 ## Optional features
 
-Company import, Agentgateway UI, DNS ACME, restricted egress, model providers,
-and MCP targets are optional and disabled by default. Restricted egress is an
+Company export/import, Agentgateway UI, DNS ACME, restricted egress, model
+providers, and MCP targets are optional and disabled by default. See
+`docs/company-export.md` for the structure-only portable company package
+contract and export tooling. Restricted egress is an
 explicit opt-in that also requires `restricted_egress_enabled: true`; see
 `docs/configuration.md` for the complete provider/helper configuration and
 `docs/components.md` for the strict token-expiry boundary.
