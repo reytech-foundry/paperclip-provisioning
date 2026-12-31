@@ -128,7 +128,8 @@ python3 roles/podman_environment/files/github_review_governance.py \
 
 Without `--require-live`, an API response that exposes no permission evidence
 is reported as `unavailable` rather than silently treated as a pass. With
-`--require-live`, missing or unavailable observations fail closed. Review
+`--require-live`, missing or unavailable observations are reported as failures
+and fail closed. Review
 identities pass only with positive read/review evidence: repository
 permissions with pull and without push/admin/maintain, or fine-grained
 capabilities with contents read and pull request review (write) permission,

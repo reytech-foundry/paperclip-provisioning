@@ -915,6 +915,10 @@ def verify_all(model, policy_documents=None, token_observations=None, require_li
             errs = ["live token observation was not supplied"] if require_live else []
         else:
             status, errs = verify_token_permissions(identity["kind"], observation)
+            if require_live and status == "unavailable":
+                status = "fail"
+                if not errs:
+                    errs = ["live token evidence is unavailable"]
         report["tokens"][identity["name"]] = {"status": status, "errors": errs}
         if status == "fail":
             report["ok"] = False

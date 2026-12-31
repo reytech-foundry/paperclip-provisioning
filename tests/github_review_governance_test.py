@@ -415,6 +415,28 @@ def test_verify_aggregates_policy_and_token_live_requirement():
     )
     assert optional_live["ok"] is True
     assert optional_live["tokens"]["quill-reviewer"]["status"] == "unavailable"
+    unavailable_observations = {
+        "quill-reviewer": {"status": 200},
+        "quill-writer": {"status": 200},
+    }
+    unavailable_optional = GOV.verify_all(
+        model,
+        policy_documents={"invented-org/invented-ledger": compliant},
+        token_observations=unavailable_observations,
+        require_live=False,
+    )
+    assert unavailable_optional["ok"] is True
+    assert unavailable_optional["tokens"]["quill-reviewer"]["status"] == "unavailable"
+    assert unavailable_optional["tokens"]["quill-writer"]["status"] == "unavailable"
+    unavailable_live = GOV.verify_all(
+        model,
+        policy_documents={"invented-org/invented-ledger": compliant},
+        token_observations=unavailable_observations,
+        require_live=True,
+    )
+    assert unavailable_live["ok"] is False
+    assert unavailable_live["tokens"]["quill-reviewer"]["status"] == "fail"
+    assert unavailable_live["tokens"]["quill-writer"]["status"] == "fail"
 
 
 def test_cli_reads_ansible_inventory_and_runs_policy_and_token_verification():
@@ -470,6 +492,20 @@ def test_cli_reads_ansible_inventory_and_runs_policy_and_token_verification():
         )
         assert verified.returncode == 0, verified.stdout + verified.stderr
         assert "verify=pass " in verified.stdout
+        unavailable_observations = tmp / "observations-unavailable.json"
+        unavailable_observations.write_text(json.dumps({
+            "quill-reviewer": {"status": 200},
+            "quill-writer": {"status": 200},
+        }), encoding="utf-8")
+        unavailable_live = run(
+            "verify", "--inventory", str(inventory),
+            "--policy-dir", str(policy_dir),
+            "--token-observations", str(unavailable_observations),
+            "--require-live",
+        )
+        assert unavailable_live.returncode != 0
+        assert "verify=fail " in unavailable_live.stdout
+        assert unavailable_live.stdout.count('"status": "fail"') == 2
         # A missing inventory section fails closed instead of treating the whole file as the section.
         missing = tmp / "missing.yml"
         missing.write_text("all:\n  vars:\n    paperclip_domain: example.test\n", encoding="utf-8")
