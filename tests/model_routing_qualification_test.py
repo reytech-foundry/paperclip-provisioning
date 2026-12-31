@@ -104,13 +104,17 @@ def main():
         if name != "model-routing-requirements.md":
             pass
     registry = (ROOT / "docs" / "model-routing-registry.yml").read_text(encoding="utf-8")
-    for needle in ("agentgateway/architect", "agentgateway/default", "kimi-k3.1-pro", "deepseek-flash", "/v1/models", "/v1/chat/completions", "llm.infer"):
+    for needle in ("agentgateway/specialist", "agentgateway/default", "example-large-model", "example-default-model", "/v1/models", "/v1/chat/completions", "llm.infer", "api_key_env", "example_api_key"):
         assert needle in registry, needle
     glossary = (ROOT / "docs" / "glossary.md").read_text(encoding="utf-8").lower()
     for term in (
-        "managed model alias", "architect role", "executor role", "specialized model role",
-        "model grant matrix", "allowed gateway path", "llm scope", "mcp profile-a",
+        "managed model alias", "inventory ownership", "export package ownership",
+        "convention over mapping", "executor role", "specialized model role",
+        "model grant matrix", "authorized aliases", "selected alias",
+        "allowed gateway path", "llm scope", "mcp profile-a",
         "llm token profile", "gateway provider credential",
+        "structure-only company export", "instruction-bundle verification",
+        "runtime tool manifest", "tool-release promotion pipeline", "review governance",
     ):
         assert term in glossary, f"glossary missing {term}"
     assert (ROOT / "docs" / "adr" / "0003-agentgateway-exact-model-routing.md").exists()

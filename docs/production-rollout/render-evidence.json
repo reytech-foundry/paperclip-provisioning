@@ -2,13 +2,13 @@
   "gateway_env": {
     "feature_off_variable_names": [],
     "feature_on_variable_names": [
-      "DEEPSEEK_API_KEY",
-      "MOONSHOT_API_KEY"
+      "EXAMPLE_API_KEY",
+      "EXAMPLE_DEFAULT_API_KEY"
     ],
     "values_hashed_or_recorded": false
   },
   "inventory_path": "docs/production-rollout/inventory-fragment.yml",
-  "inventory_sha256": "e97aa235ae582e0758b6409d02dde5a29bb405610d11e086a1db6a038fb467f3",
+  "inventory_sha256": "42bf19a9091e653da2890737d0beb0502f3ac2ae15344a14949ea55e39d2bf39",
   "lock": {
     "adapter_provenance_attestation_url": "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89097359",
     "adapter_release_tag": "v1.1.4",
@@ -30,72 +30,72 @@
   "real_provider_overrides": {},
   "registry": {
     "aliases": [
-      "architect",
-      "default"
+      "default",
+      "specialist"
     ],
     "paths": [
       "GET /v1/models",
       "POST /v1/chat/completions"
     ],
-    "registry_sha256": "f426ab0941bab2f0efdfbf2dea5ea95dc4e612f80f8381084b483b32849e1031",
+    "registry_sha256": "18cc1150bb5c6c8e090a1d02b32e0ab1f089c0f78db62f3814c0ac2055d7af55",
     "schema": "paperclip-provisioning-model-routing-registry/v1"
   },
   "render_mode": "real-production-render",
   "rendered": {
-    "agentgateway_config_semantic_sha256": "0718e804ba2abd57e03c2238da58f807c4ffe96ae3f6cddca720d21a06659069",
-    "agentgateway_config_sha256": "78900845a0fd13f3ce895ffa424b61233435315191f515dd15a6e41ec855d534",
+    "agentgateway_config_semantic_sha256": "727965025bfc78412094f2ee500d405ed16f753b9a855b5656f40ddf6e734555",
+    "agentgateway_config_sha256": "63d9867363fa62fc95408979d583629b4a8d720e7ec44dd651ac7c8734af3d9c",
     "environment_config_image": "ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:0f6d981a3419c29c7a8e0fe3fc66e742d1eb53088e54314be01bd5dad9395b31",
     "environment_config_sha256": "87b099c256e4518c6d248d35b4274d34ce8c08c0419094f4b04c5da705ced251",
-    "feature_off_agentgateway_config_sha256": "fa60da3ff051ff1fba58b58790bcd78cbe15efe9386dda291c1b75baa08fe583",
-    "initial_agents_sha256": "4eb0b9fee7b2e85b8874a8deb6dece42f2af88a4acdaa8f0dd30d93257fd226b",
+    "feature_off_agentgateway_config_sha256": "f601dfdfefeb2f69c8eee743417204c97cec98d3a1287628a9c07212c1ebaa6c",
+    "initial_agents_sha256": "54f1384ceff5aa250d4a80fa639081d0843a88a31d212dafe7de8d4c8a9123f4",
     "per_agent": {
-      "chief-of-staff": {
-        "bridge_sha256": "59fae0080f10e406f54c69823d6f7c0008dc419f58e01ba2508eeca834420bc2",
-        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+      "operator1": {
+        "bridge_sha256": "77180912fefdd0b75fa9f969519c6788f06414e03521934aaa23935ddb118c4f",
+        "opencode_sha256": "46691c1050771a69e155f0660e392292839d2766fc85ace293dfdd28455e0107",
+        "selected_alias": "specialist"
+      },
+      "reviewer1": {
+        "bridge_sha256": "8a8e6da5918206b5df7c65982590e6f48662f990da68bfd3868208aa373d0d74",
+        "opencode_sha256": "c7c72844a4ca4f05d6915b0f638dddff25d0a0d24c8fc4a89fccd5e56f9e4d3e",
         "selected_alias": "default"
       },
-      "cto": {
-        "bridge_sha256": "e3b89cd75710ac81c9633a38535d5852030626be1a1828bc9bb31d9103b02ebf",
-        "opencode_sha256": "2298a3cda5bfc36fa839c068b951099dfffe3f103c83de3b61bc08e2c35b1612",
-        "selected_alias": "architect"
-      },
-      "delivery-quality-engineer": {
-        "bridge_sha256": "8ffdf017ed7f3f6a273e9b511aacb7639413b6d4008ee4d81043c5d12aceaa10",
-        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+      "worker1": {
+        "bridge_sha256": "7847a0149625af3cdbfe817298bcd845b86786fe0c7850abbec60014ce47518e",
+        "opencode_sha256": "c7c72844a4ca4f05d6915b0f638dddff25d0a0d24c8fc4a89fccd5e56f9e4d3e",
         "selected_alias": "default"
       },
-      "identity-secrets-engineer": {
-        "bridge_sha256": "eb88513b7c0a889cd18912384c5e9c3fdbc37d1e64ec4b23b3f9b611a8e28705",
-        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+      "worker2": {
+        "bridge_sha256": "ac05e60a4796c6667724178aa0d52aa273c5656a6e5f9c181f7924e122c5326e",
+        "opencode_sha256": "c7c72844a4ca4f05d6915b0f638dddff25d0a0d24c8fc4a89fccd5e56f9e4d3e",
         "selected_alias": "default"
       },
-      "platform-runtime-engineer": {
-        "bridge_sha256": "35f2f7140b9c808b6ca3dd0bfdac80c3be3a301088772de4fb62d187c25c0eab",
-        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+      "worker3": {
+        "bridge_sha256": "ccf156260a252cefbc2193dfa4acf0b36ab4e7b2d158129adbd70c5d92fe72e4",
+        "opencode_sha256": "c7c72844a4ca4f05d6915b0f638dddff25d0a0d24c8fc4a89fccd5e56f9e4d3e",
         "selected_alias": "default"
       },
-      "pr-review-engineer": {
-        "bridge_sha256": "f894d23b31c50c9a1d46d0a059b6c5a6d0d3762ee8d6da4704c90300b98062f0",
-        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+      "worker4": {
+        "bridge_sha256": "89984067f11b07af9d2b42471499228975e6703ba81d029ad2ef387542b9742c",
+        "opencode_sha256": "c7c72844a4ca4f05d6915b0f638dddff25d0a0d24c8fc4a89fccd5e56f9e4d3e",
         "selected_alias": "default"
       },
-      "security-engineer": {
-        "bridge_sha256": "588e3f9f24cf6fbf0fd2116809990e0b248cf5c8db3d317725bc87f1e49ee9b7",
-        "opencode_sha256": "286a0c742cdf5373aa5b9932148cba3743a07d6743541f31c249ba60080cbc16",
+      "worker5": {
+        "bridge_sha256": "d3f5cf041e1052924651bde2f566dc8a6dde276524b8b1082912905d25ff5cb4",
+        "opencode_sha256": "c7c72844a4ca4f05d6915b0f638dddff25d0a0d24c8fc4a89fccd5e56f9e4d3e",
         "selected_alias": "default"
       }
     }
   },
   "rendered_models": {
     "aliases": [
-      "architect",
+      "specialist",
       "default"
     ],
     "providers": {
-      "architect": {
-        "api_key_ref": "$MOONSHOT_API_KEY",
-        "base_url": "https://api.moonshot.ai/v1",
-        "model": "kimi-k3.1-pro",
+      "default": {
+        "api_key_ref": "$EXAMPLE_DEFAULT_API_KEY",
+        "base_url": "https://api.example.invalid/v1",
+        "model": "example-default-model",
         "provider": {
           "custom": {
             "formats": [
@@ -106,60 +106,68 @@
           }
         }
       },
-      "default": {
-        "api_key_ref": "$DEEPSEEK_API_KEY",
-        "base_url": null,
-        "model": "deepseek-flash",
-        "provider": "deepseek"
+      "specialist": {
+        "api_key_ref": "$EXAMPLE_API_KEY",
+        "base_url": "https://api.example.invalid/v1",
+        "model": "example-large-model",
+        "provider": {
+          "custom": {
+            "formats": [
+              {
+                "type": "completions"
+              }
+            ]
+          }
+        }
       }
     }
   },
   "schema": "paperclip-provisioning-production-rollout-render/v1",
   "semantic_diff": {
     "feature_on_vs_feature_off_bridge": {
-      "chief-of-staff": {
+      "operator1": {
         "added_top_level": [
           "llm"
         ],
         "removed_top_level": [],
         "unchanged_without_llm": true
       },
-      "cto": {
+      "reviewer1": {
         "added_top_level": [
           "llm"
         ],
         "removed_top_level": [],
         "unchanged_without_llm": true
       },
-      "delivery-quality-engineer": {
+      "worker1": {
         "added_top_level": [
           "llm"
         ],
         "removed_top_level": [],
         "unchanged_without_llm": true
       },
-      "identity-secrets-engineer": {
+      "worker2": {
         "added_top_level": [
           "llm"
         ],
         "removed_top_level": [],
         "unchanged_without_llm": true
       },
-      "platform-runtime-engineer": {
+      "worker3": {
         "added_top_level": [
           "llm"
         ],
         "removed_top_level": [],
         "unchanged_without_llm": true
       },
-      "pr-review-engineer": {
+      "worker4": {
         "added_top_level": [
           "llm"
         ],
         "removed_top_level": [],
         "unchanged_without_llm": true
       },
-      "security-engineer": {
+      "worker5": {
         "added_top_level": [
           "llm"
         ],
@@ -178,27 +186,27 @@
     "feature_on_vs_feature_off_initial_agents": {
       "entries": 7,
       "ids": [
-        "cto",
-        "chief-of-staff",
-        "identity-secrets-engineer",
-        "delivery-quality-engineer",
-        "pr-review-engineer",
-        "platform-runtime-engineer",
-        "security-engineer"
+        "operator1",
+        "reviewer1",
+        "worker1",
+        "worker2",
+        "worker3",
+        "worker4",
+        "worker5"
       ],
       "opencode_models": {
-        "chief-of-staff": "agentgateway/default",
-        "cto": "agentgateway/architect",
-        "delivery-quality-engineer": "agentgateway/default",
-        "identity-secrets-engineer": "agentgateway/default",
-        "platform-runtime-engineer": "agentgateway/default",
-        "pr-review-engineer": "agentgateway/default",
-        "security-engineer": "agentgateway/default"
+        "operator1": "agentgateway/specialist",
+        "reviewer1": "agentgateway/default",
+        "worker1": "agentgateway/default",
+        "worker2": "agentgateway/default",
+        "worker3": "agentgateway/default",
+        "worker4": "agentgateway/default",
+        "worker5": "agentgateway/default"
       },
       "unchanged_without_opencode_model": true
     },
     "feature_on_vs_feature_off_opencode": {
-      "chief-of-staff": {
+      "operator1": {
         "added_top_level": [
           "agent",
           "compaction",
@@ -211,7 +219,7 @@
         "mcp_identical": true,
         "removed_top_level": []
       },
-      "cto": {
+      "reviewer1": {
         "added_top_level": [
           "agent",
           "compaction",
@@ -224,7 +232,7 @@
         "mcp_identical": true,
         "removed_top_level": []
       },
-      "delivery-quality-engineer": {
+      "worker1": {
         "added_top_level": [
           "agent",
           "compaction",
@@ -237,7 +245,7 @@
         "mcp_identical": true,
         "removed_top_level": []
       },
-      "identity-secrets-engineer": {
+      "worker2": {
         "added_top_level": [
           "agent",
           "compaction",
@@ -250,7 +258,7 @@
         "mcp_identical": true,
         "removed_top_level": []
       },
-      "platform-runtime-engineer": {
+      "worker3": {
         "added_top_level": [
           "agent",
           "compaction",
@@ -263,7 +271,7 @@
         "mcp_identical": true,
         "removed_top_level": []
       },
-      "pr-review-engineer": {
+      "worker4": {
         "added_top_level": [
           "agent",
           "compaction",
@@ -276,7 +284,7 @@
         "mcp_identical": true,
         "removed_top_level": []
       },
-      "security-engineer": {
+      "worker5": {
         "added_top_level": [
           "agent",
           "compaction",
@@ -292,12 +300,13 @@
     },
     "real_vs_fake_gateway": {
       "base_url_differences": {
-        "architect": {
-          "fake": "http://127.0.0.1:3901/v1",
-          "real": "https://api.moonshot.ai/v1"
-        },
         "default": {
-          "fake": "http://127.0.0.1:3902/v1"
+          "fake": "http://127.0.0.1:3901/v1",
+          "real": "https://api.example.invalid/v1"
+        },
+        "specialist": {
+          "fake": "http://127.0.0.1:3902/v1",
+          "real": "https://api.example.invalid/v1"
         }
       },
       "equal_after_removing_base_url_overrides": true,

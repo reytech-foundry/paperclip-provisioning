@@ -88,10 +88,22 @@ all:
     company_import_repo_url: ""
     dns_acme_enabled: false
 
-    # Neutral empty maps by default.
+    # Neutral empty maps by default. Model/provider additions edit only this
+    # inventory and the convention-named vault variable (api_key_env /
+    # token_env -> lowercase(env_name)); an explicit override map exists only
+    # for non-conforming names.
     agentgateway_mcp_targets: []
     agentgateway_env_secrets_map: {}
     opencode_provider_tokens: {}
+    # Example invented model registry entry (no provider is hardcoded in role
+    # defaults; add entries here and set the convention vault variable):
+    # agentgateway_llm_models:
+    #   specialist:
+    #     provider: custom
+    #     formats: [completions]
+    #     upstream_model: example-large-model
+    #     base_url: "https://api.example.invalid/v1"
+    #     api_key_env: EXAMPLE_API_KEY
 
     # Initial agent enrollment defaults to an empty list and leaves component
     # setup complete. Example entry (agent must exist in Paperclip):
@@ -177,14 +189,17 @@ all:
     # model aliases require one explicit model_grants entry binding realm +
     # exact alias + specialized_role + exact per-agent client IDs. The
     # default alias is reserved and is generated with all registered
-    # specialized role exclusions. CTO-only disposable-test example:
+    # specialized role exclusions. Generic disposable-test example (invented
+    # names): a client may hold any number of aliases; default_access retain
+    # keeps the generated default alias in addition to granted aliases.
     # llm:
     #   enabled: false
     #   model_grants:
     #     - realm: paperclip
-    #       alias: architect
-    #       specialized_role: architect
-    #       clients: ["pc-agent-cto"]
+    #       alias: specialist
+    #       specialized_role: specialist
+    #       clients: ["pc-agent-operator1"]
+    #       default_access: retain
     llm:
       enabled: false
       model_grants: []
