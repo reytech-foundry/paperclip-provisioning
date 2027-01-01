@@ -56,8 +56,11 @@ class RuntimeToolVerificationTests(unittest.TestCase):
         self.state = self.dir / "state.json"
         self.podman.write_text(
             "#!/usr/bin/env python3\n"
-            "import json, pathlib, sys\n"
-            "state = json.loads(pathlib.Path(sys.argv[0]).with_name('state.json').read_text())\n"
+            "import json, os, pathlib, sys\n"
+            "here = pathlib.Path(sys.argv[0]).resolve().parent\n"
+            "with open(here / 'cwd.log', 'a', encoding='utf-8') as log:\n"
+            "    log.write(os.getcwd() + '\\n')\n"
+            "state = json.loads((here / 'state.json').read_text())\n"
             "args = sys.argv[1:]\n"
             "if args[:2] == ['image', 'inspect']:\n"
             "    print(json.dumps([state['inspect']]))\n"
@@ -163,6 +166,23 @@ class RuntimeToolVerificationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("runtime_tool_verification=pass", result.stdout)
 
+    def test_invokes_podman_from_world_traversable_working_directory(self):
+        self.write_state()
+        lock_path = self.write_lock(invented_lock())
+        caller_cwd = self.dir / "private-caller-home"
+        caller_cwd.mkdir(mode=0o700)
+        result = subprocess.run(
+            [sys.executable, str(VERIFY), str(lock_path), "--podman-bin", str(self.podman)],
+            capture_output=True,
+            text=True,
+            cwd=str(caller_cwd),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cwd_log = self.dir / "cwd.log"
+        invocations = cwd_log.read_text(encoding="utf-8").splitlines()
+        self.assertGreaterEqual(len(invocations), 2)
+        self.assertEqual(set(invocations), {"/"})
+
 
 class RuntimeToolLockTests(unittest.TestCase):
     def test_repository_lock_declares_tools_and_drops_old_inventory_path(self):
@@ -204,7 +224,6 @@ class RuntimeToolLockTests(unittest.TestCase):
         self.assertIn("verify_runtime_tools.py", role)
         self.assertIn("verify_runtime_tools.py", playbook)
         self.assertIn("--lock-b64 {{ verify_components_lock_b64 }}", playbook)
-
 
 if __name__ == "__main__":
     unittest.main()
