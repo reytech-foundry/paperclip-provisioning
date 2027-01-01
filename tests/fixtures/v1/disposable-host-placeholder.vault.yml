@@ -1,0 +1,14 @@
+---
+# Pre-V-1 gate fixture: plaintext vault placeholder template (invented).
+# Every value is a placeholder. Real values are generated/filled locally by the
+# operator and never committed or pasted into comments.
+service_user_password: "REPLACE_WITH_OPENSSL_RAND_HEX_32"
+service_user_password_salt: "REPLACE_WITH_16_HEX_CHARS"
+paperclip_db_password: "REPLACE_WITH_OPENSSL_RAND_HEX_32"
+keycloak_admin_password: "REPLACE_WITH_OPENSSL_RAND_HEX_32"
+keycloak_db_password: "REPLACE_WITH_OPENSSL_RAND_HEX_32"
+agentgateway_client_api_key: "REPLACE_WITH_OPENSSL_RAND_HEX_32"
+opencode_api_key: "REPLACE_WITH_OPENCODE_API_KEY"
+company_export_github_token: "REPLACE_WITH_COMPANY_EXPORT_GITHUB_TOKEN"
+github_review_token: "REPLACE_WITH_GITHUB_REVIEW_TOKEN"
+github_engineer_token: "REPLACE_WITH_GITHUB_ENGINEER_TOKEN"

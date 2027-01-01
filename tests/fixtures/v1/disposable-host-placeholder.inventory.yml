@@ -1,0 +1,229 @@
+---
+# Pre-V-1 gate fixture: disposable-host placeholder inventory.
+# Invented, offline, tenant-free placeholders only. Mirrors the disposable-host
+# runbook inventory shape: operator-supplied values stay as placeholders and the
+# real values are filled only on the operator controller.
+all:
+  hosts:
+    paperclip_host:
+      ansible_host: "REPLACE_WITH_DISPOSABLE_HOST_IP"
+      ansible_user: "ubuntu"
+      ansible_ssh_private_key_file: "~/.ssh/example_ed25519"
+      ansible_become: true
+      ansible_python_interpreter: "/usr/bin/python3"
+  vars:
+    paperclip_domain: "paperclip.disposable.example.com"
+    keycloak_domain: "keycloak.disposable.example.com"
+    agentgateway_domain: "gateway.disposable.example.com"
+    letsencrypt_email: "operator@example.com"
+    keycloak_admin_user: "admin"
+    paperclip_admin_email: "admin@example.com"
+    paperclip_company_name: "Example Company"
+    letsencrypt_environment: "staging"
+    letsencrypt_challenge: "webroot"
+    paperclip_port: 3100
+    keycloak_port: 8081
+    agentgateway_port: 3000
+    podman_network_mode: "none"
+    restricted_egress_enabled: false
+    egress_allowlist: []
+    agentgateway_ui_enabled: false
+    agentgateway_ui_domain: ""
+    dns_acme_enabled: false
+
+    company_export_enabled: true
+    company_export_repo_url: "https://github.com/example-org/example-company-export"
+    company_export_ref: "0123456789abcdef0123456789abcdef01234567"
+    company_export_path: "package"
+    company_export_include: ["company", "agents", "skills"]
+    company_export_company_name: "REPLACE_WITH_NEW_COMPANY_NAME"
+    company_export_collision_policy: "skip"
+    company_export_token: "{{ company_export_github_token | default('') }}"
+
+    agent_instruction_assertions:
+      - name: "every-agent-shared-rules-marker"
+        scope:
+          all_agents: true
+        required_markers:
+          - "EXAMPLE-SHARED-RULES-HEADER"
+          - "EXAMPLE-RIPWIRE-USAGE-DIRECTIVE"
+        forbidden_markers:
+          - "EXAMPLE-FORBIDDEN-LEGACY-RULE"
+      - name: "reviewer-only-marker"
+        scope:
+          agent_keys: ["pr-review-engineer"]
+        required_markers:
+          - "EXAMPLE-REVIEW-ONLY-DIRECTIVE"
+        forbidden_markers:
+          - "EXAMPLE-REVIEW-WORKFLOW-HEADER"
+
+    company_skills_enabled: true
+    company_skills_source: "https://github.com/example-org/example-skills"
+    company_skills_ref: "89abcdef0123456789abcdef0123456789abcdef"
+    company_skills_expected_count: 39
+    company_skills_attach: "all"
+
+    agentgateway_mcp_targets: []
+    github_review_governance:
+      mcp_targets:
+        - name: "example-review-mcp"
+          url: "https://mcp-review.invented.example/rpc"
+          kind: review
+        - name: "example-write-mcp"
+          url: "https://mcp-write.invented.example/rpc"
+          kind: write
+      service_targets:
+        - name: "example-review-svc"
+          mcp_target: "example-review-mcp"
+          kind: review
+          serviceAudience: "svc-example-review"
+          scope: "target:example-review"
+          permissions: ["example.read", "example.approve"]
+        - name: "example-write-svc"
+          mcp_target: "example-write-mcp"
+          kind: write
+          serviceAudience: "svc-example-write"
+          scope: "target:example-write"
+          permissions: ["example.read", "example.write"]
+      roles:
+        - name: "example_reviewer_role"
+          kind: review
+          description: "Invented review-only role"
+          tools:
+            - {target: "example-review-svc", tool: "example_read", permission: "example.read", capabilities: ["read"]}
+            - {target: "example-review-svc", tool: "example_approve", permission: "example.approve", capabilities: ["approve"]}
+        - name: "example_contributor_role"
+          kind: write
+          description: "Invented contributor role with no approval capability"
+          tools:
+            - {target: "example-write-svc", tool: "example_read", permission: "example.read", capabilities: ["read"]}
+            - {target: "example-write-svc", tool: "example_write", permission: "example.write", capabilities: ["write", "commit"]}
+      identities:
+        - name: "review"
+          kind: review
+          service_target: "example-review-svc"
+          roles: ["example_reviewer_role"]
+          github_login: "REPLACE_WITH_REVIEWER_GITHUB_LOGIN"
+        - name: "engineer"
+          kind: write
+          service_target: "example-write-svc"
+          roles: ["example_contributor_role"]
+      repositories:
+        - name: "REPLACE_WITH_ORG/REPLACE_WITH_REPO"
+          branch: "REPLACE_WITH_BASE_BRANCH"
+          review_identity: "review"
+          required_approving_reviews: 1
+          dismiss_stale_reviews: true
+          require_pull_request: true
+          block_direct_pushes: true
+
+    agentgateway_llm_models:
+      default:
+        provider: custom
+        formats:
+          - completions
+        upstream_model: example-default-model
+        base_url: "https://inference.invented.example/v1"
+        api_key_env: OPENCODE_API_KEY
+      kimi-k3-pro:
+        provider: custom
+        formats:
+          - completions
+        upstream_model: example-elevated-model
+        base_url: "https://inference.invented.example/v1"
+        api_key_env: OPENCODE_API_KEY
+    agentgateway_llm_allowed_paths:
+      - method: GET
+        path: /v1/models
+      - method: POST
+        path: /v1/chat/completions
+    agentgateway_llm_base_url_overrides: {}
+
+    agent_identity:
+      client_id_prefix: "pc-agent-"
+      claim_namespace: "example"
+      gateway_audience: "agentgateway"
+
+    keycloak_realms:
+      - name: "example-realm"
+        execution_role: executor
+        service_targets:
+          - name: "example-review-svc"
+            serviceAudience: "svc-example-review"
+            scope: "target:example-review"
+            permissions: ["example.read", "example.approve"]
+          - name: "example-write-svc"
+            serviceAudience: "svc-example-write"
+            scope: "target:example-write"
+            permissions: ["example.read", "example.write"]
+        roles:
+          - name: "executor"
+            description: "Base execution role; holds the generated default model alias"
+          - name: "model-elevated"
+            description: "Elevated model role for Chief of Staff and CTO: escalation plus default"
+          - name: "example_reviewer_role"
+            description: "Review-only role: read and approve tools, no write tools"
+            tools:
+              - target: "example-review-svc"
+                tool: "example_read"
+                permission: "example.read"
+              - target: "example-review-svc"
+                tool: "example_approve"
+                permission: "example.approve"
+          - name: "example_contributor_role"
+            description: "Contributor role: read and write tools, no approval tools"
+            tools:
+              - target: "example-write-svc"
+                tool: "example_read"
+                permission: "example.read"
+              - target: "example-write-svc"
+                tool: "example_write"
+                permission: "example.write"
+        agents:
+          - agent_id: "chief-of-staff"
+            agent_name: "Chief of Staff"
+            target: "example-write-svc"
+            roles: ["executor", "model-elevated", "example_contributor_role"]
+          - agent_id: "cto"
+            agent_name: "CTO"
+            target: "example-write-svc"
+            roles: ["executor", "model-elevated", "example_contributor_role"]
+          - agent_id: "identity-secrets-engineer"
+            agent_name: "Identity & Secrets Engineer"
+            target: "example-write-svc"
+            roles: ["executor", "example_contributor_role"]
+          - agent_id: "delivery-quality-engineer"
+            agent_name: "Delivery & Quality Engineer"
+            target: "example-write-svc"
+            roles: ["executor", "example_contributor_role"]
+          - agent_id: "platform-runtime-engineer"
+            agent_name: "Platform & Runtime Engineer"
+            target: "example-write-svc"
+            roles: ["executor", "example_contributor_role"]
+          - agent_id: "security-engineer"
+            agent_name: "Security Engineer"
+            target: "example-write-svc"
+            roles: ["executor", "example_contributor_role"]
+          - agent_id: "pr-review-engineer"
+            agent_name: "PR Review Engineer"
+            target: "example-review-svc"
+            roles: ["executor", "example_reviewer_role"]
+
+    llm:
+      enabled: true
+      model_grants:
+        - realm: "example-realm"
+          alias: "kimi-k3-pro"
+          specialized_role: "model-elevated"
+          default_access: "retain"
+          clients: ["pc-agent-chief-of-staff", "pc-agent-cto"]
+
+    agentgateway_issuer: "https://{{ keycloak_domain }}/realms/example-realm"
+    agentgateway_jwks_url: "https://{{ keycloak_domain }}/realms/example-realm/protocol/openid-connect/certs"
+    agentgateway_audience: "agentgateway"
+    agentgateway_ui_url: "https://{{ agentgateway_domain | default(paperclip_domain) }}"
+    component_mirror_base_url: ""
+    component_cosign_public_key_path: "paperclip-podman-adapter-cosign.pub"
+    component_helper_cosign_public_key_path: "keycloak-mcp-helper-cosign.pub"
+    runtime_image_registry_mirror: ""
+    podman_cgroup_root: "/sys/fs/cgroup/system.slice/paperclip.service"
