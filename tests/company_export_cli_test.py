@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the company export secret-file wrapper and role wiring (REYA-578)."""
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -155,6 +156,8 @@ def test_role_passes_only_secret_file_paths_and_surfaces_errors():
     assert "company_export_cli.py" in plan_cmd
     assert "--core {{ company_export_work_dir }}/company_export_bootstrap.py" in plan_cmd
     assert "--git-token-file {{ company_export_git_token_file }}" in plan_cmd
+    assert '--secret-bindings-b64 "{{ (company_export_secret_bindings | default({})) | to_json | b64encode }}"' in plan_cmd
+    assert '--agent-bindings-b64 "{{ (company_export_agent_bindings | default({})) | to_json | b64encode }}"' in plan_cmd
     assert "COMPANY_EXPORT_GIT_TOKEN" not in plan_cmd
     assert "environment" not in plan_task
 
@@ -180,6 +183,24 @@ def test_role_passes_only_secret_file_paths_and_surfaces_errors():
     assert vault_task is not None and vault_task.get("no_log") is True
     assert vault_task["ansible.builtin.copy"]["mode"] == "0600"
     assert _find_named_task(tasks, "Remove the company export secret staging files") is not None
+
+
+def test_role_passes_every_required_bootstrap_argument_in_plan_and_apply():
+    bootstrap = (ROOT / "roles/company_export/files/company_export_bootstrap.py").read_text(encoding="utf-8")
+    required = re.findall(r'add_argument\("(--[a-z0-9-]+)"[^\n]*required=True\)', bootstrap)
+    assert "--company-name" in required and "--work-dir" in required
+    tasks = yaml.safe_load(
+        (ROOT / "roles/company_export/tasks/main.yml").read_text(encoding="utf-8")
+    )
+    for task_name in (
+        "Validate the pinned company export package and compute required bindings",
+        "Apply the pinned structure-only company export",
+    ):
+        task = _find_named_task(tasks, task_name)
+        assert task is not None
+        cmd = task["ansible.builtin.script"]["cmd"]
+        for option in required:
+            assert option in cmd, f"{task_name} is missing required {option}"
 
 
 def main():
