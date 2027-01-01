@@ -112,6 +112,111 @@ class PreV1GateTest(unittest.TestCase):
         doc["all"]["vars"]["llm"]["model_grants"][0]["specialized_role"] = "missing-role"
         self.assert_error(self.gate.validate_documents(doc, self.vault), "unknown_specialized_role")
 
+    def test_approval_capability_is_confined_to_review_identity_and_agent(self):
+        doc = copy.deepcopy(self.inventory)
+        roles = doc["all"]["vars"]["github_review_governance"]["roles"]
+        roles.append(
+            {
+                "name": "unassigned_approver_role",
+                "kind": "review",
+                "description": "Invented unattached approval role",
+                "tools": [
+                    {
+                        "target": "example-review-svc",
+                        "tool": "example_approve",
+                        "permission": "example.approve",
+                        "capabilities": ["approve"],
+                    }
+                ],
+            }
+        )
+        self.assert_error(self.gate.validate_documents(doc, self.vault), "approve_outside_review_identity")
+
+        doc = copy.deepcopy(self.inventory)
+        engineer = next(
+            item for item in doc["all"]["vars"]["github_review_governance"]["identities"] if item["name"] == "engineer"
+        )
+        engineer["roles"].append("example_reviewer_role")
+        errors = self.gate.validate_documents(doc, self.vault)
+        self.assert_error(errors, "holds_approval_role")
+        self.assert_error(errors, "write_identity:has_approval_capability")
+
+        doc = copy.deepcopy(self.inventory)
+        write_agent = next(
+            agent for agent in doc["all"]["vars"]["keycloak_realms"][0]["agents"] if agent["agent_id"] == "chief-of-staff"
+        )
+        write_agent["roles"].append("example_reviewer_role")
+        self.assert_error(self.gate.validate_documents(doc, self.vault), "approval_role_without_review_target")
+
+    def test_client_prefix_and_per_realm_model_grant_lookup(self):
+        doc = copy.deepcopy(self.inventory)
+        doc["all"]["vars"]["agent_identity"]["client_id_prefix"] = "agent-"
+        doc["all"]["vars"]["llm"]["model_grants"][0]["clients"] = ["agent-chief-of-staff", "agent-cto"]
+        self.assertEqual(self.gate.validate_documents(doc, self.vault), [])
+
+        doc = copy.deepcopy(self.inventory)
+        doc["all"]["vars"]["agent_identity"]["client_id_prefix"] = "agent-"
+        self.assert_error(self.gate.validate_documents(doc, self.vault), "unknown_client")
+
+        doc = copy.deepcopy(self.inventory)
+        realms = doc["all"]["vars"]["keycloak_realms"]
+        realm0 = realms[0]
+        elevated_role = next(role for role in realm0["roles"] if role["name"] == "model-elevated")
+        realm0["roles"] = [role for role in realm0["roles"] if role["name"] != "model-elevated"]
+        elevated_agents = [agent for agent in realm0["agents"] if agent["agent_id"] in ("chief-of-staff", "cto")]
+        realm0["agents"] = [agent for agent in realm0["agents"] if agent["agent_id"] not in ("chief-of-staff", "cto")]
+        realms.append(
+            {
+                "name": "second-realm",
+                "execution_role": "executor",
+                "roles": [{"name": "executor", "description": "Base execution role"}, elevated_role],
+                "agents": elevated_agents,
+            }
+        )
+        doc["all"]["vars"]["llm"]["model_grants"][0]["realm"] = "second-realm"
+        self.assertEqual(self.gate.validate_documents(doc, self.vault), [])
+
+        doc = copy.deepcopy(self.inventory)
+        doc["all"]["vars"]["llm"]["model_grants"][0]["realm"] = "missing-realm"
+        self.assert_error(self.gate.validate_documents(doc, self.vault), "unknown_realm")
+
+    def test_secret_scan_covers_template_wrapped_values(self):
+        doc = copy.deepcopy(self.inventory)
+        doc["all"]["vars"]["company_export_token"] = "{{ 'ghp_" + "D" * 36 + "' }}"
+        self.assert_error(self.gate.validate_documents(doc, self.vault), "company_export_token:github_token")
+
+        doc = copy.deepcopy(self.inventory)
+        doc["all"]["vars"]["company_export_token"] = "{{ '$(cat /etc/passwd)' }}"
+        self.assert_error(self.gate.validate_documents(doc, self.vault), "company_export_token:command_substitution")
+
+        vault = copy.deepcopy(self.vault)
+        vault["github_engineer_token"] = "{{ 'ghp_" + "E" * 36 + "' }}"
+        errors = self.gate.validate_documents(self.inventory, vault)
+        self.assert_error(errors, "vault:github_engineer_token:not_placeholder")
+        self.assert_error(errors, "vault:github_engineer_token:github_token")
+
+    def test_evidence_redacts_provider_model_and_base_url(self):
+        doc = copy.deepcopy(self.inventory)
+        doc["all"]["vars"]["agentgateway_llm_models"]["default"]["base_url"] = "https://api.private-tenant.com/v1"
+        doc["all"]["vars"]["agentgateway_llm_models"]["default"]["upstream_model"] = "private-tenant-model-123"
+        with tempfile.TemporaryDirectory(dir=ROOT) as td:
+            inventory = Path(td) / "inventory.yml"
+            inventory.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+            evidence = self.gate.run_gate(inventory, VAULT)
+        self.assertEqual(evidence["status"], "pass", evidence["errors"])
+        rendered = json.dumps(evidence, sort_keys=True)
+        self.assertNotIn("api.private-tenant.com", rendered)
+        self.assertNotIn("private-tenant-model-123", rendered)
+        self.assertNotIn('"base_url"', rendered)
+        self.assertNotIn('"model"', rendered)
+        self.assertEqual(
+            evidence["render"]["providers"],
+            {
+                "default": {"api_key_ref": "$OPENCODE_API_KEY"},
+                "kimi-k3-pro": {"api_key_ref": "$OPENCODE_API_KEY"},
+            },
+        )
+
     def test_vault_template_requires_every_expected_key_as_placeholder(self):
         vault = copy.deepcopy(self.vault)
         vault.pop("github_review_token")

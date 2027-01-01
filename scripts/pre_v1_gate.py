@@ -82,7 +82,7 @@ def iter_scalars(value, path=""):
 def secret_findings(document, label, check_backticks=False):
     findings = []
     for path, value in iter_scalars(document):
-        if not isinstance(value, str) or ("{{" in value and "}}" in value):
+        if not isinstance(value, str):
             continue
         for name, pattern in SECRET_PATTERNS:
             if pattern.search(value):
@@ -149,6 +149,8 @@ def validate_inventory(inventory_doc):
     if not is_placeholder(vars_.get("company_export_company_name")):
         errors.append("inventory:vars.company_export_company_name:not_placeholder")
 
+    approval_roles = set()
+    review_service_target = None
     governance = vars_.get("github_review_governance")
     if not isinstance(governance, dict):
         errors.append("inventory:vars.github_review_governance:missing")
@@ -164,24 +166,39 @@ def validate_inventory(inventory_doc):
             if login is not None and not is_placeholder(login):
                 errors.append(f"governance:identities.{name}.github_login:not_placeholder")
         roles = {item.get("name"): item for item in (governance.get("roles") or []) if isinstance(item, dict)}
-        review_roles = (identities.get("review") or {}).get("roles") or []
-        write_roles = (identities.get("engineer") or {}).get("roles") or []
-        review_caps = {
-            capability
-            for role_name in review_roles
-            for tool in ((roles.get(role_name) or {}).get("tools") or [])
-            for capability in (tool.get("capabilities") or [])
-        }
-        write_caps = {
-            capability
-            for role_name in write_roles
-            for tool in ((roles.get(role_name) or {}).get("tools") or [])
-            for capability in (tool.get("capabilities") or [])
-        }
+
+        def role_caps(role_name):
+            return {
+                capability
+                for tool in ((roles.get(role_name) or {}).get("tools") or [])
+                if isinstance(tool, dict)
+                for capability in (tool.get("capabilities") or [])
+            }
+
+        review_identity = identities.get("review") or {}
+        write_identity = identities.get("engineer") or {}
+        review_roles = [str(role_name) for role_name in (review_identity.get("roles") or [])]
+        write_roles = [str(role_name) for role_name in (write_identity.get("roles") or [])]
+        review_service_target = review_identity.get("service_target")
+        for identity_name, identity in identities.items():
+            for role_name in (identity.get("roles") or []):
+                if str(role_name) not in roles:
+                    errors.append(f"governance:identities.{identity_name}.roles.{role_name}:unknown_role")
+        review_caps = {capability for role_name in review_roles for capability in role_caps(role_name)}
+        write_caps = {capability for role_name in write_roles for capability in role_caps(role_name)}
+        approval_roles = {role_name for role_name in roles if "approve" in role_caps(role_name)}
         if "approve" not in review_caps:
             errors.append("governance:review_identity:cannot_approve")
         if "approve" in write_caps:
             errors.append("governance:write_identity:has_approval_capability")
+        for role_name in sorted(approval_roles - set(review_roles)):
+            errors.append(f"governance:roles.{role_name}:approve_outside_review_identity")
+        for identity_name, identity in identities.items():
+            if identity_name == "review":
+                continue
+            held_roles = {str(role_name) for role_name in (identity.get("roles") or [])}
+            if held_roles & approval_roles:
+                errors.append(f"governance:identities.{identity_name}:holds_approval_role")
         for repo in (governance.get("repositories") or []):
             if not isinstance(repo, dict):
                 errors.append("governance:repository:not_mapping")
@@ -211,20 +228,47 @@ def validate_inventory(inventory_doc):
     models = vars_.get("agentgateway_llm_models") or {}
     if "default" not in models:
         errors.append("inventory:agentgateway_llm_models:missing_default_alias")
+    agent_identity = vars_.get("agent_identity") or {}
+    client_prefix = agent_identity.get("client_id_prefix")
+    if not isinstance(client_prefix, str) or not client_prefix:
+        errors.append("inventory:agent_identity.client_id_prefix:missing")
+        client_prefix = ""
+    realm_roles = {}
     realm_agents = {}
+    agent_records = []
     for realm in (vars_.get("keycloak_realms") or []):
+        if not isinstance(realm, dict):
+            continue
+        realm_name = str(realm.get("name"))
+        realm_roles[realm_name] = {
+            str(role.get("name"))
+            for role in (realm.get("roles") or [])
+            if isinstance(role, dict)
+        }
+        realm_agents[realm_name] = {}
         for agent in (realm.get("agents") or []):
             if isinstance(agent, dict):
-                realm_agents[str(agent.get("agent_id"))] = {str(role) for role in (agent.get("roles") or [])}
-    if not realm_agents:
+                agent_id = str(agent.get("agent_id"))
+                roles = {str(role_name) for role_name in (agent.get("roles") or [])}
+                realm_agents[realm_name][agent_id] = roles
+                agent_records.append((realm_name, agent_id, str(agent.get("target")), roles))
+    if not any(realm_agents.values()):
         errors.append("inventory:keycloak_realms:missing_agents")
+    for realm_name, agent_id, target, roles in agent_records:
+        if roles & approval_roles and target != review_service_target:
+            errors.append(
+                f"inventory:keycloak_realms.{realm_name}.agents.{agent_id}:approval_role_without_review_target"
+            )
     grants = ((vars_.get("llm") or {}).get("model_grants") or [])
     for grant in grants:
         alias = grant.get("alias")
         if alias not in models:
             errors.append(f"inventory:llm.model_grants:{alias}:unknown_alias")
+        grant_realm = str(grant.get("realm"))
+        if grant_realm not in realm_roles:
+            errors.append(f"inventory:llm.model_grants:{alias}:unknown_realm")
         role = grant.get("specialized_role")
-        if role not in {str(item.get("name")) for item in (vars_.get("keycloak_realms") or [{}])[0].get("roles", []) if isinstance(item, dict)}:
+        if grant_realm in realm_roles and str(role) not in realm_roles[grant_realm]:
             errors.append(f"inventory:llm.model_grants:{alias}:unknown_specialized_role")
         if grant.get("default_access") not in ("retain", "revoke"):
             errors.append(f"inventory:llm.model_grants:{alias}:invalid_default_access")
@@ -233,11 +277,16 @@ def validate_inventory(inventory_doc):
             errors.append(f"inventory:llm.model_grants:{alias}:no_clients")
         for client in clients:
             client_text = str(client)
-            agent_id = client_text[len("pc-agent-"):] if client_text.startswith("pc-agent-") else None
-            if agent_id not in realm_agents:
+            agent_id = (
+                client_text[len(client_prefix):]
+                if client_prefix and client_text.startswith(client_prefix)
+                else None
+            )
+            if grant_realm in realm_agents and agent_id in realm_agents[grant_realm]:
+                if str(role) not in realm_agents[grant_realm][agent_id]:
+                    errors.append(f"inventory:llm.model_grants:{alias}:client_without_specialized_role")
+            else:
                 errors.append(f"inventory:llm.model_grants:{alias}:unknown_client")
-            elif role not in realm_agents[agent_id]:
-                errors.append(f"inventory:llm.model_grants:{alias}:client_without_specialized_role")
     return errors
 
 
@@ -286,8 +335,6 @@ def render_summary(inventory_path, inventory_vars):
     aliases = evidence["rendered_models"]["aliases"]
     providers = {
         alias: {
-            "model": spec.get("model"),
-            "base_url": spec.get("base_url"),
             "api_key_ref": spec.get("api_key_ref"),
         }
         for alias, spec in evidence["rendered_models"]["providers"].items()

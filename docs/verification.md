@@ -130,3 +130,54 @@ only:
 
 `scripts/release-checks.sh` runs the current-tree scan on the extracted
 archive and then the full host-free suite, which includes these checks.
+
+## Pre-V-1 host-free gate
+
+`scripts/pre_v1_gate.py` runs the offline pre-V-1 gate against the
+disposable-host runbook's placeholder inventory and plaintext vault template
+before any operator host step:
+
+```sh
+python3 scripts/pre_v1_gate.py \
+  --inventory /path/to/disposable-host-placeholder.inventory.yml \
+  --vault-template /path/to/disposable-host-placeholder.vault.yaml \
+  [--out pre-v1-evidence.json]
+```
+
+It exits non-zero on any failure. Fail-closed checks:
+
+- Operator-supplied values stay placeholders (host IP, domains, emails, company
+  names, repository/branch/reviewer logins); invented reserved domains are
+  accepted.
+- The vault template lists every expected key derived from inventory
+  conventions (`api_key_env`, identity `token_env` and `default(...)`
+  references) as placeholders, with no empty values.
+- The secret and command-substitution scan covers every scalar, including
+  values wrapped in Jinja `{{ ... }}` templates; it fails on provider keys,
+  GitHub tokens, private keys, JWTs, cloud/slack keys, `$(...)` substitution,
+  backtick command substitution in the vault and encrypted vault headers.
+- Review/write separation holds for every governance identity and role: only
+  roles assigned to the review identity may grant `approve`, and only the
+  review identity's agent target may hold an approval-capable role in any
+  Keycloak realm.
+- Every-agent instruction assertions and all-agent skills attachment are
+  declared; dual-alias model grants resolve declared aliases, per-realm
+  specialized roles and client IDs built from
+  `agent_identity.client_id_prefix` within the grant's realm.
+- The inventory renders end to end through
+  `scripts/render_production_rollout.py`, with the declared agent set, default
+  alias and real-vs-fake semantic checks passing.
+
+Evidence is emitted as JSON with schema
+`paperclip-provisioning-pre-v1-gate/v1`: status, check results
+(`placeholder_values`, `secret_scan`, `render`), sanitized error codes,
+inventory/vault-template SHA-256 hashes, expected vault key count, agent
+count/IDs, aliases, provider `api_key_ref` names only (no model names or
+`base_url`), gateway env variable names, rendered image reference and semantic
+check booleans. No vault values or inventory scalar values are printed.
+
+`tests/pre_v1_gate_test.py` exercises the passing fixture render and
+fail-closed mutations (placeholders, governance approval separation, skills,
+instruction assertions, dual-alias grants, per-realm/prefixed clients, secret
+scan on template-wrapped values and evidence redaction) and is wired into
+`tests/run-host-free.sh`. Placeholder fixtures live in `tests/fixtures/v1/`.
