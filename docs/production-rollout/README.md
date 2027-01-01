@@ -14,8 +14,8 @@ review before any P4 host work.
   only; no key material). This is the new disposable production host, never the
   current Reytech Paperclip server.
 - Domains/TLS/admin: `paperclip.reytech.de`, `keycloak.reytech.de`,
-  `gateway.reytech.de`; Let's Encrypt and Paperclip admin `admin@reytech.de`;
-  Keycloak admin user `admin`; Paperclip company name `Paperclip`;
+  `gateway.reytech.de`; Let's Encrypt and Paperclip admin mailbox `admin` at
+  `reytech.de`; Keycloak admin user `admin`; Paperclip company name `Paperclip`;
   `letsencrypt_environment: production`, `letsencrypt_challenge: webroot`.
 - Separate realm: `reytech-foundry`, with the same 7-agent list as the current
   Paperclip host. Exact enrolled agent slugs/client IDs:
@@ -51,14 +51,13 @@ review before any P4 host work.
   `8ff76599183934ca84ad0e1042ee49e30ad3f9f1` (tree
   `210f2b7b839aef3f2437ef00d4abe4bf6ba8be0d`).
 - `components.lock.yml` sha256
-  `a6729add53984d59e9503da8445df32a18648adce14cd3875b852ab1a7ef83a6`.
-  The optional metadata fix updated only
-  `components.adapter.provenance.attestation_url` to the v1.1.4 adapter
-  file-artifact build attestation `89097359`
-  (`https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89097359`),
-  distinct from the v1.1.4 runtime-image provenance attestation `89096860`.
-- Functional pins unchanged: helper `v1.1.2`, adapter `v1.1.4`, runtime image
-  `ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:0f6d981a3419c29c7a8e0fe3fc66e742d1eb53088e54314be01bd5dad9395b31`,
+  `4d180ed02a5c6e7fcb25740ebc61f425149f5c16a44020b0b88e405c586c4bb6`.
+  `components.adapter.provenance.attestation_url` points at the v1.3.0 adapter
+  file-artifact build attestation `89731190`
+  (`https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89731190`),
+  distinct from the v1.3.0 runtime-image provenance attestation `89730979`.
+- Functional pins: helper `v1.1.2`, adapter `v1.3.0`, runtime image
+  `ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:c97ba1cfa873523438c3f5cf1d7a4fe0442ebb30f670b0bfe456fee5cd9fd05a`,
   Agentgateway `v1.6.0`, OpenCode `1.18.34`, Node `24.24.0`, Keycloak image
   `quay.io/keycloak/keycloak@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406`.
 
@@ -90,7 +89,7 @@ produces `render-evidence.json` with `status: final`,
   (`rendered.per_agent`); CTO selects `agentgateway/architect`, six agents
   select `agentgateway/default`.
 - `initial-agents.json` sha256 `4eb0b9fe...`; `environment-config.json` sha256
-  `87b099c2...`.
+  `28e9b60c...`.
 - Feature-on vs feature-off semantic diff: gateway adds only top-level `llm`,
   `mcp` identical; OpenCode adds only the managed facade/plugin/model/auxiliary
   disable keys with `mcp` identical; bridge adds only `llm`; initial agents add
