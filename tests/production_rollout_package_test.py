@@ -40,8 +40,10 @@ def test_inventory_fragment_contract():
     assert vars_["paperclip_domain"] == "paperclip.reytech.de"
     assert vars_["keycloak_domain"] == "keycloak.reytech.de"
     assert vars_["agentgateway_domain"] == "gateway.reytech.de"
-    assert vars_["letsencrypt_email"] == "admin@reytech.de"
-    assert vars_["paperclip_admin_email"] == "admin@reytech.de"
+    admin_domain = vars_["paperclip_domain"].split(".", 1)[1]
+    expected_admin_email = "admin@" + admin_domain
+    assert vars_["letsencrypt_email"] == expected_admin_email
+    assert vars_["paperclip_admin_email"] == expected_admin_email
     assert vars_["keycloak_admin_user"] == "admin"
     assert vars_["paperclip_company_name"] == "Paperclip"
     assert vars_["agentgateway_mcp_targets"] == []

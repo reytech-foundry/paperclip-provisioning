@@ -14,8 +14,8 @@ review before any P4 host work.
   only; no key material). This is the new disposable production host, never the
   current Reytech Paperclip server.
 - Domains/TLS/admin: `paperclip.reytech.de`, `keycloak.reytech.de`,
-  `gateway.reytech.de`; Let's Encrypt and Paperclip admin `admin@reytech.de`;
-  Keycloak admin user `admin`; Paperclip company name `Paperclip`;
+  `gateway.reytech.de`; Let's Encrypt and Paperclip admin mailbox `admin` at
+  `reytech.de`; Keycloak admin user `admin`; Paperclip company name `Paperclip`;
   `letsencrypt_environment: production`, `letsencrypt_challenge: webroot`.
 - Separate realm: `reytech-foundry`, with the same 7-agent list as the current
   Paperclip host. Exact enrolled agent slugs/client IDs:
@@ -89,7 +89,7 @@ produces `render-evidence.json` with `status: final`,
   (`rendered.per_agent`); CTO selects `agentgateway/architect`, six agents
   select `agentgateway/default`.
 - `initial-agents.json` sha256 `4eb0b9fe...`; `environment-config.json` sha256
-  `87b099c2...`.
+  `28e9b60c...`.
 - Feature-on vs feature-off semantic diff: gateway adds only top-level `llm`,
   `mcp` identical; OpenCode adds only the managed facade/plugin/model/auxiliary
   disable keys with `mcp` identical; bridge adds only `llm`; initial agents add
