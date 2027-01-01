@@ -394,13 +394,13 @@ def test_secret_binding_convention_override_and_fail_closed():
         "EXAMPLE_TOKEN", "EXAMPLE_API_KEY"
     )
     package = validate(files)
-    values, keys = CE.resolve_secret_values(package, {"example_api_key": "secret-value"}, {})
+    values, keys = CE.resolve_binding_values(package, {"example_api_key": "secret-value"}, {})
     assert values == {
         "agent:zephyr-ops:EXAMPLE_API_KEY": "secret-value",
         "agent:quill-review:EXAMPLE_API_KEY": "secret-value",
     }
     assert all(k["vault_key"] == "example_api_key" for k in keys)
-    values, keys = CE.resolve_secret_values(
+    values, keys = CE.resolve_binding_values(
         package,
         {"custom_key": "other-value"},
         {"agent:zephyr-ops:EXAMPLE_API_KEY": "custom_key", "quill-review.EXAMPLE_API_KEY": "custom_key"},
@@ -408,13 +408,13 @@ def test_secret_binding_convention_override_and_fail_closed():
     assert all(v == "other-value" for v in values.values())
     for vault_values in ({}, {"example_api_key": ""}, {"example_api_key": "   "}):
         try:
-            CE.resolve_secret_values(package, vault_values, {})
+            CE.resolve_binding_values(package, vault_values, {})
         except ValueError:
             pass
         else:
             raise AssertionError("missing or empty vault binding must fail closed")
     try:
-        CE.resolve_secret_values(package, {"example_api_key": "x"}, {"UNKNOWN_PLACEHOLDER": "x"})
+        CE.resolve_binding_values(package, {"example_api_key": "x"}, {"UNKNOWN_PLACEHOLDER": "x"})
     except ValueError:
         pass
     else:

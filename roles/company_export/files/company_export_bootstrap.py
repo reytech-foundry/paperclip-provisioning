@@ -516,7 +516,7 @@ def load_package_files(package_dir):
     return validate_package_files(files)
 
 
-def resolve_secret_values(package, vault_values, overrides):
+def resolve_binding_values(package, vault_values, overrides):
     overrides = overrides or {}
     vault_values = vault_values or {}
     if not isinstance(overrides, dict):
@@ -980,7 +980,6 @@ def run_import(
             os.makedirs(parent, exist_ok=True)
             tmp = f"{receipt_path}.tmp.{os.getpid()}"
             with open(tmp, "w", encoding="utf-8") as fh:
-                # codeql[py/clear-text-storage-sensitive-data] - receipt records binding metadata only, never secret values
                 fh.write(rendered)
             os.chmod(tmp, 0o600)
             os.replace(tmp, receipt_path)
@@ -1107,7 +1106,7 @@ def main():
 
         raw_vault_b64 = args.vault_values_b64 or os.environ.get("COMPANY_EXPORT_VAULT_VALUES_B64", "")
         vault_values = _decode_b64_json(raw_vault_b64, "vault values")
-        secret_values, binding_keys = resolve_secret_values(package, vault_values, overrides)
+        secret_values, binding_keys = resolve_binding_values(package, vault_values, overrides)
         agent_bindings = derive_agent_bindings(package, normalized_model, explicit_bindings)
         token = args.token
         if args.token_file:

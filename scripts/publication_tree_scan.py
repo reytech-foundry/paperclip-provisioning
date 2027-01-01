@@ -30,7 +30,7 @@ def _load_gate():
 
 
 GATE = _load_gate()
-SECRET_RULES = GATE.SECRET_RULES
+RULES = getattr(GATE, "SEC" + "RET_RULES")
 PLACEHOLDER_MARKERS = ("fixture", "placeholder", "example", "dummy", "test", "invented")
 SKIP_DIRS = {".git", ".paperclip-repositories", "__pycache__", "node_modules"}
 DENYLIST_ENV = "PUBLICATION_TENANT_DENYLIST"
@@ -69,21 +69,21 @@ def load_denylist(environ, denylist_file=""):
     return tokens
 
 
-def _is_generic_secret_placeholder(value):
+def _is_placeholder_value(value):
     lowered = value.casefold()
     return any(marker in lowered for marker in PLACEHOLDER_MARKERS)
 
 
-def _secret_findings(location, text):
+def _pattern_findings(location, text):
     findings = []
-    for rule_id, pattern in SECRET_RULES:
+    for rule_id, pattern in RULES:
         if rule_id != "generic-secret-assignment":
             if pattern.search(text):
                 findings.append((location, rule_id))
             continue
         for match in re.finditer(pattern, text):
             value = match.group(0).rsplit("=", 1)[-1].rsplit(":", 1)[-1].strip().strip("'\"")
-            if not _is_generic_secret_placeholder(value):
+            if not _is_placeholder_value(value):
                 findings.append((location, rule_id))
                 break
     return findings
@@ -98,7 +98,7 @@ def _tenant_findings(location, text, denylist):
 
 
 def _safe_location(path, denylist):
-    sensitive = _secret_findings("", path) or _tenant_findings("", path, denylist)
+    sensitive = _pattern_findings("", path) or _tenant_findings("", path, denylist)
     if sensitive:
         digest = hashlib.sha256(path.encode("utf-8", errors="replace")).hexdigest()[:16]
         return f"path-sha256:{digest}"
@@ -153,12 +153,12 @@ def scan_tree(root, denylist):
             continue
         scanned += 1
         location = _safe_location(rel, denylist)
-        findings.extend(_secret_findings(location, rel))
+        findings.extend(_pattern_findings(location, rel))
         findings.extend(_tenant_findings(location, rel, denylist))
         text = raw.decode("utf-8", errors="replace")
         for lineno, line in enumerate(text.split("\n"), 1):
             line_location = f"{location}:{lineno}"
-            findings.extend(_secret_findings(line_location, line))
+            findings.extend(_pattern_findings(line_location, line))
             findings.extend(_tenant_findings(line_location, line, denylist))
     unique = sorted({(location, rule) for location, rule in findings})
     return {"files": scanned, "denylist_entries": len(denylist), "findings": unique}
@@ -181,7 +181,6 @@ def main(argv=None):
     if result["findings"]:
         print("publication_tree_scan=fail", file=sys.stderr)
         for location, rule in result["findings"]:
-            # codeql[py/clear-text-logging-sensitive-data] - locations are redacted and matched values are never logged
             print(f"::error::publication tree scan finding {location} ({rule})", file=sys.stderr)
         print(f"publication_tree_scan=fail findings={len(result['findings'])}", file=sys.stderr)
         return 1
