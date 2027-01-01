@@ -60,24 +60,35 @@ the approved disposable installation.
 
 | Managed alias | Selection | Upstream | Authorized identities |
 |---|---|---|---|
-| `architect` | `agentgateway/architect` | Moonshot `kimi-k3.1-pro`, custom completions, `https://api.moonshot.ai/v1` | Only service-account clients explicitly listed in an `architect` grant and holding the realm's dedicated `architect` role |
-| `default` | `agentgateway/default` | DeepSeek `deepseek-flash`, native preset base URL | Enrolled agents holding the realm execution role and no registered specialized model role in that realm |
+| `architect` | `agentgateway/architect` | Moonshot `kimi-k3.1-pro`, custom completions, `https://api.moonshot.ai/v1` | Only service-account clients explicitly listed in a grant naming the `architect` specialized role and holding that role (a role may authorize multiple aliases) |
+| `default` | `agentgateway/default` | DeepSeek `deepseek-flash`, native preset base URL | Enrolled agents holding the realm execution role and no registered specialized model role in that realm, plus granted identities whose grants set `default_access: retain` |
 
 Initial disposable membership: CTO (`pc-agent-cto`) is the only `architect`;
-all other enrolled execution-role agents receive `default`. Membership is
-always the per-agent Keycloak identity, never a Paperclip title.
+all other enrolled execution-role agents receive `default`. A client may be
+listed in any number of grants and a specialized role may authorize multiple
+aliases; `authorized_aliases`, fail-closed `selected_alias` and `default`
+retention/revocation follow the normalized contract in
+[configuration.md](configuration.md). Membership is always the per-agent
+Keycloak identity, never a Paperclip title.
 
 ## 3. Per-agent enrollment and gateway-only credentials
 
 1. Declare the role (no tools) and assign it only to intended agents in the
    reviewed migration map; list the exact client IDs in `llm.model_grants`.
-2. In `vault.yml`, set the approved disposable-test values for
-   `opencode_moonshot_token` and `opencode_deepseek_token`. They map only to
-   `MOONSHOT_API_KEY` and `DEEPSEEK_API_KEY` in
-   `/etc/agentgateway/agentgateway.env` (root-owned, mode `0640`, `no_log`)
-   when `llm.enabled` is true. Missing either value stops the role before any
-   host change. Never place values in `inventory.yml`, OpenCode config, sandbox
-   mounts, process arguments or evidence.
+2. In `vault.yml`, set the approved disposable-test values for the provider
+   credential vault variables. By convention each enabled model alias
+   `api_key_env` resolves the vault variable `lowercase(api_key_env)` (for
+   example `EXAMPLE_API_KEY` -> `example_api_key`), and MCP target `token_env`
+   resolves the same way; non-conforming exceptions use
+   `agentgateway_env_secret_overrides`. The current initial aliases use the
+   existing non-conforming vault names `opencode_moonshot_token` and
+   `opencode_deepseek_token` to map only to `MOONSHOT_API_KEY` and
+   `DEEPSEEK_API_KEY` in `/etc/agentgateway/agentgateway.env` (root-owned, mode
+   `0640`, `no_log`) when `llm.enabled` is true. Any missing or empty resolved
+   value stops `playbooks/install.yml` pre_tasks before any host change, and the
+   role repeats the assertion as defense in depth. Never place values in
+   `inventory.yml`, OpenCode config, sandbox mounts, process arguments or
+   evidence.
 3. Run the normal reviewed installation from the candidate checkout:
    `ansible-playbook -i inventory.yml --ask-vault-pass playbooks/install.yml`.
    The role validates the rendered combined MCP/LLM config with pinned
@@ -116,16 +127,17 @@ exact adapter contract are in
   `/opt/keycloak-mcp-helper/dist/plugin/opencode-agentgateway-auth.js` with
   `configPath: /run/paperclip/config/bridge.json`, `enabled_providers:
   ["agentgateway"]`, only the `agentgateway` OpenAI-compatible provider facade
-  (`https://<agentgateway_domain>/v1`) with every exact alias from the
-  normalized model (initially `architect` and `default`; extensions per
+  (`https://<agentgateway_domain>/v1`) with only the identity's authorized
+  exact aliases (extensions per
   [model-routing-extension-guide.md](model-routing-extension-guide.md)),
   `timeout`/`headerTimeout`/`chunkTimeout: false`, auxiliary-call disable flags
   (`agent.title/summary/compaction.disable: true`, `compaction.auto: false`),
   and global `model`/`small_model` set to the agent's selected alias.
   `bridge.json.j2` adds the `llm` block (`scope: llm.infer`, exact gateway
   origin, exact allowed paths from `agentgateway_llm_allowed_paths` (default
-  `/v1/models` and `/v1/chat/completions`), and `requiredRoles`/`forbiddenRoles`
-  derived from the selected alias grant and other registered specialized roles).
+  `/v1/models` and `/v1/chat/completions`), and the per-alias authorization map
+  `aliases.<alias>.requiredRoles`/`forbiddenRoles` for that identity's
+  authorized aliases).
 - Later-merged `OPENCODE_CONFIG_CONTENT`: at each managed execute the adapter
   always emits a reconciled document even when Paperclip supplied none, sets
   `OPENCODE_DISABLE_PROJECT_CONFIG=1` so project `.opencode` config/plugin
@@ -175,7 +187,9 @@ curl -sS -H "Authorization: Bearer $DISPOSABLE_ARCHITECT_JWT" \
 
 Denial checks must return forbidden/unauthorized with no provider call:
 
-- Architect token requesting `default`; executor token requesting `architect`.
+- Token requesting any alias outside its identity's `authorized_aliases` (in
+  the initial example, architect token requesting `default`; executor token
+  requesting `architect`).
 - MCP Profile-A token requesting `/v1/models` or `/v1/chat/completions`.
 - LLM-only token calling `/mcp` discovery/tools.
 - Combined-scope token on both paths.
@@ -197,9 +211,12 @@ replayed after a 401. Check gateway metrics/logs for sanitized entries only.
   `openai/gpt-5.2-codex` fallback in both provisioning creation paths
   (`ensure_paperclip_agents.py` and `provision_paperclip.py`). When
   `llm.enabled` is true, `initial-agents.json.j2` adds each agent's selected
-  `opencode_model` and both paths create new managed agents with
-  `agentgateway/default`, except enrolled architects with
-  `agentgateway/architect`. An agent with no authorized alias fails closed
+  `opencode_model` from the normalized contract (`default` when authorized,
+  otherwise the single authorized alias; multi-alias without default fails
+  closed) and both paths create new managed agents with
+  `agentgateway/<selected_alias>` (initial membership: CTO selects
+  `agentgateway/architect`, other enrolled agents select
+  `agentgateway/default`). An agent with no authorized alias fails closed
   instead of receiving a direct-provider fallback. Existing saved agents are
   never rewritten implicitly.
 - **Migration:** after the bounded canary passes, copy
@@ -208,8 +225,10 @@ replayed after a 401. Check gateway metrics/logs for sanitized entries only.
   `model_migration_map: /path/to/map.json` to the install) and run it in plan
   mode first (`model_migration_apply` defaults to false). The map schema is
   `paperclip-provisioning-model-migration/v1`; each entry lists `agent_id`
-  (Paperclip UUID), `agent_slug`, `from` prior model and `to` one of the two
-  managed selections. Plan mode verifies the current saved model matches
+  (Paperclip UUID), `agent_slug`, `from` prior model and `to` a managed
+  selection `agentgateway/<alias>` for any alias in the normalized registry
+  (initially `agentgateway/architect` or `agentgateway/default`, plus documented
+  extension aliases). Plan mode verifies the current saved model matches
   `from` and writes the prior-selection backup under the staged version's
   `model-migration/` directory (mode 0600, schema
   `paperclip-provisioning-model-migration-backup/v1`). Set

@@ -6,17 +6,19 @@
   Agentgateway requires it together with the realm issuer and agent client ID.
 - **Executor role** — the realm execution role used by ordinary enrolled
   agents (the default name is `executor`). It authorizes the MCP Profile-A path
-  and the generated `default` model grant only when the identity holds no
-  registered specialized model role.
+  and is required for the generated `default` model alias, which ungranted
+  identities receive only when they hold no registered specialized model role.
 - **Architect role** — the explicit `architect` realm role intended for the CTO
-  and registered as a specialized model role. It authorizes only the
-  `architect` managed model alias and grants no MCP tools; it is inert until the
-  LLM feature is enabled and an exact model grant matrix entry enrolls the
-  per-agent client.
-- **Specialized model role** — a realm role registered in one model grant
-  matrix entry to authorize exactly one managed model alias. It grants no MCP
-  tools, is subject to the one-selected-alias rule, and its presence excludes
-  the identity from the generated `default` grant in that realm.
+  and registered as a specialized model role. Grants naming it authorize the
+  `architect` managed model alias (a specialized role may authorize multiple
+  aliases) and no MCP tools; it is inert until the LLM feature is enabled and
+  an exact model grant matrix entry enrolls the per-agent client.
+- **Specialized model role** — a realm role registered in one or more model
+  grant matrix entries to authorize one or more managed model aliases. It
+  grants no MCP tools and uses the per-alias authorization map with fail-closed
+  selection. An ungranted identity holding a registered specialized role is
+  denied the generated `default` alias; a granted identity retains `default`
+  only when its grants set `default_access: retain`.
 - **Realm assignment** — an agent's single Keycloak realm, its one fixed MCP
   service target in that realm, and the realm roles assigned to it. An agent
   appears once across the whole inventory; role and target names may repeat in
@@ -28,11 +30,17 @@
   model route or provider.
 - **Model grant matrix** — the deny-by-default `llm.model_grants` inventory
   entries. Each entry binds one realm, one exact non-`default` managed model
-  alias, one specialized model role and explicitly listed per-agent Keycloak
-  client IDs. A role name, Paperclip job title or convention alone grants
-  nothing; the generated `default` grant lists enrolled clients that hold the
-  realm execution role and none of that realm's registered specialized model
-  roles.
+  alias, one specialized model role, an optional `default_access: retain | revoke`
+  (default `revoke`) and explicitly listed per-agent Keycloak client IDs. A
+  client may appear in any number of grants and a role may authorize any
+  number of aliases. A role name, Paperclip job title or convention alone
+  grants nothing. Normalization emits `authorized_aliases`, a fail-closed
+  `selected_alias` (`default` when authorized, otherwise the single authorized
+  alias; ambiguous multi-alias without `default` is rejected) and the
+  per-alias authorization map. Ungranted enrolled clients holding the realm
+  execution role and no registered specialized model role receive the
+  generated `default` grant; granted clients keep `default` only with
+  `default_access: retain`, and conflicting values fail closed.
 - **Managed model alias** — an exact public model name such as `architect` or
   `default` selected as `agentgateway/<alias>`. It maps to one exact gateway
   provider route and upstream model with no wildcard, arbitrary upstream model
@@ -56,10 +64,10 @@
   exactly `llm.infer`, `aud` contains only the gateway audience (as a scalar
   string or one-element array, matching Keycloak's single-audience encoding)
   with no MCP service audience, the per-agent `azp`, issuer, subject, `jti` and temporal
-  claims are valid, the execution role is present, and `architect` appears
-  only for enrolled architects with no MCP namespace/target/permission claim.
-  A combined-scope token matches neither profile and is rejected by both
-  paths.
+  claims are valid, the execution role is present, and specialized role claims
+  match the identity's per-alias authorization map with no MCP
+  namespace/target/permission claim. A combined-scope token matches neither
+  profile and is rejected by both paths.
 - **Gateway provider credential** — an upstream provider secret mapped only
   into Agentgateway's protected environment by vault alias (for example
   `MOONSHOT_API_KEY` or `DEEPSEEK_API_KEY`). It never enters OpenCode

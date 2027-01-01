@@ -54,22 +54,30 @@ OpenCode upgrades/forks/patches, and runtime plugin or package downloads.
   client scope has `include.in.token.scope: "true"` and no MCP audience,
   namespace, target or tool-permission mapper; it is attached only to each
   declared per-agent client when enabled.
-- `llm.model_grants` (the deny-by-default model grant matrix) binds realm +
-  exact non-`default` alias + specialized realm role (granting no MCP tools and
-  different from the execution role) + explicit per-agent client IDs. The
-  `default` alias is reserved and generated only for enrolled clients that
-  hold the realm execution role and none of that realm's registered
-  specialized model roles.
+- `llm.model_grants` (the deny-by-default model grant matrix) binds one realm,
+  one exact non-`default` alias, one specialized realm role (granting no MCP
+  tools and different from the execution role), an optional `default_access:
+  retain | revoke` (default `revoke`) and explicit per-agent client IDs. A
+  client may appear in any number of grants and a specialized role may
+  authorize any number of aliases. The `default` alias is reserved and
+  generated: ungranted enrolled clients holding the realm execution role and
+  no registered specialized model role receive it, while granted clients keep
+  it only when their grants set `default_access: retain` (conflicting values
+  fail closed). Normalization emits `authorized_aliases`, a fail-closed
+  `selected_alias` (`default` when authorized, otherwise the single authorized
+  alias; multiple specialized aliases without `default` are rejected as
+  ambiguous) and the per-alias authorization map.
 - Exact single-purpose profiles:
   - **MCP Profile-A:** exact target scope, gateway plus fixed service audience,
     namespace target/permission claims, execution role, lifetime ≤120s.
   - **LLM token profile:** exact scope `llm.infer`, audience exactly the
     gateway audience, exact per-agent `azp`, issuer, subject, `jti`, `iat`,
-    `exp`, lifetime ≤120s, execution role and only enrolled `architect` role;
-    no MCP target/tool claims. Keycloak serializes a single audience as a
-    scalar `aud` string, so both that scalar and a one-element array are
-    accepted; any extra, duplicate or MCP service audience is rejected. A
-    combined-scope token is denied by both paths.
+    `exp`, lifetime ≤120s, execution role and specialized role claims matching
+    the identity's per-alias authorization map; no MCP target/tool claims.
+    Keycloak serializes a single audience as a scalar `aud` string, so both
+    that scalar and a one-element array are accepted; any extra, duplicate or
+    MCP service audience is rejected. A combined-scope token is denied by both
+    paths.
 - Proactive renewal at 60 seconds is performed in memory; assertions and bearer
   tokens are never persisted.
 - New realm roles have no authority until an exact alias grant is rendered by
@@ -86,11 +94,15 @@ OpenCode upgrades/forks/patches, and runtime plugin or package downloads.
   JWKS refreshes and expiry rules.
 - Staging CA trust is staged only for the staging environment; no staging CA is
   installed into system trust.
-- Gateway-only provider credentials: vault placeholders
-  `opencode_moonshot_token` and `opencode_deepseek_token` map only to
-  `MOONSHOT_API_KEY` and `DEEPSEEK_API_KEY` in the root-owned mode-`0640`
-  gateway environment file. Missing values prevent enablement. Rendered config
-  contains only `$VARIABLE` names.
+- Gateway-only provider credentials: every MCP target `token_env` and enabled
+  model alias `api_key_env` resolves the top-level vault variable
+  `lowercase(env_name)` by convention (`EXAMPLE_API_KEY` -> `example_api_key`),
+  with `agentgateway_env_secret_overrides` only for non-conforming exceptions
+  (the initial aliases map `MOONSHOT_API_KEY`/`DEEPSEEK_API_KEY` to
+  `opencode_moonshot_token`/`opencode_deepseek_token`). Resolved values go only
+  to the root-owned mode-`0640` gateway environment file; missing or empty
+  values fail before any host change. Rendered config contains only `$VARIABLE`
+  names.
 - Strict JWT authentication removes inbound tokens; token preservation and
   backend bearer passthrough are not enabled. Providers receive only their own
   key and never the Keycloak JWT.

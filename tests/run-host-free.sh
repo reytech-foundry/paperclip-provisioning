@@ -49,15 +49,15 @@ fi
 $ANSIBLE -i inventory.example.yml $vault_args --syntax-check playbooks/install.yml
 $ANSIBLE -i inventory.example.yml $vault_args --syntax-check playbooks/verify.yml
 $ANSIBLE -i inventory.example.yml $vault_args --syntax-check playbooks/rollback.yml
-cat > "$tmp/company-import-disabled.yml" <<'EOF'
+cat > "$tmp/company-export-disabled.yml" <<'EOF'
 - hosts: localhost
   gather_facts: false
   vars:
-    company_import_enabled: false
+    company_export_enabled: false
   roles:
-    - company_import
+    - company_export
 EOF
-$ANSIBLE -i 'localhost,' -c local "$tmp/company-import-disabled.yml"
+$ANSIBLE -i 'localhost,' -c local "$tmp/company-export-disabled.yml"
 cat > "$tmp/restricted-egress-disabled.yml" <<'EOF'
 - hosts: localhost
   gather_facts: false
@@ -131,7 +131,11 @@ fi
 echo "collection_visibility=pass"
 $PYTHON tests/requirements_pinning_test.py
 $PYTHON tests/publication_gate_test.py
+$PYTHON scripts/publication_tree_scan.py --root .
+$PYTHON tests/publication_tree_scan_test.py
 $PYTHON tests/runtime_tool_verification_test.py
+$PYTHON tests/company_export_bootstrap_test.py
+$PYTHON tests/instruction_bundle_verification_test.py
 $PYTHON tests/disabled_features_test.py
 $PYTHON tests/tampered_mirror_fixture_test.py
 $PYTHON tests/cosign_legacy_compat_test.py
@@ -145,6 +149,7 @@ $PYTHON tests/declarative_realms_wiring_test.py
 $PYTHON tests/model_access_contract_test.py
 $PYTHON tests/model_enrollment_test.py
 $PYTHON tests/model_routing_extension_test.py
+$PYTHON tests/gateway_credential_resolution_test.py
 $PYTHON tests/model_routing_qualification_test.py
 $PYTHON tests/model_canary_runner_test.py
 $PYTHON tests/production_rollout_package_test.py
@@ -154,6 +159,10 @@ $PYTHON tests/realm_stream_contract_test.py
 $PYTHON tests/helper_contract_test.py
 $PYTHON tests/controller_local_path_test.py
 $PYTHON tests/verify_profile_a_token_argv_test.py
+$PYTHON tests/company_skills_test.py
+$PYTHON tests/github_review_governance_test.py
+$PYTHON tests/gap11_acceptance_test.py
+sh tests/run-cross-repo-acceptance.sh
 $PYTHON scripts/verify_profile_a.py --self-test
 $PYTHON scripts/verify_state.py --self-test
 echo "host_free_checks=pass"

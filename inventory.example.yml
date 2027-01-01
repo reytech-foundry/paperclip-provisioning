@@ -84,13 +84,45 @@ all:
     agentgateway_ui_enabled: false
     agentgateway_ui_domain: ""
     agentgateway_ui_basic_auth_user: "admin"
-    company_import_enabled: false
-    company_import_repo_url: ""
+    company_export_enabled: false
+    company_export_repo_url: ""
+    company_export_ref: ""
+    company_export_path: ""
+    company_export_include: ["company", "agents", "skills"]
+    company_export_company_name: ""
+    company_export_collision_policy: "skip"
+    company_export_secret_bindings: {}
+    company_export_agent_bindings: {}
+    # Declarative instruction-bundle verification. Each assertion checks literal
+    # required/forbidden markers in scoped imported agent instruction bundles.
+    # Omit scope (or set all_agents: true) for an every-agent assertion, or scope
+    # by roles or explicit package agent keys. An empty list skips verification.
+    agent_instruction_assertions: []
+    # Example with invented markers only:
+    # agent_instruction_assertions:
+    #   - name: "example-every-agent"
+    #     scope:
+    #       all_agents: true
+    #     required_markers: ["EXAMPLE-REQUIRED-MARKER"]
+    #     forbidden_markers: ["EXAMPLE-FORBIDDEN-MARKER"]
     dns_acme_enabled: false
+    # Optional company skill library import, disabled by default. When enabled,
+    # source is an HTTPS repository URL, ref is a pinned full lowercase 40-hex
+    # commit SHA, expected_count is the exact skill count in that source, and
+    # attach is "all" (all declared agents) or an explicit list of inventory
+    # agent keys. Never tracks a moving branch; a changed ref fails closed while
+    # an existing same-repository source remains in the company library.
+    company_skills_enabled: false
+    company_skills_source: ""
+    company_skills_ref: ""
+    company_skills_expected_count: 0
+    company_skills_attach: "all"
 
-    # Neutral empty maps by default.
+    # Neutral empty maps by default. Gateway credentials resolve by convention:
+    # every MCP target token_env and enabled model api_key_env maps to the vault
+    # variable lowercase(env_name). Set agentgateway_env_secret_overrides only
+    # for non-conforming vault variable names.
     agentgateway_mcp_targets: []
-    agentgateway_env_secrets_map: {}
     opencode_provider_tokens: {}
 
     # Initial agent enrollment defaults to an empty list and leaves component
@@ -170,20 +202,81 @@ all:
     #     agents: []
     # END keycloak_realms example
 
+    # --- Optional GitHub review governance (identity separation) ---------
+    # Leave absent/disabled unless distinct review and write GitHub identities
+    # are provisioned. Token env names resolve to vault variables by lowercased
+    # env-name convention (GITHUB_<IDENTITY>_TOKEN -> github_<identity>_token).
+    # Example with invented names only:
+    #
+    # github_review_governance:
+    #   mcp_targets:
+    #     - name: quill-review-mcp
+    #       url: https://mcp-review.invented.example/rpc
+    #       kind: review
+    #       header: X-Quill-Auth
+    #     - name: quill-write-mcp
+    #       url: https://mcp-write.invented.example/rpc
+    #       kind: write
+    #   service_targets:
+    #     - name: quill-review-svc
+    #       mcp_target: quill-review-mcp
+    #       kind: review
+    #       serviceAudience: svc-quill-review
+    #       scope: target:quill-review
+    #       permissions: [quill.inspect, quill.approve]
+    #     - name: quill-write-svc
+    #       mcp_target: quill-write-mcp
+    #       kind: write
+    #       serviceAudience: svc-quill-write
+    #       scope: target:quill-write
+    #       permissions: [quill.read, quill.publish]
+    #   roles:
+    #     - name: quill_reviewer_role
+    #       kind: review
+    #       tools:
+    #         - {target: quill-review-svc, tool: ledger_inspect, permission: quill.inspect, capabilities: [read]}
+    #         - {target: quill-review-svc, tool: ledger_sign_off, permission: quill.approve, capabilities: [approve]}
+    #     - name: quill_writer_role
+    #       kind: write
+    #       tools:
+    #         - {target: quill-write-svc, tool: ledger_read, permission: quill.read, capabilities: [read]}
+    #         - {target: quill-write-svc, tool: ledger_publish, permission: quill.publish, capabilities: [write, commit, push]}
+    #   identities:
+    #     - name: quill-reviewer
+    #       kind: review
+    #       service_target: quill-review-svc
+    #       roles: [quill_reviewer_role]
+    #       github_login: invented-quill-reviewer
+    #     - name: quill-writer
+    #       kind: write
+    #       service_target: quill-write-svc
+    #       roles: [quill_writer_role]
+    #       github_login: invented-quill-writer
+    #   repositories:
+    #     - name: invented-org/invented-ledger
+    #       branch: trunk
+    #       review_identity: quill-reviewer
+    #       required_approving_reviews: 1
+    #       dismiss_stale_reviews: true
+    #       require_pull_request: true
+    #       block_direct_pushes: true
+
     # --- Opt-in model access identity contract ---------------------------
     # Disabled by default; leave `enabled: false` to preserve v1.1.4
     # behavior. When enabled, each declared per-agent client receives the
-    # optional llm.infer scope and the generated default grant. Specialized
-    # model aliases require one explicit model_grants entry binding realm +
-    # exact alias + specialized_role + exact per-agent client IDs. The
-    # default alias is reserved and is generated with all registered
-    # specialized role exclusions. CTO-only disposable-test example:
+    # optional llm.infer scope and generated default alias. Specialized model
+    # aliases require explicit model_grants entries binding realm + exact
+    # alias + specialized_role + default_access (retain|revoke, default
+    # revoke) + exact per-agent client IDs. A client may appear in multiple
+    # grants and a specialized role may authorize multiple aliases. The
+    # default alias is reserved and generated. CTO-only disposable-test example:
     # llm:
     #   enabled: false
     #   model_grants:
     #     - realm: paperclip
     #       alias: architect
     #       specialized_role: architect
+    #       default_access: retain
     #       clients: ["pc-agent-cto"]
     llm:
       enabled: false

@@ -24,6 +24,11 @@ The host-free suite includes:
 - `tests/declarative_realms_wiring_test.py` — per-realm gateway providers,
   issuer-bound agent/role/tool authorization, per-agent bridge issuer/target
   and grants, per-realm JWKS staging and role reconciliation wiring.
+- `tests/instruction_bundle_verification_test.py` — inventory-declared
+  instruction marker assertions scoped to all agents, roles and explicit agent
+  keys, every-agent failure when one agent is missing a marker, forbidden
+  marker rejection, actionable failure output, absent-assertion skip and
+  wiring into company import and verification.
 - `tests/model_access_contract_test.py` — opt-in `llm.model_grants`
   deny-by-default matrix, generated `default` specialized-role exclusions,
   feature-off inertness, target-scope MCP mapper placement, service-account
@@ -36,6 +41,11 @@ The host-free suite includes:
   fake-upstream routing, model-list filtering, streaming/tool-call shapes,
   denial before provider calls, negative claims, multi-realm isolation and
   failure injection without fallback.
+- `tests/company_skills_test.py` — fake-API tests for inventory-driven skill
+  import and per-agent attachment: arbitrary invented source/ref/count and
+  explicit agent selection, exact count/source/ref/trust/compatibility
+  fail-closed checks before attachment, preservation of existing desired
+  skills, idempotent rerun without re-import or re-sync, and disabled defaults.
 - `tests/helper_contract_test.py` — consumes the exact locked
   `keycloak-mcp-helper` package tarball (checksum and version verified from
   `components.lock.yml`; set `HELPER_PACKAGE` to an already downloaded verified
@@ -74,10 +84,49 @@ and passes it to the read-only verifiers. It checks every declared realm's
 issuer, token endpoint and JWKS discovery; every declared agent's Paperclip
 binding; per-realm staged JWKS and bridge issuer/token endpoint; client
 authenticity, audiences, scopes, namespace permissions and assigned realm
-roles; real token acquisition and `private_key_jwt` flow; and the real
-gateway's `exp+1s` rejection.
+roles; real token acquisition and `private_key_jwt` flow; the real
+gateway's `exp+1s` rejection; and inventory-declared instruction-bundle markers
+(including every-agent and role/agent-key scoped assertions, skipped when the
+list is absent).
 
 For the full synthetic/MCP and fresh-host qualification (including wrong-realm,
 wrong-role, unknown-tool, role addition/revocation and denial before any MCP
 backend call), follow the separate qualification procedure with the exact
 unpublished candidate references and redacted evidence.
+
+## GAP-11 cross-repo host-free acceptance harness
+
+`tests/run-host-free.sh` runs the cross-repo acceptance harness for the generic
+configuration contracts. It is offline, deterministic and uses invented fixtures
+only:
+
+- `tests/gap11_acceptance_test.py` — configuration-only extensibility proof
+  (a new invented provider/alias and `api_key_env` resolve from inventory plus
+  the convention-named vault variable with no code, defaults or playbook
+  changes), multi-alias rendering and fail-closed checks across gateway,
+  OpenCode, bridge and initial-agent configs, and absence of legacy
+  compatibility paths.
+- `tests/fixtures/gap11/target-inventory.fixture.yml` — invented target-state
+  inventory fixture rendered end to end through
+  `scripts/render_production_rollout.py` as the acceptance proof, including
+  declarative instruction assertions with an every-agent marker.
+- `scripts/publication_tree_scan.py` and
+  `tests/publication_tree_scan_test.py` — current-tree secret scan and
+  tenant-reference scan whose denylist is supplied out-of-band through
+  `PUBLICATION_TENANT_DENYLIST` / `PUBLICATION_TENANT_DENYLIST_FILE` (or
+  `--denylist-file`) and never committed. It scans the current tree only,
+  never git history, and redacts sensitive paths. The proposed-change
+  publication gate (`scripts/publication_gate.py`) remains the CI gate for
+  new commits and diffs; its acceptance tests pass on invented fixtures and
+  fail on an injected secret or injected tenant-reference fixture.
+- `tests/run-cross-repo-acceptance.sh` — runs the adapter and helper contract
+  suites when their checkouts are available (via
+  `PAPERCLIP_PODMAN_ADAPTER_DIR` / `KEYCLOAK_MCP_HELPER_DIR` or sibling
+  `.paperclip-repositories/` worktrees): runtime tool manifest and
+  tool-release promotion contract, adapter authorized-alias enforcement,
+  helper per-alias authorization and lock-to-manifest tool pin agreement. It
+  reports an explicit skip when the repositories are not present (for example
+  inside the extracted release archive).
+
+`scripts/release-checks.sh` runs the current-tree scan on the extracted
+archive and then the full host-free suite, which includes these checks.

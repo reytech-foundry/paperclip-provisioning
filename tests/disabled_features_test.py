@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 import yaml
-from jinja2 import Environment
+from jinja2 import Environment, pass_context
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -35,11 +35,36 @@ def ansible_combine(*dicts):
     return merged
 
 
+def ansible_zip(*iterables):
+    return list(zip(*iterables))
+
+
+def ansible_extract(key, container, *morekeys):
+    value = container[key]
+    for extra in morekeys:
+        value = value[extra]
+    return value
+
+
+@pass_context
+def ansible_lookup(context, plugin, *terms, **kwargs):
+    if plugin != "vars":
+        raise ValueError("unsupported lookup: " + str(plugin))
+    default = kwargs.get("default", "")
+    values = [context.get(term, default) for term in terms]
+    if kwargs.get("wantlist", False):
+        return values
+    return ",".join(str(value) for value in values)
+
+
 env = Environment(trim_blocks=True, lstrip_blocks=False)
 env.filters["bool"] = ansible_bool
 env.filters["to_json"] = ansible_to_json
 env.filters["regex_replace"] = ansible_regex_replace
 env.filters["combine"] = ansible_combine
+env.filters["zip"] = ansible_zip
+env.filters["extract"] = ansible_extract
+env.globals["lookup"] = ansible_lookup
 
 
 def load_yaml(path):
@@ -49,9 +74,12 @@ def load_yaml(path):
 
 def resolve_strings(values):
     resolved = dict(values)
-    for _ in range(6):
+    resolved["vars"] = resolved
+    for _ in range(10):
         changed = False
         for key, value in list(resolved.items()):
+            if key == "vars":
+                continue
             if isinstance(value, str) and ("{{" in value or "{%" in value):
                 try:
                     rendered = env.from_string(value).render(**resolved)
@@ -116,17 +144,23 @@ def main():
     assert inv["egress_allowlist"] == []
     assert inv["initial_agents"] == []
     assert inv["agentgateway_mcp_targets"] == []
-    assert inv["agentgateway_env_secrets_map"] == {}
+    assert "agentgateway_env_secret_overrides" not in inv
+    assert "agentgateway_env_secrets_map" not in inv
     assert inv["opencode_provider_tokens"] == {}
     assert inv["agent_identity"]["service_targets"] == []
     assert inv["agent_identity"]["tool_rules"] == []
     for flag in (
         "agentgateway_ui_enabled",
-        "company_import_enabled",
+        "company_export_enabled",
+        "company_skills_enabled",
         "dns_acme_enabled",
         "restricted_egress_enabled",
     ):
         assert inv[flag] is False, flag
+    assert inv["company_skills_source"] == ""
+    assert inv["company_skills_ref"] == ""
+    assert inv["company_skills_expected_count"] == 0
+    assert inv["company_skills_attach"] == "all"
     assert inv["component_mirror_base_url"] == ""
     assert inv["component_cosign_public_key_path"] == "paperclip-podman-adapter-cosign.pub"
     assert inv["component_helper_cosign_public_key_path"] == "keycloak-mcp-helper-cosign.pub"
@@ -186,6 +220,10 @@ def main():
             "header": "X-Api-Key",
         },
     ]
+    fixture_vault = {
+        "agw_echo_token": "test-fixture-token",
+        "agw_echo_header_token": "test-fixture-header-token",
+    }
     fixture_secrets = {
         "AGW_ECHO_TOKEN": "test-fixture-token",
         "AGW_ECHO_HEADER_TOKEN": "test-fixture-header-token",
@@ -193,10 +231,7 @@ def main():
     targets_text, _ = render(
         "agentgateway",
         "config.yaml.j2",
-        {
-            "agentgateway_mcp_targets": fixture_targets,
-            "agentgateway_env_secrets_map": fixture_secrets,
-        },
+        {"agentgateway_mcp_targets": fixture_targets},
     )
     targets_cfg = yaml.safe_load(targets_text)
     assert targets_cfg["mcp"]["targets"] == [
@@ -226,7 +261,7 @@ def main():
     targets_env_text, _ = render(
         "agentgateway",
         "agentgateway.env.j2",
-        {"agentgateway_env_secrets_map": fixture_secrets},
+        {"agentgateway_mcp_targets": fixture_targets, **fixture_vault},
     )
     assert targets_env_text.splitlines() == [
         "AGW_ECHO_TOKEN=test-fixture-token",
@@ -259,11 +294,12 @@ def main():
     validate_task = find_task(agw_tasks, validate_name)
     assert validate_task.get("no_log") is True, validate_name
     validate_env_expr = validate_task.get("environment")
-    assert isinstance(validate_env_expr, str) and "agentgateway_env_secrets_map" in validate_env_expr
+    assert isinstance(validate_env_expr, str) and "agentgateway_effective_env_secrets_map" in validate_env_expr
     staging_ctx = merged_context(
         "agentgateway",
         {
-            "agentgateway_env_secrets_map": fixture_secrets,
+            "agentgateway_mcp_targets": fixture_targets,
+            **fixture_vault,
             "letsencrypt_environment": "staging",
         },
     )
@@ -274,7 +310,8 @@ def main():
     prod_ctx = merged_context(
         "agentgateway",
         {
-            "agentgateway_env_secrets_map": fixture_secrets,
+            "agentgateway_mcp_targets": fixture_targets,
+            **fixture_vault,
             "letsencrypt_environment": "production",
         },
     )
@@ -531,11 +568,14 @@ def main():
     assert "host_opencode=absent" in pe_tasks_text and "host_opendesign=absent" in pe_tasks_text
     assert "no host OpenCode" in pe_tasks_text.lower() or "host OpenCode" in pe_tasks_text
 
-    # 6. Company import disabled by default; supported ansible-core 2.16 guard.
-    ci_defaults = load_yaml(ROOT / "roles/company_import/defaults/main.yml")
-    assert ci_defaults["company_import_enabled"] is False
-    assert ci_defaults["company_import_repo_url"] == ""
-    ci_tasks = load_yaml(ROOT / "roles/company_import/tasks/main.yml")
+    # 6. Company export/import disabled by default; supported ansible-core 2.16 guard.
+    ci_defaults = load_yaml(ROOT / "roles/company_export/defaults/main.yml")
+    assert ci_defaults["company_export_enabled"] is False
+    assert ci_defaults["company_export_repo_url"] == ""
+    assert ci_defaults["company_export_ref"] == ""
+    assert ci_defaults["company_export_company_name"] == ""
+    assert ci_defaults["company_export_collision_policy"] == "skip"
+    ci_tasks = load_yaml(ROOT / "roles/company_export/tasks/main.yml")
 
     def flatten_tasks(tasks, inherited_when=""):
         flattened = []
@@ -555,18 +595,23 @@ def main():
     for task, effective_when in flat:
         meta_value = task.get("ansible.builtin.meta", task.get("meta"))
         assert meta_value != "end_role", "meta: end_role is unsupported on ansible-core 2.16.3"
-        assert "company_import_enabled | bool" in effective_when, task.get("name")
+        assert "company_export_enabled | bool" in effective_when, task.get("name")
     assert_idx = next(
         i for i, (task, _) in enumerate(flat)
-        if task.get("name") == "Require an explicit repository URL when company import is enabled"
+        if task.get("name") == "Require explicit company export inputs when enabled"
     )
-    clone_idx = next(
+    plan_idx = next(
         i for i, (task, _) in enumerate(flat)
-        if task.get("name") == "Clone the optional company repository"
+        if task.get("name") == "Validate the pinned company export package and compute required bindings"
     )
-    assert assert_idx < clone_idx
-    assert "git" in str(flat[clone_idx][0])
-    assert "Do nothing when company import is disabled (default)" not in names
+    apply_idx = next(
+        i for i, (task, _) in enumerate(flat)
+        if task.get("name") == "Apply the pinned structure-only company export"
+    )
+    assert assert_idx < plan_idx < apply_idx
+    assert "company_export_bootstrap.py" in str(flat[plan_idx][0])
+    assert "company_export_bootstrap.py" in str(flat[apply_idx][0])
+    assert "Do nothing when company export is disabled (default)" not in names
 
     # 6b. Restricted egress uses the same supported guard and no role uses meta: end_role.
     re_tasks = load_yaml(ROOT / "roles/restricted_egress/tasks/main.yml")

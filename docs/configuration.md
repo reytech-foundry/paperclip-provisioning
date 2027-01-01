@@ -23,9 +23,13 @@ configuration file. SSH private-key contents never enter either file.
 | `initial_agents` | yes for verification (legacy mode) | Legacy single-realm entries: `agent_id` (inventory/Keycloak slug), `agent_name`, `target`, optional `paperclip_agent_id` (saved Paperclip UUID; otherwise resolved or created unbound before staging). Per-agent credential trees are staged under the resolved Paperclip UUID. Must be omitted when `keycloak_realms` is present. The installer accepts an empty list, but `verify.yml` requires at least one declared agent so binding/readiness checks are non-vacuous |
 | `agent_identity` | no | Shared non-secret defaults (`client_id_prefix`, `claim_namespace`, `gateway_audience`) for both modes, plus the legacy single-realm `executor_role`, `service_targets` and `tool_rules`. In legacy mode provisioning validates the installed helper bridge schema: each service target requires `name`, `serviceAudience`, `scope` and non-empty `permissions`; `executionServiceClient` defaults to `<serviceAudience>-client`; empty or missing per-target `tool_rules` default to `{target: <name>, tool: <name>, permission: <first permission>}`. The legacy execution/service-target/tool-rule fields must be omitted when `keycloak_realms` is present |
 | `llm` | no | Opt-in model-access identity contract, disabled by default (`enabled: false`, no `model_grants`). When enabled, adds the optional `llm.infer` scope to each declared per-agent client and generates the `default` grant/exclusion contract from the deny-by-default `model_grants` matrix. See "Model access identity contract" below |
-| `agentgateway_mcp_targets`, `agentgateway_env_secrets_map` | no | Empty by default. When `llm.enabled` is true, the existing vault placeholders `opencode_moonshot_token` and `opencode_deepseek_token` are additionally mapped only to the gateway-only `MOONSHOT_API_KEY` and `DEEPSEEK_API_KEY` variables; missing values prevent enablement. See [model-routing-requirements.md](model-routing-requirements.md) |
+| `agentgateway_mcp_targets`, `agentgateway_env_secret_overrides` | no | Targets default to empty. Gateway credential env names resolve by convention to the vault variable `lowercase(env_name)` for every MCP target `token_env` and enabled model `api_key_env`; non-conforming names use `agentgateway_env_secret_overrides` (env name to vault variable name). Missing or empty resolved values fail before any host change. The default overrides cover the existing non-conforming aliases only; adding a conforming model/provider needs no edit to defaults, playbooks, templates or `vault.example.yml`. See [model-routing-requirements.md](model-routing-requirements.md) |
+| `github_review_governance` | no | Optional declarative GitHub review/write identity separation: MCP targets, service targets, roles with capability tags, per-identity target bindings and repository approval requirements. Token env names resolve to vault variables by lowercased env-name convention. Absent by default; fails closed on role/target separation violations. See [github-review-governance.md](github-review-governance.md) |
 | `agentgateway_llm_models`, `agentgateway_llm_allowed_paths`, `agentgateway_llm_base_url_overrides` | no | Role defaults for the exact model/provider/path/policy registry (initially only `architect` and `default`). `agentgateway_llm_base_url_overrides` is for hermetic fake renders only; leave empty in real renders. Extend only through [model-routing-extension-guide.md](model-routing-extension-guide.md) |
-| `agentgateway_ui_enabled`, `company_import_enabled`, `dns_acme_enabled`, `restricted_egress_enabled` | no | Disabled by default |
+| `agentgateway_ui_enabled`, `company_export_enabled`, `company_skills_enabled`, `dns_acme_enabled`, `restricted_egress_enabled` | no | Disabled by default |
+| `company_export_*` | no | Structure-only portable company package import (disabled by default): `company_export_enabled`, `company_export_repo_url`, `company_export_ref` (full SHA or tag), `company_export_path` (optional subpath), `company_export_include` (subset of `company`, `agents`, `skills`), `company_export_company_name` (operator-chosen target name), `company_export_collision_policy` (`skip` or `rename`, never `replace`), `company_export_token` (defaults to vault `company_export_github_token`), optional `company_export_secret_bindings` and `company_export_agent_bindings`. See [company-export.md](company-export.md) |
+| `company_skills_source`, `company_skills_ref`, `company_skills_expected_count`, `company_skills_attach` | company_skills_enabled only | Company skill library source: HTTPS repository URL, pinned full 40-character lowercase commit ref, exact expected skill count, and `"all"` or explicit inventory agent keys. See "Company skill library import and attachment" below |
+| `agent_instruction_assertions` | no | Empty list by default (skips verification). Declarative required/forbidden marker assertions checked against imported agent instruction bundles, scoped to all agents, roles, or explicit package agent keys. See "Instruction-bundle verification" below |
 | `component_mirror_base_url`, `runtime_image_registry_mirror` | test only | Approved controlled mirror and local registry fixture; leave empty for canonical release assets |
 | `component_cosign_public_key_path`, `component_helper_cosign_public_key_path` | no | Public cosign verification keys; default to the tracked `release/` keys. Relative filenames are staged from `release/`; absolute target paths are accepted for an approved mirror |
 
@@ -96,9 +100,10 @@ single-realm normalized behavior. See [verification.md](verification.md) and
 
 When `llm.enabled` is true, `roles/agentgateway/templates/config.yaml.j2`
 renders an opt-in top-level `llm` section alongside MCP on the shared `default`
-listener. It declares only the exact `architect` (Moonshot custom completions)
-and `default` (native DeepSeek) aliases with independent strict per-realm JWT
-policies, authorization-aware model listing and an exact
+listener. It declares every exact alias in the managed registry — initially
+`architect` (Moonshot custom completions) and `default` (native DeepSeek),
+including any documented extension aliases — with independent strict per-realm
+JWT policies, authorization-aware model listing and an exact
 `GET /v1/models` + `POST /v1/chat/completions` path allowlist. The MCP
 authorization rule additionally requires each agent's exact target scope, so
 MCP-only and LLM-only tokens cannot cross paths. Feature-off rendering has no
@@ -116,14 +121,13 @@ Feature-off installs keep v1.1.4 OpenCode configuration and the
 `openai/gpt-5.2-codex` new-agent fallback. With `llm.enabled: true`:
 
 - `roles/podman_environment/templates/opencode.json.j2` renders the staged
-  MCP block plus only the managed `agentgateway` facade, every exact alias from
-  the normalized model (`default` plus each grant alias), the bundled helper
-  plugin, the agent's selected alias, `timeout`/`headerTimeout`/`chunkTimeout:
-  false`, and auxiliary-call disable flags (`agent.title/summary/compaction
-  .disable: true`, `compaction.auto: false`). `bridge.json.j2` adds the
-  matching `llm` block with exact `allowedPaths` and
-  `requiredRoles`/`forbiddenRoles` derived from the realm's registered
-  specialized roles.
+  MCP block plus only the managed `agentgateway` facade, only that identity's
+  authorized aliases, the bundled helper plugin, the agent's selected alias,
+  `timeout`/`headerTimeout`/`chunkTimeout: false`, and auxiliary-call disable
+  flags (`agent.title/summary/compaction.disable: true`, `compaction.auto:
+  false`). `bridge.json.j2` adds the matching `llm` block with exact
+  `allowedPaths` and the per-alias authorization map
+  `llm.aliases.<alias>.requiredRoles` / `forbiddenRoles`.
 - `initial-agents.json.j2` adds `opencode_model` per agent.
   `ensure_paperclip_agents.py` and `provision_paperclip.py` use it for new
   agents; a null/unknown selection fails closed.
@@ -181,7 +185,10 @@ paths.
 
 `llm.model_grants` is the deny-by-default **model grant matrix**. Each entry
 maps one realm, one exact non-`default` managed model alias, one specialized
-realm role, and explicitly listed per-agent Keycloak client IDs:
+realm role, an optional `default_access` (`retain` or `revoke`; default
+`revoke`), and explicitly listed per-agent Keycloak client IDs. A client may
+appear in any number of grants and a specialized role may authorize any number
+of aliases:
 
 ```yaml
 llm:
@@ -190,6 +197,7 @@ llm:
     - realm: paperclip
       alias: architect
       specialized_role: architect
+      default_access: retain
       clients: ["pc-agent-cto"]
 ```
 
@@ -203,15 +211,20 @@ existing profile attributes and groups.
 
 The realm must declare `specialized_role` in `roles`, the role must differ
 from the realm `execution_role` and must grant no MCP tools, and every listed
-client must exist in that realm and hold that role. A client may appear in
-only one grant so each managed identity has one authorized and selected alias.
-The `default` alias is reserved and is never accepted as an input grant alias:
-provisioning generates the default authorization contract for each realm from
-the execution role and the exclusion of **all** registered specialized model
-roles in that realm (initially `architect`). An enrolled agent receives
-`default` only when it holds the execution role and no registered specialized
-model role. Assigning a registered specialized role without listing the client
-in its grant denies both that alias and `default`.
+client must exist in that realm and hold that role. The `default` alias is
+reserved and is never accepted as an input grant alias: provisioning generates
+the default authorization map for each enrolled identity. An identity without
+any grant receives `default` only when it holds the execution role and no
+registered specialized model role; a granted identity keeps `default` only
+when its grants select `default_access: retain`, and conflicting `retain` /
+`revoke` values across one identity's grants fail closed. Normalization emits
+`authorized_aliases`, a fail-closed `selected_alias` (`default` when
+authorized, otherwise the single authorized alias; multiple specialized
+aliases without default are rejected as ambiguous) and the per-alias
+authorization map rendered into Agentgateway, `bridge.json`, `opencode.json`
+(staging only the identity's authorized aliases) and `initial-agents.json`.
+Assigning a registered specialized role without listing the client in its
+grant denies both that alias and `default`.
 
 Initial CTO-only disposable-test membership example (add the role and agent to
 the `paperclip` realm from the declarative example above; no other agent gets
@@ -257,8 +270,9 @@ llm:
 ```
 
 In this example `pc-agent-cto` is the only architect and receives the
-specialized alias `architect`; `pc-agent-worker` receives only the
-generated `default` alias. The exact `llm.infer` scope, mapper placement,
+specialized alias `architect`; `pc-agent-worker` receives only the generated
+`default` alias. Adding `default_access: retain` keeps `default` alongside the
+specialized aliases. The exact `llm.infer` scope, mapper placement,
 feature-off invariance, combined-scope rejection and default-exclusion contract
 are verified by `tests/model_access_contract_test.py` and
 `scripts/verify_profile_a.py`. See
@@ -372,6 +386,104 @@ keycloak_realms:
         roles: [executor, echo_reader]
 ```
 
+## Instruction-bundle verification
+
+Managed agent instructions come from the imported company export package; no
+rule text or agent names live in provisioning code. `agent_instruction_assertions`
+declares literal marker assertions that are verified against each imported
+agent's managed instruction bundle through the Paperclip instructions API
+during company import and during `playbooks/verify.yml`.
+
+Each assertion entry declares a unique `name`, a `scope`, and at least one of
+`required_markers` or `forbidden_markers` (non-empty literal strings):
+
+- `scope.all_agents: true` (or an omitted `scope`) is an every-agent assertion:
+  the required marker must be present, and a forbidden marker absent, in every
+  agent's bundle in the target company.
+- `scope.roles: [...]` applies the assertion to agents holding any listed role,
+  matching either the Paperclip agent role or a role assigned to the agent in
+  the normalized inventory. An unknown role fails verification.
+- `scope.agent_keys: [...]` applies the assertion to explicit package agent keys
+  from the import receipt. An unknown agent key fails verification.
+
+Markers are checked across all text files in the managed instruction bundle
+(entry file and referenced files), so a shared rules file included in each
+bundle is covered. Missing required markers, present forbidden markers, unknown
+scopes, missing bundles or unreadable files fail closed with the assertion name,
+agent key and marker in the error. Changing markers or scopes is an inventory or
+package change only. An empty or absent `agent_instruction_assertions` list
+skips verification.
+
+Example with invented markers only:
+
+```yaml
+agent_instruction_assertions:
+  - name: "example-shared-marker"
+    scope:
+      all_agents: true
+    required_markers:
+      - "EXAMPLE-REQUIRED-MARKER"
+    forbidden_markers:
+      - "EXAMPLE-FORBIDDEN-MARKER"
+```
+
+## Company skill library import and attachment (opt-in)
+
+When `company_skills_enabled: true`, `roles/podman_environment` validates the
+skill configuration before any host change, imports the declared library into
+the existing company through the Paperclip `POST
+/api/companies/:companyId/skills/import` API, verifies the exact result, and
+attaches the skills to the selected saved agents.
+
+| Field | Meaning |
+|---|---|
+| `company_skills_source` | HTTPS repository URL with exactly two path segments (for example `https://github.com/example-org/example-skills`); credentials, query strings, fragments and `/tree/` URLs are rejected |
+| `company_skills_ref` | Pinned full 40-character lowercase commit SHA; branches, tags and short refs fail closed |
+| `company_skills_expected_count` | Positive integer; the exact number of skills in the pinned source |
+| `company_skills_attach` | `"all"` for every declared agent in the verified agent map, or a non-empty list of declared inventory agent keys |
+
+The pinned ref is passed through the Paperclip import API as the repository
+source with `/tree/<ref>` appended; provisioning never tracks a moving branch.
+GitHub owner and repository path segments are normalized to lowercase to match
+the Paperclip `sourceLocator`. The import is accepted only if the import
+response and the resulting company skill library contain exactly the configured
+count of skills, every skill's `sourceLocator` matches the exact configured
+source, `sourceRef` equals the pinned ref, `sourceType` is `github`,
+`compatibility` is `compatible`, and the declared `trustLevel` is a known level
+that matches the file inventory (`markdown_only`, `assets` or
+`scripts_executables`). Any count, source, ref, trust or compatibility mismatch
+fails closed before any agent assignment changes.
+
+Paperclip keys GitHub sources by repository URL and pinned ref, so importing a
+different ref would create a second source with new skill keys and leave the
+old-ref skills in the company library. If any skills for the same repository
+already exist and do not exactly match the configured ref and inventory,
+provisioning therefore fails closed before calling import. Remove or reconcile
+the existing source from the company library before provisioning a different
+ref; there is no automatic migration or cleanup path.
+
+For each selected agent, provisioning reads the existing `desiredSkills` and
+posts only missing canonical skill keys to `POST
+/api/agents/:agentId/skills/sync` with `mode: "add"`, so pre-existing desired
+skills (including skills from other sources) are preserved. The sync response
+is checked to contain every previous desired skill plus every imported skill.
+A rerun with the same inventory verifies the exact library and desired sets and
+reports `changed=0` without importing or syncing again; there is no unverified
+skip path.
+
+## GitHub review governance (opt-in)
+
+The optional `github_review_governance` section declares distinct review and
+write GitHub identities, their MCP targets and service targets, capability-
+tagged roles, per-identity target bindings and repository approval policy
+requirements. Provisioning normalizes and validates it before host changes,
+resolves identity tokens from vault variables by lowercased env-name
+convention, and renders separate gateway targets. The verification CLI checks
+review/write tool separation, branch-protection or ruleset policy documents and
+live token permission evidence where available. Operator identity creation,
+policy checks and residual GitHub plan limits are documented in
+[github-review-governance.md](github-review-governance.md).
+
 ## Restricted egress (opt-in)
 
 The default profile is `none` and renders no `restrictedEgress` block. To opt in,
@@ -478,7 +590,7 @@ Optional empty values: `agentgateway_ui_basic_auth_password`,
 `opencode_deepseek_token`, `opencode_moonshot_token`,
 `agentgateway_cloudflare_api_token`, `agentgateway_digitalocean_token`,
 `agentgateway_github_token`, `agentgateway_context7_api_key`,
-`certbot_cloudflare_api_token`, `company_import_github_token`. Optional values
+`certbot_cloudflare_api_token`, `company_export_github_token`. Optional values
 are required only when their feature is enabled.
 
 Encrypt and edit the vault interactively:

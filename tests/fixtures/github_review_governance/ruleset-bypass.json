@@ -1,0 +1,35 @@
+{
+  "enforcement": "active",
+  "bypass_actors": [
+    {
+      "actor_id": 42,
+      "actor_type": "Team",
+      "bypass_mode": "always"
+    }
+  ],
+  "rules": [
+    {
+      "type": "pull_request",
+      "parameters": {
+        "required_approving_review_count": 1,
+        "dismiss_stale_reviews_on_push": true,
+        "required_reviewers": [
+          {
+            "reviewer": {
+              "login": "invented-quill-reviewer"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "target": "branch",
+  "conditions": {
+    "ref_name": {
+      "include": [
+        "refs/heads/trunk"
+      ],
+      "exclude": []
+    }
+  }
+}

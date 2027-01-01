@@ -135,19 +135,16 @@ def validate_llm_payload(payload, exp):
     roles = (payload.get("realm_access") or {}).get("roles") if isinstance(payload.get("realm_access"), dict) else None
     if not isinstance(roles, list) or exp["executor_role"] not in roles:
         errors.append("EXECUTOR_ROLE_MISSING")
-    for required_role in exp.get("required_roles", []):
-        if not isinstance(roles, list) or required_role not in roles:
-            errors.append("ROLE_MISSING")
-    for forbidden_role in exp.get("forbidden_roles", []):
-        if isinstance(roles, list) and forbidden_role in roles:
-            errors.append("ROLE_UNEXPECTED")
-    expected_architect = exp.get("expected_architect")
-    if expected_architect is True:
-        if not isinstance(roles, list) or "architect" not in roles:
-            errors.append("ARCHITECT_ROLE_MISSING")
-    elif expected_architect is False:
-        if isinstance(roles, list) and "architect" in roles:
-            errors.append("ARCHITECT_ROLE_UNEXPECTED")
+    for alias, authorization in (exp.get("aliases") or {}).items():
+        if not isinstance(authorization, dict):
+            errors.append("ROLE_AUTHORIZATION_INVALID")
+            continue
+        for required_role in authorization.get("required_roles", []):
+            if not isinstance(roles, list) or required_role not in roles:
+                errors.append("ROLE_MISSING")
+        for forbidden_role in authorization.get("forbidden_roles", []):
+            if isinstance(roles, list) and forbidden_role in roles:
+                errors.append("ROLE_UNEXPECTED")
     if find_forbidden(payload):
         errors.append("FORBIDDEN_CLAIM")
     return errors
@@ -358,9 +355,7 @@ def self_test():
         "gateway_audience": exp["gateway_audience"],
         "scope": "llm.infer",
         "executor_role": "executor",
-        "required_roles": [],
-        "forbidden_roles": ["architect"],
-        "expected_architect": False,
+        "aliases": {"base": {"required_roles": [], "forbidden_roles": ["specialist-a"]}},
         "expected_sub": "agent-sub",
         "claim_namespace": exp["claim_namespace"],
     }
@@ -392,20 +387,20 @@ def self_test():
     expect_llm("lifetime_121", lambda p: p.__setitem__("exp", now + 121))
     expect_llm("executor_missing", lambda p: p.__setitem__("realm_access", {"roles": []}))
     expect_llm("cross_agent_azp", lambda p: p.__setitem__("azp", "pc-agent-beta"))
-    expect_llm("architect_unexpected", lambda p: p.__setitem__("realm_access", {"roles": ["executor", "architect"]}))
+    expect_llm("specialist_unexpected", lambda p: p.__setitem__("realm_access", {"roles": ["executor", "specialist-a"]}))
     expect_llm(
-        "architect_expected",
-        lambda p: p.__setitem__("realm_access", {"roles": ["executor", "architect"]}),
-        expected_exp={**llm_exp, "expected_architect": True, "forbidden_roles": []},
+        "specialist_expected",
+        lambda p: p.__setitem__("realm_access", {"roles": ["executor", "specialist-a"]}),
+        expected_exp={**llm_exp, "aliases": {"specialist-a": {"required_roles": ["specialist-a"], "forbidden_roles": []}}},
         should_pass=True,
     )
     expect_llm(
-        "architect_missing_when_expected",
+        "specialist_missing_when_expected",
         lambda p: None,
-        expected_exp={**llm_exp, "expected_architect": True, "forbidden_roles": []},
+        expected_exp={**llm_exp, "aliases": {"specialist-a": {"required_roles": ["specialist-a"], "forbidden_roles": []}}},
     )
     expect_llm("forbidden_role", lambda p: p.__setitem__("realm_access", {"roles": ["executor", "other_specialist"]}),
-               expected_exp={**llm_exp, "forbidden_roles": ["other_specialist"]})
+               expected_exp={**llm_exp, "aliases": {"base": {"required_roles": [], "forbidden_roles": ["other_specialist"]}}})
     # Cross-profile isolation: an MCP token cannot satisfy the LLM profile and
     # an LLM token cannot satisfy Profile-A; a combined token satisfies neither.
     if not validate_llm_payload(base, llm_exp):
@@ -874,25 +869,13 @@ def main():
                 llm_scope_mappers = mapped if st_lm == 200 and isinstance(mapped, list) else []
             check(f"{aid}_llm_scope_no_mappers", isinstance(llm_scope_mappers, list) and len(llm_scope_mappers) == 0)
             if llm_agent is not None and llm_agent.get("enrolled"):
-                specialized_roles = (llm_model.get("specialized_roles") or {}).get(realm, [])
-                grant = next(
-                    (g for g in llm_model.get("model_grants", [])
-                     if isinstance(g, dict) and g.get("realm") == realm
-                     and any(cl.get("client_id") == client_id for cl in g.get("clients", []))),
-                    None,
-                )
-                expected_architect = bool(
-                    grant is not None and grant.get("alias") == "architect" and grant.get("specialized_role") == "architect"
-                )
                 expected_llm = {
                     "issuer": issuer,
                     "client_id": client_id,
                     "gateway_audience": realm_identity["gateway_audience"],
                     "scope": "llm.infer",
                     "executor_role": executor,
-                    "required_roles": [r for r in expected_roles if r not in (executor, "architect")],
-                    "forbidden_roles": [r for r in specialized_roles if r != "architect" and r not in expected_roles],
-                    "expected_architect": expected_architect,
+                    "aliases": llm_agent.get("aliases", {}),
                     "expected_sub": sa_id,
                     "claim_namespace": realm_identity["claim_namespace"],
                 }

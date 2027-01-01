@@ -1,0 +1,20 @@
+---
+- name: Require resolved gateway secrets for every declared model and MCP target
+  ansible.builtin.assert:
+    that:
+      - >-
+        (agentgateway_effective_env_secrets_map | default({}) | dict2items
+         | rejectattr('value', 'match', '^\\S+$') | list) | length == 0
+      - >-
+        (agentgateway_effective_env_secrets_map | default({}) | list | sort)
+        == (((agentgateway_mcp_targets | default([]) | map(attribute='token_env') | list)
+             + ((agentgateway_llm_models.values() | map(attribute='api_key_env') | list)
+                if (agentgateway_llm_enabled | bool) else []))
+            | unique | sort)
+    fail_msg: >-
+      Every declared gateway MCP target token_env and enabled model api_key_env
+      must resolve to a non-empty vault variable by convention
+      (lowercase(env_name)) or an explicit agentgateway_env_secret_overrides
+      entry before any host change.
+    quiet: true
+  no_log: true

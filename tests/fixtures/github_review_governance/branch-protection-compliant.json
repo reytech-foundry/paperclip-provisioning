@@ -1,0 +1,8 @@
+{
+  "required_pull_request_reviews": {
+    "required_approving_review_count": 1,
+    "dismiss_stale_reviews": true,
+    "required_reviewers": ["invented-quill-reviewer"]
+  },
+  "enforce_admins": {"enabled": true}
+}

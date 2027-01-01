@@ -54,6 +54,12 @@ podman_environment_service_group: "{{ system_users_service_group | default('pape
 podman_environment_paperclip_api_url: "http://127.0.0.1:{{ paperclip_port | default(3100) }}"
 podman_environment_paperclip_board_token_file: "{{ paperclip_board_token_file | default('/etc/paperclip-provisioning/board-token.json') }}"
 podman_environment_company_name: "{{ paperclip_company_name | default('Paperclip') }}"
+podman_environment_company_skills_enabled: "{{ company_skills_enabled | default(false) }}"
+podman_environment_company_skills_config_b64: >-
+  {{ {'source': company_skills_source | default(''),
+      'ref': company_skills_ref | default(''),
+      'expectedCount': company_skills_expected_count | default(0),
+      'attach': company_skills_attach | default('all')} | to_json | b64encode }}
 podman_environment_environment_name: "paperclip-podman"
 podman_environment_paperclip_service: "paperclip"
 podman_environment_target: >-

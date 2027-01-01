@@ -2,11 +2,12 @@
 {%- set llm_cfg = (keycloak_realms_model.llm if (keycloak_realms_model is defined and keycloak_realms_model.llm is defined) else none) -%}
 {%- set llm_enabled = ((llm_cfg.enabled | default(false)) == true) if llm_cfg is not none else false -%}
 {%- if llm_enabled -%}
-{%- set managed_aliases = (([llm_cfg.default_grant.alias] + (llm_cfg.model_grants | default([]) | map(attribute='alias') | list)) | unique | sort) -%}
+{%- set managed_aliases = (llm_cfg.managed_aliases | default([])) -%}
 {%- set out = [] -%}
 {%- for spec in model -%}
 {%- set matches = llm_cfg.agents | selectattr('agent_id', 'equalto', spec.agent_id) | list -%}
-{%- set selected = matches[0].selected_alias if matches | length > 0 else none -%}
+{%- set match = matches[0] if matches | length > 0 else none -%}
+{%- set selected = match.selected_alias if (match is not none and match.selected_alias in (match.authorized_aliases | default([])) and match.selected_alias in managed_aliases) else none -%}
 {%- set entry = {} -%}
 {%- for entry_key, entry_value in spec.items() -%}
 {%- set _ = entry.update({entry_key: entry_value}) -%}

@@ -1,8 +1,13 @@
 {%- set llm_cfg = (keycloak_realms_model.llm if (keycloak_realms_model is defined and keycloak_realms_model.llm is defined) else none) -%}
 {%- set llm_enabled = ((llm_cfg.enabled | default(false)) == true) if llm_cfg is not none else false -%}
-{%- set managed_aliases = (([llm_cfg.default_grant.alias] + (llm_cfg.model_grants | default([]) | map(attribute='alias') | list)) | unique | sort) if (llm_enabled and llm_cfg is not none) else [] -%}
+{%- set managed_aliases = (llm_cfg.managed_aliases | default([])) if (llm_enabled and llm_cfg is not none) else [] -%}
 {%- set llm_matches = (llm_cfg.agents | selectattr('agent_id', 'equalto', item.agent_id) | list) if (llm_enabled and llm_cfg is not none and item is defined) else [] -%}
-{%- set selected_alias = llm_matches[0].selected_alias if llm_matches | length > 0 else none -%}
+{%- set llm_match = llm_matches[0] if llm_matches | length > 0 else none -%}
+{%- set staged_aliases = [] -%}
+{%- for alias in (llm_match.authorized_aliases | default([])) -%}
+{%-   if alias in managed_aliases -%}{%- set _ = staged_aliases.append(alias) -%}{%- endif -%}
+{%- endfor -%}
+{%- set selected_alias = llm_match.selected_alias if (llm_match is not none and llm_match.selected_alias in staged_aliases) else none -%}
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
@@ -39,14 +44,14 @@
         "chunkTimeout": false
       },
       "models": {
-{% for alias in managed_aliases %}
+{% for alias in staged_aliases %}
         {{ alias | to_json }}: {
           "name": {{ (alias | capitalize) | to_json }}
         }{{ "," if not loop.last else "" }}
 {% endfor %}
       }
     }
-  }{% if selected_alias and selected_alias in managed_aliases %},
+  }{% if selected_alias %},
   "model": {{ ('agentgateway/' ~ selected_alias) | to_json }},
   "small_model": {{ ('agentgateway/' ~ selected_alias) | to_json }}{% endif %},
   "agent": {

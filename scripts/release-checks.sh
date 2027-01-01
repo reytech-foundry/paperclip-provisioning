@@ -43,6 +43,7 @@ if find "$extract" \( -name vault.yml -o -name inventory.yml -o -name password.t
   echo "release_checks=fail forbidden operator file in archive" >&2
   exit 2
 fi
+(cd "$extract/provisioning" && python3 scripts/publication_tree_scan.py --root .)
 (cd "$extract/provisioning" && RELEASE_CHECK_EXTRACTED=1 sh tests/run-host-free.sh)
 SHA=$(sha256sum "$ARCHIVE" | awk '{print $1}')
 printf 'release_archive_sha256=%s\n' "$SHA"

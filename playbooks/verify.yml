@@ -66,6 +66,103 @@
               | select('match', '^realms_normalization=ok ')
               | first | regex_replace('^realms_normalization=ok ', '')) | from_json }}
 
+    - name: Normalize and validate the GitHub review governance inventory for verification
+      ansible.builtin.script:
+        cmd: >-
+          {{ playbook_dir }}/../roles/podman_environment/files/github_review_governance.py
+          normalize --inventory-b64 {{ {'github_review_governance': github_review_governance} | to_json | b64encode }}
+      register: verify_governance_validation
+      changed_when: false
+      check_mode: false
+      when: github_review_governance is defined
+
+    - name: Require valid GitHub review governance identity and tool separation for verification
+      ansible.builtin.assert:
+        that:
+          - verify_governance_validation.rc == 0
+          - >-
+            'github_review_governance_normalize=ok ' in
+            ((verify_governance_validation.stdout | default('')) ~ '\n' ~
+             (verify_governance_validation.stderr | default('')))
+        fail_msg: >-
+          GitHub review governance inventory validation failed:
+          {{ (verify_governance_validation.stdout | default('')) ~ '\n' ~
+             (verify_governance_validation.stderr | default('')) }}
+        quiet: true
+      when: github_review_governance is defined
+
+    - name: Record the normalized GitHub review governance model for verification
+      ansible.builtin.set_fact:
+        agentgateway_github_review_governance_model: >-
+          {{ (((verify_governance_validation.stdout | default('')) ~ '\n' ~
+               (verify_governance_validation.stderr | default(''))).splitlines()
+              | select('match', '^github_review_governance_normalize=ok ')
+              | first | regex_replace('^github_review_governance_normalize=ok ', '')) | from_json }}
+      when: github_review_governance is defined
+
+    - name: Resolve GitHub review governance vault tokens by naming convention for verification
+      ansible.builtin.set_fact:
+        agentgateway_github_review_governance_env_secrets: >-
+          {%- set resolved = {} -%}
+          {%- for identity in agentgateway_github_review_governance_model.identities -%}
+          {%- set _ = resolved.update({identity.token_env: lookup('vars', identity.token_vault, default='')}) -%}
+          {%- endfor -%}
+          {{ resolved }}
+      when: github_review_governance is defined
+      no_log: true
+
+    - name: Require distinct, non-empty GitHub review governance identity tokens for verification
+      ansible.builtin.assert:
+        that:
+          - >-
+            (agentgateway_github_review_governance_env_secrets | default({}) | list | sort)
+            == (agentgateway_github_review_governance_model.identities | map(attribute='token_env') | list | sort)
+          - >-
+            (agentgateway_github_review_governance_env_secrets | default({}).values()
+             | map('string') | reject('match', '^\S+$') | list) | length == 0
+          - >-
+            (agentgateway_github_review_governance_env_secrets | default({}).values() | list | length)
+            == (agentgateway_github_review_governance_env_secrets | default({}).values() | unique | list | length)
+        fail_msg: >-
+          GitHub review governance identity tokens are missing, empty or shared;
+          resolve distinct vault tokens for every identity before verification.
+        quiet: true
+      when: github_review_governance is defined
+      no_log: true
+
+    - name: Verify GitHub review governance policies and token observations when captures are supplied
+      ansible.builtin.script:
+        cmd: >-
+          {{ playbook_dir }}/../roles/podman_environment/files/github_review_governance.py
+          verify --inventory-b64 {{ {'github_review_governance': github_review_governance} | to_json | b64encode }}
+          --policy-dir {{ github_review_governance_policy_dir | quote }}
+          {% if github_review_governance_token_observations | default('') | length > 0 %}
+          --token-observations {{ github_review_governance_token_observations | quote }}
+          {% endif %}
+          {% if github_review_governance_require_live | default(false) | bool %}--require-live{% endif %}
+      register: verify_governance_report
+      changed_when: false
+      check_mode: false
+      delegate_to: localhost
+      become: false
+      when:
+        - github_review_governance is defined
+        - (github_review_governance_policy_dir | default('')) | length > 0
+
+    - name: Require GitHub review governance policy and token verification to pass
+      ansible.builtin.assert:
+        that:
+          - verify_governance_report.rc == 0
+          - "'verify=pass ' in (verify_governance_report.stdout | default(''))"
+        fail_msg: >-
+          GitHub review governance verification failed:
+          {{ (verify_governance_report.stdout | default('')) ~ '\n' ~
+             (verify_governance_report.stderr | default('')) }}
+        quiet: true
+      when:
+        - github_review_governance is defined
+        - (github_review_governance_policy_dir | default('')) | length > 0
+
   tasks:
     - name: Run the read-only state verification
       ansible.builtin.script:
@@ -121,6 +218,34 @@
           Runtime tool verification failed:
           {{ (verify_runtime_tools.stderr | default('')) ~ '\n' ~
              (verify_runtime_tools.stdout | default('')) }}
+
+    - name: Verify imported agent instruction bundles against inventory assertions
+      ansible.builtin.script:
+        cmd: >-
+          {{ playbook_dir }}/../roles/company_export/files/verify_instruction_bundles.py
+          --base-url http://127.0.0.1:{{ paperclip_port | default(3100) }}
+          --token-file {{ paperclip_board_token_file | default('/etc/paperclip-provisioning/board-token.json') }}
+          --company-name "{{ company_export_company_name | default('') }}"
+          --receipt-file {{ company_export_receipt_path | default('/opt/paperclip-provisioning/company-export-receipt.json') }}
+          --assertions-b64 {{ (agent_instruction_assertions | default([])) | to_json | b64encode }}
+          --realm-model-b64 {{ keycloak_realms_model | to_json | b64encode }}
+        executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+      register: verify_instruction_bundles
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Require instruction-bundle verification to pass or be skipped
+      ansible.builtin.assert:
+        that:
+          - verify_instruction_bundles.rc == 0
+          - >-
+            ('instruction_verification=pass' in (verify_instruction_bundles.stdout | default(''))) or
+            ('instruction_verification=skip' in (verify_instruction_bundles.stdout | default('')))
+        fail_msg: >-
+          Instruction-bundle verification failed:
+          {{ (verify_instruction_bundles.stderr | default('')) ~ '\n' ~
+             (verify_instruction_bundles.stdout | default('')) }}
         quiet: true
 
     - name: Run the read-only signed-JWT and Profile-A verification
