@@ -47,11 +47,11 @@
         (agentgateway_github_review_governance_env_secrets | default({}) | list | sort)
         == (agentgateway_github_review_governance_model.identities | map(attribute='token_env') | list | sort)
       - >-
-        (agentgateway_github_review_governance_env_secrets | default({}).values()
+        ((agentgateway_github_review_governance_env_secrets | default({})).values()
          | map('string') | reject('match', '^\S+$') | list) | length == 0
       - >-
-        (agentgateway_github_review_governance_env_secrets | default({}).values() | list | length)
-        == (agentgateway_github_review_governance_env_secrets | default({}).values() | unique | list | length)
+        ((agentgateway_github_review_governance_env_secrets | default({})).values() | list | length)
+        == ((agentgateway_github_review_governance_env_secrets | default({})).values() | unique | list | length)
     fail_msg: >-
       GitHub review governance requires every declared identity token env to
       resolve to a distinct non-empty vault value.
