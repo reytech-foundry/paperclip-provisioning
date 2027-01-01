@@ -261,6 +261,51 @@ def test_missing_or_empty_vault_values_fail_before_host_change():
     assert all_task_exprs_pass(present_mcp_ctx, expressions) is True
 
 
+def test_governance_tokens_satisfy_gateway_validation():
+    validation_tasks = load_yaml(ROOT / "roles/agentgateway/tasks/validate.yml")
+    expressions = validation_tasks[0]["ansible.builtin.assert"]["that"]
+    governance_model = {
+        "enabled": True,
+        "identities": [
+            {"name": "reviewer", "token_env": "EXAMPLE_REVIEW_TOKEN", "token_vault": "example_review_token"},
+            {"name": "writer", "token_env": "EXAMPLE_WRITE_TOKEN", "token_vault": "example_write_token"},
+        ],
+        "mcp_targets": [],
+    }
+    env_secrets = {
+        "EXAMPLE_REVIEW_TOKEN": "fixture-review-token",
+        "EXAMPLE_WRITE_TOKEN": "fixture-write-token",
+    }
+    common = {
+        "keycloak_realms_model": example_model(),
+        "agentgateway_llm_models": example_models("EXAMPLE_API_KEY"),
+        "agentgateway_github_review_governance_model": governance_model,
+        "agentgateway_github_review_governance_env_secrets": env_secrets,
+        "example_api_key": "fixture-present-secret",
+        "example_review_token": "fixture-review-token",
+        "example_write_token": "fixture-write-token",
+    }
+    ctx = DISABLED.merged_context("agentgateway", common)
+    assert ctx["agentgateway_effective_env_secrets_map"] == {
+        "EXAMPLE_API_KEY": "fixture-present-secret",
+        "EXAMPLE_REVIEW_TOKEN": "fixture-review-token",
+        "EXAMPLE_WRITE_TOKEN": "fixture-write-token",
+    }
+    assert all_task_exprs_pass(ctx, expressions) is True
+
+    missing = dict(common)
+    missing["agentgateway_github_review_governance_env_secrets"] = {"EXAMPLE_REVIEW_TOKEN": "fixture-review-token"}
+    missing["example_write_token"] = ""
+    missing_ctx = DISABLED.merged_context("agentgateway", missing)
+    assert all_task_exprs_pass(missing_ctx, expressions) is False
+
+    play = load_yaml(ROOT / "playbooks/install.yml")[0]
+    pre_names = [task.get("name") for task in play["pre_tasks"] if isinstance(task, dict)]
+    governance_name = "Resolve GitHub review governance vault tokens by naming convention"
+    gateway_name = "Validate Agentgateway credential resolution before any host change"
+    assert pre_names.index(governance_name) < pre_names.index(gateway_name)
+
+
 def test_secret_values_only_go_to_root_owned_gateway_env_file():
     defaults = (ROOT / "roles/agentgateway/defaults/main.yml").read_text(encoding="utf-8")
     tasks = load_yaml(ROOT / "roles/agentgateway/tasks/main.yml")
@@ -286,6 +331,7 @@ def main():
         test_invented_alias_renders_by_convention_with_no_defaults_or_playbook_change,
         test_mcp_target_secrets_resolve_by_convention_and_fail_closed_when_missing,
         test_missing_or_empty_vault_values_fail_before_host_change,
+        test_governance_tokens_satisfy_gateway_validation,
         test_secret_values_only_go_to_root_owned_gateway_env_file,
     ]
     for fn in tests:
