@@ -12,5 +12,3 @@ jobs:
   checks:
     name: Rerun checks
     uses: ./.github/workflows/checks.yml
-    secrets:
-      PUBLICATION_DENYLIST: ${{ secrets.PUBLICATION_DENYLIST }}
