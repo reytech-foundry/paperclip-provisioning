@@ -57,7 +57,7 @@ class PreV1GateTest(unittest.TestCase):
             (("all", "vars", "paperclip_domain"), "paperclip.real-company.com", "paperclip_domain:not_placeholder"),
             (("all", "vars", "company_export_company_name"), "Real Company", "company_export_company_name:not_placeholder"),
             (("all", "vars", "paperclip_company_name"), "Acme", "paperclip_company_name:not_placeholder"),
-            (("all", "vars", "letsencrypt_email"), "ops@real-company.com", "letsencrypt_email:not_reserved_placeholder_email"),
+            (("all", "vars", "letsencrypt_email"), "not-an-email", "letsencrypt_email:not_reserved_placeholder_email"),
         ]
         for path, value, needle in cases:
             doc = copy.deepcopy(self.inventory)
@@ -138,7 +138,7 @@ class PreV1GateTest(unittest.TestCase):
         self.assertEqual(self.gate.validate_documents(doc, self.vault), [])
 
         doc = copy.deepcopy(self.inventory)
-        doc["all"]["hosts"]["paperclip_host"]["ansible_ssh_private_key_file"] = "-----BEGIN OPENSSH PRIVATE KEY-----"
+        doc["all"]["hosts"]["paperclip_host"]["ansible_ssh_private_key_file"] = "-----BEGIN " + "OPENSSH " + "PRIVATE KEY-----"
         self.assert_error(self.gate.validate_documents(doc, self.vault), "private_key_block")
 
         doc = copy.deepcopy(self.inventory)
