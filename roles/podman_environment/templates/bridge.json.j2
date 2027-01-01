@@ -20,7 +20,7 @@
   "jwksFile": "/run/paperclip/config/realm-jwks.json",
   "gatewayUrl": {{ ('https://' ~ agentgateway_domain ~ '/mcp') | to_json }},
   "target": {{ item.target | to_json }},
-  "requestTimeoutSeconds": 15,
+  "requestTimeoutSeconds": 60,
   "identity": {
     "clientIdPrefix": {{ bridge_identity.client_id_prefix | to_json }},
     "claimNamespace": {{ bridge_identity.claim_namespace | to_json }},
