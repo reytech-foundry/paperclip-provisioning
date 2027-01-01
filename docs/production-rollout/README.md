@@ -38,7 +38,7 @@ review before any P4 host work.
   is allowed; data handling is accepted for this host; live rollback rehearsal
   is waived and the reviewed config-only runbook is kept for reference.
 - MCP: **no Agentgateway MCP backend is intended**; `agentgateway_mcp_targets`
-  remains `[]`. Because pinned helper v1.1.2 requires one fixed service target
+  remains `[]`. Because pinned helper v1.2.0 requires one fixed service target
   and tool rule for its bridge/LLM plugin schema, the inventory declares an
   inert `mcp-disabled` identity target (`target:mcp-disabled`,
   `svc-mcp-disabled`, permission `mcp.disabled`). No gateway MCP backend target
@@ -51,13 +51,13 @@ review before any P4 host work.
   `8ff76599183934ca84ad0e1042ee49e30ad3f9f1` (tree
   `210f2b7b839aef3f2437ef00d4abe4bf6ba8be0d`).
 - `components.lock.yml` sha256
-  `6ff6a8b5a62aaac79c9a50580ddec5a438c147503e1d3dc417be88b11718cc87`.
-  `components.adapter.provenance.attestation_url` points at the v1.3.0 adapter
-  file-artifact build attestation `89731190`
-  (`https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89731190`),
-  distinct from the v1.3.0 runtime-image provenance attestation `89730979`.
-- Functional pins: helper `v1.1.2`, adapter `v1.3.0`, runtime image
-  `ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:c97ba1cfa873523438c3f5cf1d7a4fe0442ebb30f670b0bfe456fee5cd9fd05a`,
+  `85039b5e8b7b0eddd8106e182e7ad553e4fa4fdb5e41b2ec9e70ecc8ce7af458`.
+  `components.adapter.provenance.attestation_url` points at the v1.3.1 adapter
+  file-artifact build attestation `89761722`
+  (`https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89761722`),
+  distinct from the v1.3.1 runtime-image provenance attestation `89761558`.
+- Functional pins: helper `v1.2.0`, adapter `v1.3.1`, runtime image
+  `ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:abff0675a72b267daab1cccdeff81ccf3e767d6a9f0f87d5497e1174c1d03ceb`,
   Agentgateway `v1.6.0`, OpenCode `1.18.34`, Node `24.24.0`, Keycloak image
   `quay.io/keycloak/keycloak@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406`.
 
