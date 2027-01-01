@@ -150,6 +150,7 @@ $PYTHON tests/model_access_contract_test.py
 $PYTHON tests/model_enrollment_test.py
 $PYTHON tests/model_routing_extension_test.py
 $PYTHON tests/gateway_credential_resolution_test.py
+$PYTHON tests/ansible_assert_jinja_test.py
 $PYTHON tests/model_routing_qualification_test.py
 $PYTHON tests/model_canary_runner_test.py
 $PYTHON tests/production_rollout_package_test.py
