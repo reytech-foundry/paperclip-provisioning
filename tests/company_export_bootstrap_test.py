@@ -2,6 +2,7 @@
 """Host-free structure-only company export/import tests (REYA-583)."""
 import contextlib
 import copy
+import hashlib
 import importlib.util
 import io
 import json
@@ -133,13 +134,19 @@ def validate(files):
 
 
 class FakeImportAPI:
-    def __init__(self, companies=None, bad_company_name=None):
+    def __init__(self, companies=None, bad_company_name=None, initial_bundle_content=None,
+                 conflict_once_on_put=False, reject_puts=False):
         self.companies = list(companies or [{"id": "company-boot", "name": "Bootstrap Placeholder"}])
         self.agents = {}
+        self.bundles = {}
         self.calls = []
         self.bad_company_name = bad_company_name
+        self.initial_bundle_content = initial_bundle_content
+        self.conflict_once_on_put = conflict_once_on_put
+        self.reject_puts = reject_puts
         self._company_seq = 0
         self._agent_seq = 0
+        self._rev_seq = 0
 
     def _company(self, company_id):
         return next((c for c in self.companies if str(c["id"]) == str(company_id)), None)
@@ -153,8 +160,9 @@ class FakeImportAPI:
 
     def __call__(self, method, url, token=None, body=None, expect=(200, 201, 204), secret_values=None):
         self.calls.append({"method": method, "url": url, "body": copy.deepcopy(body)})
-        from urllib.parse import urlparse
-        path = urlparse(url).path
+        from urllib.parse import parse_qs, urlparse
+        parsed = urlparse(url)
+        path = parsed.path
         if method == "GET" and path == "/api/companies":
             return 200, {"companies": copy.deepcopy(self.companies)}
         if method == "GET" and path.startswith("/api/companies/") and path.endswith("/agents"):
@@ -239,6 +247,12 @@ class FakeImportAPI:
                     "defaultEnvironmentId": None,
                 }
                 existing.append(created)
+                if self.initial_bundle_content is not None:
+                    self.bundles[created["id"]] = {
+                        "AGENTS.md": {"content": self.initial_bundle_content, "revision": "rev-default"}
+                    }
+                else:
+                    self.bundles[created["id"]] = {}
                 result_agents.append({
                     "slug": agent["slug"],
                     "id": created["id"],
@@ -262,6 +276,55 @@ class FakeImportAPI:
                 raise AssertionError("patch missing agent")
             agent.update(body)
             return 200, {"agent": copy.deepcopy(agent)}
+        if path.startswith("/api/agents/") and path.endswith("/instructions-bundle/file"):
+            agent_id = path.split("/")[3]
+            if self._find_agent(agent_id) is None:
+                raise AssertionError("missing agent for instruction bundle")
+            files = self.bundles.setdefault(agent_id, {})
+            if method == "GET":
+                rel = parse_qs(parsed.query).get("path", [""])[0]
+                entry = files.get(rel)
+                if entry is None:
+                    return 404, {"error": "Instructions file not found"}
+                return 200, {
+                    "path": rel,
+                    "content": entry["content"],
+                    "contentHash": hashlib.sha256(entry["content"].encode("utf-8")).hexdigest(),
+                    "revision": {"id": entry["revision"]},
+                }
+            if method == "PUT":
+                rel = body.get("path", "")
+                if self.reject_puts:
+                    return 403, {"error": "forbidden instruction write"}
+                if self.conflict_once_on_put:
+                    self.conflict_once_on_put = False
+                    existing = files.get(rel)
+                    files[rel] = {
+                        "content": existing["content"] if existing else "",
+                        "revision": f"rev-conflict-{self._rev_seq}",
+                    }
+                    self._rev_seq += 1
+                existing = files.get(rel)
+                if rel == "AGENTS.md":
+                    if existing is not None and body.get("baseRevisionId") != existing["revision"]:
+                        return 409, {"error": "conflict", "currentRevisionId": existing["revision"]}
+                    if existing is None and body.get("baseRevisionId") is not None:
+                        return 409, {"error": "conflict", "currentRevisionId": None}
+                else:
+                    current_hash = (
+                        hashlib.sha256(existing["content"].encode("utf-8")).hexdigest()
+                        if existing is not None else None
+                    )
+                    if body.get("baseHash") != current_hash:
+                        return 409, {"error": "conflict"}
+                self._rev_seq += 1
+                files[rel] = {"content": body["content"], "revision": f"rev-{self._rev_seq}"}
+                return 200, {
+                    "path": rel,
+                    "content": body["content"],
+                    "contentHash": hashlib.sha256(body["content"].encode("utf-8")).hexdigest(),
+                    "revision": {"id": files[rel]["revision"]},
+                }
         raise AssertionError((method, url, body))
 
 
@@ -650,6 +713,77 @@ def test_idempotent_rerun_arbitrary_shapes_and_agent_reconciliation():
         assert not any(c["method"] == "PATCH" for c in api.calls)
         assert Path(run_input["receipt_path"]).read_text(encoding="utf-8") == first_receipt_text
         assert receipt2 == receipt
+
+
+def test_instruction_bundle_reconciliation_repairs_imported_agents():
+    files = build_package_files()
+    package = validate(files)
+    api = FakeImportAPI(initial_bundle_content="You are an agent in a Paperclip company.\n")
+    run_input = {
+        "package": package,
+        "company_name": "Chosen Cooperative",
+        "secret_values": {
+            "agent:quill-review:EXAMPLE_TOKEN": "value-one",
+            "agent:zephyr-ops:EXAMPLE_TOKEN": "value-one",
+        },
+        "binding_keys": [],
+        "agent_bindings": {},
+    }
+    with tempfile.TemporaryDirectory() as td:
+        run_input["receipt_path"] = str(Path(td) / "receipt.json")
+        receipt, first_out = run_import_quiet(api, run_input)
+        assert "changed=1" in first_out
+        assert "instructions_checked=2" in first_out
+        assert "instructions_repaired=2" in first_out
+        expected_body = "Managed instructions for an invented package."
+        assert len(api.bundles) == 2
+        for bundle in api.bundles.values():
+            assert bundle["AGENTS.md"]["content"] == expected_body
+        puts = [c for c in api.calls if c["method"] == "PUT"]
+        assert len(puts) == 2
+        assert all(c["body"]["baseRevisionId"] == "rev-default" for c in puts)
+        first_receipt_text = Path(run_input["receipt_path"]).read_text(encoding="utf-8")
+        api.calls.clear()
+        receipt2, second_out = run_import_quiet(api, run_input)
+        assert "changed=0" in second_out
+        assert "instructions_repaired=0" in second_out
+        assert not any(c["method"] == "PUT" for c in api.calls)
+        assert Path(run_input["receipt_path"]).read_text(encoding="utf-8") == first_receipt_text
+        assert receipt2 == receipt
+
+
+def test_instruction_bundle_reconciliation_retries_conflict_and_fails_closed():
+    files = build_package_files(agents=[{"slug": "zephyr-ops", "name": "Zephyr Ops"}])
+    package = validate(files)
+    secret_values = {"agent:zephyr-ops:EXAMPLE_TOKEN": "value-one"}
+    with tempfile.TemporaryDirectory() as td:
+        api = FakeImportAPI(initial_bundle_content="placeholder\n", conflict_once_on_put=True)
+        run_input = {
+            "package": package,
+            "company_name": "Chosen Cooperative",
+            "secret_values": secret_values,
+            "binding_keys": [],
+            "agent_bindings": {},
+            "receipt_path": str(Path(td) / "receipt.json"),
+        }
+        _, out = run_import_quiet(api, run_input)
+        assert "instructions_repaired=1" in out
+        assert next(iter(api.bundles.values()))["AGENTS.md"]["content"] == "Managed instructions for an invented package."
+        puts = [c for c in api.calls if c["method"] == "PUT"]
+        assert len(puts) == 2
+        assert puts[0]["body"]["baseRevisionId"] == "rev-default"
+        assert puts[1]["body"]["baseRevisionId"].startswith("rev-conflict-")
+
+        api = FakeImportAPI(initial_bundle_content="placeholder\n", reject_puts=True)
+        try:
+            run_import_quiet(api, run_input)
+        except ValueError as exc:
+            message = str(exc)
+            assert "could not reconcile instruction file 'AGENTS.md'" in message
+            assert "HTTP 403" in message
+        else:
+            raise AssertionError("instruction reconciliation must fail closed when the write is rejected")
+
 
 
 def test_export_script_allowlist_and_structure_only_guards():

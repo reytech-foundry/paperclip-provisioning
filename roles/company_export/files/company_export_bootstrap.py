@@ -780,6 +780,95 @@ def _reconcile_agents(api, token, company_id, agent_map, bindings, secret_values
     return applied, changed
 
 
+def _desired_instruction_files(package, agent):
+    path = agent.get("path")
+    if not isinstance(path, str) or "/" not in path or path not in package["files"]:
+        fail(f"agent {agent.get('slug')!r} has no instruction file in the package")
+    prefix, entry_rel = path.rsplit("/", 1)
+    prefix += "/"
+    _, body = parse_frontmatter(package["files"][path])
+    body_text = body.strip()
+    files = {}
+    for file_path, content in package["files"].items():
+        if not file_path.startswith(prefix):
+            continue
+        rel = file_path[len(prefix):]
+        if rel == entry_rel or rel == "AGENTS.md":
+            files[rel] = body_text
+        else:
+            files[rel] = content
+    files[entry_rel] = body_text
+    return entry_rel, files
+
+
+def _reconcile_instruction_bundles(api, token, agent_map, package, secret_values):
+    repaired = 0
+    checked = 0
+    for agent in package.get("agents", []):
+        slug = agent["slug"]
+        mapped = agent_map.get(slug)
+        if not mapped or not mapped.get("agent_id"):
+            fail(f"imported agent binding for {slug!r} has no imported agent id")
+        agent_id = urllib.parse.quote(str(mapped["agent_id"]), safe="")
+        entry_rel, desired_files = _desired_instruction_files(package, agent)
+        for rel in sorted(desired_files):
+            desired = desired_files[rel]
+            checked += 1
+            file_url = (
+                api + f"/api/agents/{agent_id}/instructions-bundle/file"
+                f"?path={urllib.parse.quote(rel, safe='')}"
+            )
+            reconciled = False
+            last_status = None
+            last_reason = ""
+            for attempt in range(2):
+                status, detail = http("GET", file_url, token, expect=(200, 404), secret_values=secret_values)
+                if status == 200 and isinstance(detail, dict) and detail.get("content") == desired:
+                    reconciled = True
+                    break
+                payload = {"path": rel, "content": desired}
+                if rel == entry_rel:
+                    revision = None
+                    if status == 200 and isinstance(detail, dict):
+                        rev = detail.get("revision")
+                        if isinstance(rev, dict) and isinstance(rev.get("id"), str):
+                            revision = rev["id"]
+                    payload["baseRevisionId"] = revision
+                else:
+                    base_hash = None
+                    if status == 200 and isinstance(detail, dict):
+                        base_hash = detail.get("contentHash")
+                    payload["baseHash"] = base_hash
+                status, response = http(
+                    "PUT",
+                    api + f"/api/agents/{agent_id}/instructions-bundle/file",
+                    token,
+                    payload,
+                    expect=(200, 201, 409),
+                    secret_values=secret_values,
+                )
+                if status in (200, 201):
+                    repaired += 1
+                    reconciled = True
+                    break
+                last_status = status
+                if isinstance(response, dict):
+                    last_reason = str(response.get("error") or response.get("message") or "")
+                elif isinstance(response, str):
+                    last_reason = response
+                if status == 409 and attempt == 0:
+                    continue
+                break
+            if not reconciled:
+                suffix = f"HTTP {last_status}" if last_status is not None else "retry exhausted"
+                if last_reason:
+                    suffix += " " + last_reason[:200]
+                fail(
+                    f"could not reconcile instruction file {rel!r} for imported agent {slug!r}: {suffix}"
+                )
+    return repaired, checked
+
+
 def run_import(
     *,
     base_url,
@@ -948,6 +1037,10 @@ def run_import(
         api, token, company_id, agent_map, agent_bindings or {}, secret_list
     )
     changed = changed or reconciled_changes
+    instruction_repaired, instruction_checked = _reconcile_instruction_bundles(
+        api, token, agent_map, package, secret_list
+    )
+    changed = changed or instruction_repaired
 
     new_receipt = {
         "schema": SCHEMA,
@@ -986,7 +1079,8 @@ def run_import(
             changed = 1
     print(
         f"company_export=ok changed={1 if changed else 0} company_id={company_id} "
-        f"agents={len(agent_map)} package_digest={package['package_digest']}"
+        f"agents={len(agent_map)} instructions_checked={instruction_checked} "
+        f"instructions_repaired={instruction_repaired} package_digest={package['package_digest']}"
     )
     return new_receipt
 
