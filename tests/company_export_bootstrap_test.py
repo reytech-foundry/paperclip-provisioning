@@ -786,6 +786,41 @@ def test_export_script_allowlist_and_structure_only_guards():
         CE.http = original
 
 
+def test_cli_plan_accepts_default_empty_binding_options():
+    with tempfile.TemporaryDirectory() as td:
+        pkg = Path(td) / "package"
+        for rel, content in build_package_files().items():
+            target = pkg / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        plan_out = Path(td) / "plan.json"
+        work = Path(td) / "work"
+        original_checkout = CE.checkout_pinned_package
+        original_argv = sys.argv
+        stdout = io.StringIO()
+        try:
+            CE.checkout_pinned_package = lambda *a, **k: (str(pkg), "a" * 40, str(Path(td) / "checkout"))
+            sys.argv = [
+                "company_export_bootstrap.py",
+                "--phase", "plan",
+                "--repo-url", "https://example.invalid/example/package.git",
+                "--ref", "v9.9.9",
+                "--path", "",
+                "--company-name", "Chosen Cooperative",
+                "--work-dir", str(work),
+                "--plan-out", str(plan_out),
+            ]
+            with contextlib.redirect_stdout(stdout):
+                CE.main()
+        finally:
+            CE.checkout_pinned_package = original_checkout
+            sys.argv = original_argv
+        assert "company_export_plan=ok" in stdout.getvalue()
+        plan = json.loads(plan_out.read_text(encoding="utf-8"))
+        assert plan["resolved_commit"] == "a" * 40
+        assert plan["company_name"] == "Chosen Cooperative"
+
+
 def main():
     tests = [
         (name, fn)
