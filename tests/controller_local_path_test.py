@@ -140,7 +140,7 @@ def test_playbooks_and_role_pass_lock_content_and_target_ca_path():
     verify = (ROOT / "playbooks/verify.yml").read_text(encoding="utf-8")
     role_tasks = (ROOT / "roles/podman_environment/tasks/main.yml").read_text(encoding="utf-8")
     assert "--lock-b64" in install
-    assert verify.count("--lock-b64") == 2
+    assert verify.count("--lock-b64") == 3
     assert verify.count("--staging-ca-file /run/paperclip/config/staging-ca-roots.pem") == 2
     assert "roles/podman_environment/files/staging-ca-roots.pem" not in verify
     assert "--lock-b64" in role_tasks

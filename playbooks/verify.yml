@@ -99,6 +99,30 @@
         fail_msg: "Paperclip verification failed"
         quiet: true
 
+    - name: Verify the deployed runtime image digest and declared runtime tools
+      ansible.builtin.script:
+        cmd: >-
+          {{ playbook_dir }}/../roles/podman_environment/files/verify_runtime_tools.py
+          --lock-b64 {{ verify_components_lock_b64 }}
+          --podman-bin {{ podman_bin | default('/usr/bin/podman') }}
+          --service-user {{ system_users_service_user | default('paperclip') }}
+          --environment-config /opt/paperclip-provisioning/{{ components_lock.components.adapter.version }}/environment-config.json
+        executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+      register: verify_runtime_tools
+      changed_when: false
+      check_mode: false
+
+    - name: Require runtime image digest and tool verification to pass
+      ansible.builtin.assert:
+        that:
+          - verify_runtime_tools.rc == 0
+          - "'runtime_tool_verification=pass' in verify_runtime_tools.stdout"
+        fail_msg: >-
+          Runtime tool verification failed:
+          {{ (verify_runtime_tools.stderr | default('')) ~ '\n' ~
+             (verify_runtime_tools.stdout | default('')) }}
+        quiet: true
+
     - name: Run the read-only signed-JWT and Profile-A verification
       ansible.builtin.script:
         cmd: >-

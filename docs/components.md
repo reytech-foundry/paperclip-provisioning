@@ -6,9 +6,10 @@
 public repository and asset URLs, exact SHA-256 values, release
 repository/workflow provenance identities, the pinned public verification key
 fingerprints (tracked under `release/`), the adapter OCI repository/digest and
-signature identity, the helper version/digest inside the runtime image, and
-compatible stock Paperclip, Keycloak, Agentgateway, Node, OpenCode and platform
-versions. Dated card or draft-local identities are rejected by the lock
+signature identity, the helper version/digest inside the runtime image, the
+declared runtime tools (name, version, source metadata, install path and
+version-check command) and compatible stock Paperclip, Keycloak, Agentgateway,
+Node, OpenCode and platform versions. Dated card or draft-local identities are rejected by the lock
 validator. It rejects
 mutable refs (`main`, `latest`, branch archives, short commits), private URLs,
 controller-local paths, source checkouts and manual bundles.
@@ -26,15 +27,21 @@ execution. Archives reject traversal, symlinks, hardlinks and unexpected files
 and are staged in versioned root-owned directories not writable by the service
 user. The OCI image is signature/provenance-verified with cosign, pulled only
 by digest into the service user's rootless store, and inspected to match the
-locked digest. The packaged worker-load verifier runs before Paperclip's
+locked digest and platform. Every declared runtime tool is then executed inside
+the deployed image with network `none` using its version-check command, and the
+reported version must match the lock; a wrong digest or tool version fails
+closed. The packaged worker-load verifier runs before Paperclip's
 local-path plugin installation API is called. The plugin is enabled, configured
 and health-checked; the default environment is created, probed and bound as the
 instance default and explicit default for every declared agent.
 
 ## Runtime image and OpenCode
 
-The runtime image is digest-pinned and contains OpenCode 1.18.34 and the
-released `keycloak-mcp-helper` at `/opt/keycloak-mcp-helper/`. There is no host
+The runtime image is digest-pinned and contains OpenCode 1.18.34, the
+released `keycloak-mcp-helper` at `/opt/keycloak-mcp-helper/` and the declared
+pinned runtime tools in `components.lock.yml` (first entry: ripwire 0.7.3 at
+`/usr/local/bin/ripwire`). Adding a runtime tool is a lock bump and verification
+data update only; the installer and verify playbooks stay unchanged. There is no host
 OpenCode executable/package/configuration and no OpenDesign service or
 configuration. The `opencode_local` adapter remains available only for its
 supported remote-sandbox path.

@@ -14,6 +14,10 @@ python3 scripts/verify_state.py --self-test
 
 The host-free suite includes:
 
+- `tests/runtime_tool_verification_test.py` — deployed image digest and
+  declared runtime tool version verification via fake Podman, failure on wrong
+  digest/version, lock validation of tool metadata, and lock-only future tool
+  addition with the replaced helper-inventory path removed.
 - `tests/declarative_realms_schema_test.py` — legacy compatibility, two-realm
   example, duplicate/unknown/cross-realm/tool-less rejection, role union and
   revocation.

@@ -51,7 +51,7 @@ review before any P4 host work.
   `8ff76599183934ca84ad0e1042ee49e30ad3f9f1` (tree
   `210f2b7b839aef3f2437ef00d4abe4bf6ba8be0d`).
 - `components.lock.yml` sha256
-  `4d180ed02a5c6e7fcb25740ebc61f425149f5c16a44020b0b88e405c586c4bb6`.
+  `6ff6a8b5a62aaac79c9a50580ddec5a438c147503e1d3dc417be88b11718cc87`.
   `components.adapter.provenance.attestation_url` points at the v1.3.0 adapter
   file-artifact build attestation `89731190`
   (`https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89731190`),

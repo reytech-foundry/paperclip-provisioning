@@ -95,13 +95,16 @@ case("short_commit", lambda d: d["components"]["adapter"]["source"].update(commi
 case("local_scheme", lambda d: d["components"]["helper"]["archive"].update(url="local-draft://keycloak-mcp-helper-1.0.0.tgz"))
 case("wrong_platform", lambda d: d["components"]["adapter"]["runtime_image"].update(platform="linux/arm64"))
 case("missing_provenance_identity", lambda d: d["components"]["adapter"]["provenance"].update(identity=""))
-case("missing_image_inventory", lambda d: d["components"]["adapter"]["runtime_image"].pop("helper_inventory_sha256"))
+case("missing_image_tools", lambda d: d["components"]["adapter"]["runtime_image"].pop("tools"))
+case("empty_image_tools", lambda d: d["components"]["adapter"]["runtime_image"].update(tools=[]))
+case("invalid_tool_version", lambda d: d["components"]["adapter"]["runtime_image"]["tools"][0].update(version="latest"))
+case("invalid_tool_check", lambda d: d["components"]["adapter"]["runtime_image"]["tools"][0].update(version_check="other --version"))
+case("invalid_tool_source", lambda d: d["components"]["adapter"]["runtime_image"]["tools"][0].update(source_url="https://example.com/x.tar.gz"))
 case("draft_identity", lambda d: d["components"]["adapter"]["provenance"].update(identity="draft-local-key-sigstore"))
 case("draft_helper_identity", lambda d: d["components"]["helper"]["provenance"].update(identity="draft-local-key-sigstore"))
 case("missing_adapter_manifest_digest", lambda d: d["components"]["adapter"]["release_files"]["release_manifest"].pop("sha256"))
 case("malformed_adapter_bundle_digest", lambda d: d["components"]["adapter"]["provenance"].update(bundle_sha256="sha256:" + "0"*64))
 case("malformed_image_sbom_digest", lambda d: d["components"]["adapter"]["runtime_image"].update(sbom_sha256="not-a-sha"))
-case("mismatched_helper_inventory", lambda d: d["components"]["helper"].update(installed_inventory_sha256="a"*64))
 print("lock_tamper_tests=pass")
 PY
 # secret and forbidden content scan (split patterns so this script does not self-match)
@@ -128,6 +131,7 @@ fi
 echo "collection_visibility=pass"
 $PYTHON tests/requirements_pinning_test.py
 $PYTHON tests/publication_gate_test.py
+$PYTHON tests/runtime_tool_verification_test.py
 $PYTHON tests/disabled_features_test.py
 $PYTHON tests/tampered_mirror_fixture_test.py
 $PYTHON tests/cosign_legacy_compat_test.py

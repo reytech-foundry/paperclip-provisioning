@@ -49,8 +49,14 @@ components:
       sbom_format: "cyclonedx-json"
       sbom_sha256: "01c2dbd29c2c8dd722e6249caf2603c3ebb559219ff68c4f4f77df606cab7b1f"
       provenance_attestation_url: "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89730979"
-      helper_inventory_sha256: "b0d1f7ba9380ec67a7dc2235694bd7faf60ab040430e00a2f20bb3035266b201"
-      installed_inventory_sha256: "321ad91eb09ceb3c14a42813ea6ae64cb106e3b596b4a05fa57dbcf8f3857deb"
+      tools:
+        - name: "ripwire"
+          version: "0.7.3"
+          source_repository: "redhat-et/ripwire"
+          source_url: "https://github.com/redhat-et/ripwire/releases/download/v0.7.3/ripwire-0.7.3-linux-x64.tar.gz"
+          sha256: "96d9d14467af645f0d1183a19b52b71292d02b59e28fbcac1cd6c508c07df14b"
+          install_path: "/usr/local/bin/ripwire"
+          version_check: "ripwire --version"
   helper:
     name: keycloak-mcp-helper
     version: "1.1.2"
@@ -69,7 +75,6 @@ components:
       bundle_filename: "keycloak-mcp-helper-1.1.2.tgz.sigstore.json"
       bundle_sha256: "78af3f17c213ed27d2743b33959189951265ca7d8fcc8842cd3d6ced3fcd1bce"
     installed_in_image: "/opt/keycloak-mcp-helper"
-    installed_inventory_sha256: "b0d1f7ba9380ec67a7dc2235694bd7faf60ab040430e00a2f20bb3035266b201"
 compatible:
   paperclip: "2026.1214.0"
   keycloak: "26.8.2"

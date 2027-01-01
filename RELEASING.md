@@ -97,10 +97,10 @@ with cancellation disabled, it:
    v2.5.2, matching the installer pin and the adapter release pipeline's legacy
    `.sig`/`.att` runtime image signature format.
 3. Reads the helper version, canonical URL, tarball digest, source commit,
-   bundle digest, key identity and installed inventory from the verified
-   adapter manifest and `versions.txt`, rejecting mixed helper/image material.
+   bundle digest and key identity from the verified adapter manifest and
+   `versions.txt`, rejecting mixed helper/image material.
 4. Updates every locked field in `components.lock.yml` (adapter archive/source
-   digests, commits, runtime image digest/SBOM/inventories, helper values) with
+   digests, commits, runtime image digest/SBOM, helper values) with
    canonical public URLs only, refreshes the locked bundle fixtures under
    `tests/fixtures/locked-bundles/` from the verified adapter and helper release
    bundles (exact SHA-256 match to the lock), then runs provisioning host-free,
@@ -114,8 +114,8 @@ with cancellation disabled, it:
    Release Please then accumulates the change normally.
 
 A new helper is never promoted directly into provisioning by itself; it arrives
-only with the adapter/runtime image release whose lock and installed inventory
-contain that exact helper. For initial coordinated staging only, the verified
+only with the adapter/runtime image release whose lock and declared runtime
+tool metadata contain that exact helper version. For initial coordinated staging only, the verified
 unpublished adapter draft may be used (the lock still records only the final
 canonical public URLs and exact digests). Mirrors are never recorded in the
 lock. The receiver token requests `contents: write`, `pull-requests: write` and
