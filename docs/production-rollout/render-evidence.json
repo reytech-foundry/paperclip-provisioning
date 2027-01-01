@@ -10,20 +10,20 @@
   "inventory_path": "docs/production-rollout/inventory-fragment.yml",
   "inventory_sha256": "e97aa235ae582e0758b6409d02dde5a29bb405610d11e086a1db6a038fb467f3",
   "lock": {
-    "adapter_provenance_attestation_url": "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89097359",
-    "adapter_release_tag": "v1.1.4",
-    "adapter_version": "1.1.4",
+    "adapter_provenance_attestation_url": "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89731190",
+    "adapter_release_tag": "v1.3.0",
+    "adapter_version": "1.3.0",
     "agentgateway_version": "v1.6.0",
-    "components_lock_sha256": "a6729add53984d59e9503da8445df32a18648adce14cd3875b852ab1a7ef83a6",
+    "components_lock_sha256": "4d180ed02a5c6e7fcb25740ebc61f425149f5c16a44020b0b88e405c586c4bb6",
     "helper_version": "1.1.2",
     "keycloak_image": "quay.io/keycloak/keycloak@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406",
     "node_version": "24.24.0",
     "opencode_version": "1.18.34",
     "release": "v1.1.4",
-    "runtime_image": "ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:0f6d981a3419c29c7a8e0fe3fc66e742d1eb53088e54314be01bd5dad9395b31",
+    "runtime_image": "ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:c97ba1cfa873523438c3f5cf1d7a4fe0442ebb30f670b0bfe456fee5cd9fd05a",
     "runtime_image_platform": "linux/amd64",
-    "runtime_image_provenance_attestation_url": "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89096860",
-    "runtime_image_tag": "v1.1.4"
+    "runtime_image_provenance_attestation_url": "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89730979",
+    "runtime_image_tag": "v1.3.0"
   },
   "pending_placeholder_count": 0,
   "pending_placeholder_paths": [],
@@ -44,8 +44,8 @@
   "rendered": {
     "agentgateway_config_semantic_sha256": "0718e804ba2abd57e03c2238da58f807c4ffe96ae3f6cddca720d21a06659069",
     "agentgateway_config_sha256": "78900845a0fd13f3ce895ffa424b61233435315191f515dd15a6e41ec855d534",
-    "environment_config_image": "ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:0f6d981a3419c29c7a8e0fe3fc66e742d1eb53088e54314be01bd5dad9395b31",
-    "environment_config_sha256": "87b099c256e4518c6d248d35b4274d34ce8c08c0419094f4b04c5da705ced251",
+    "environment_config_image": "ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:c97ba1cfa873523438c3f5cf1d7a4fe0442ebb30f670b0bfe456fee5cd9fd05a",
+    "environment_config_sha256": "28e9b60cac81d2d1f3c850d75e5e102695c491fab719371c89dede20e5510349",
     "feature_off_agentgateway_config_sha256": "fa60da3ff051ff1fba58b58790bcd78cbe15efe9386dda291c1b75baa08fe583",
     "initial_agents_sha256": "4eb0b9fee7b2e85b8874a8deb6dece42f2af88a4acdaa8f0dd30d93257fd226b",
     "per_agent": {

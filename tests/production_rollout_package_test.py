@@ -136,12 +136,12 @@ def test_evidence_pins_and_semantic_diff():
 
     lock = yaml.safe_load((ROOT / "components.lock.yml").read_text(encoding="utf-8"))
     pins = evidence["lock"]
-    assert pins["adapter_version"] == "1.1.4"
-    assert pins["adapter_release_tag"] == "v1.1.4"
+    assert pins["adapter_version"] == "1.3.0"
+    assert pins["adapter_release_tag"] == "v1.3.0"
     assert pins["helper_version"] == "1.1.2"
     assert pins["runtime_image"] == (
         "ghcr.io/reytech-foundry/paperclip-podman-runtime@"
-        "sha256:0f6d981a3419c29c7a8e0fe3fc66e742d1eb53088e54314be01bd5dad9395b31"
+        "sha256:c97ba1cfa873523438c3f5cf1d7a4fe0442ebb30f670b0bfe456fee5cd9fd05a"
     )
     assert pins["runtime_image_platform"] == "linux/amd64"
     assert pins["agentgateway_version"] == "v1.6.0"
@@ -150,13 +150,13 @@ def test_evidence_pins_and_semantic_diff():
     assert pins["components_lock_sha256"] == __import__("hashlib").sha256(
         (ROOT / "components.lock.yml").read_bytes()
     ).hexdigest()
-    # Optional metadata fix: adapter attestation URL points at the v1.1.4
-    # adapter file-artifact build, distinct from the runtime-image attestation.
+    # Adapter attestation URL points at the v1.3.0 adapter file-artifact
+    # build, distinct from the runtime-image attestation.
     assert pins["adapter_provenance_attestation_url"] == (
-        "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89097359"
+        "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89731190"
     )
     assert pins["runtime_image_provenance_attestation_url"] == (
-        "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89096860"
+        "https://github.com/reytech-foundry/paperclip-podman-adapter/attestations/89730979"
     )
     assert pins["adapter_provenance_attestation_url"] != pins["runtime_image_provenance_attestation_url"]
     assert "87216884" not in pins["adapter_provenance_attestation_url"]
@@ -252,8 +252,8 @@ def test_runbooks_cover_required_reversal_and_capture_fields():
         "config-only", "llm.enabled: false", "model_grants: []",
         "playbooks/install.yml", "llm.infer", "moonshot_api_key", "deepseek_api_key",
         "migrate_agent_models.py", "--rollback", "--backup-in", "prior-models-",
-        "components.lock.yml", "playbooks/verify.yml", "1.1.2", "1.1.4",
-        "sha256:0f6d981a", "real-provider calls", "no provider call",
+        "components.lock.yml", "playbooks/verify.yml", "1.1.2", "1.3.0",
+        "sha256:c97ba1cf", "real-provider calls", "no provider call",
         "playbooks/rollback.yml", "current reytech", "0600",
     ):
         assert needle in rollback, needle
@@ -269,7 +269,7 @@ def test_runbooks_cover_required_reversal_and_capture_fields():
     for needle in (
         "pending", "inventory-fragment.yml", "model-migration-map.template.json",
         "render-evidence.json", "preflight-capture.md", "rollback-runbook.md",
-        "no host", "secret", "89097359", "89096860",
+        "no host", "secret", "89731190", "89730979",
     ):
         assert needle in readme, needle
 
