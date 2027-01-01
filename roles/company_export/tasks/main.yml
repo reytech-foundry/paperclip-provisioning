@@ -64,7 +64,8 @@
               --work-dir {{ company_export_work_dir }}
               --plan-out {{ company_export_plan_path }}
               --git-token-file {{ company_export_git_token_file }}
-              --secret-bindings-b64 {{ (company_export_secret_bindings | default({})) | to_json | b64encode }}
+              --secret-bindings-b64 "{{ (company_export_secret_bindings | default({})) | to_json | b64encode }}"
+              --agent-bindings-b64 "{{ (company_export_agent_bindings | default({})) | to_json | b64encode }}"
             executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
           register: company_export_plan_run
           changed_when: false
