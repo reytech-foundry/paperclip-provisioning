@@ -118,6 +118,9 @@
               --repo-url "{{ company_export_repo_url }}"
               --ref "{{ company_export_ref }}"
               --path "{{ company_export_path | default('') }}"
+              --company-name "{{ company_export_company_name }}"
+              --collision-policy "{{ company_export_collision_policy }}"
+              --work-dir {{ company_export_work_dir }}
               --plan-file {{ company_export_plan_path }}
               --receipt-file {{ company_export_receipt_path }}
               --git-token-file {{ company_export_git_token_file }}
