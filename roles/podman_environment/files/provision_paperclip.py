@@ -132,6 +132,21 @@ def resolve_new_agent_model(spec):
     return value
 
 
+def reconciled_agent_binding_patch(entry, env_id):
+    """Clear an explicit managed environment binding so the agent inherits the instance default.
+
+    The instance default environment is set to the managed Podman environment by
+    this script. Keeping agents on inheritance lets Paperclip resolve the declared
+    gateway alias catalog for the model picker (the non-local environment model
+    lookup returns the adapter's built-in catalog instead of PAPERCLIP_ADAPTER_MODELS).
+    """
+    if not env_id or not isinstance(entry, dict):
+        return None
+    if entry.get("defaultEnvironmentId") == env_id:
+        return {"defaultEnvironmentId": None}
+    return None
+
+
 def build_new_agent_body(name, role="engineer", adapter_type="opencode_local",
                          adapter_config=None, default_environment_id=None):
     config = dict(adapter_config or {})
@@ -498,14 +513,14 @@ def main():
                     role=spec.get("role") or "engineer",
                     adapter_type=spec.get("adapter_type") or "opencode_local",
                     adapter_config=({"model": selected_model} if selected_model is not None else None),
-                    default_environment_id=env_id,
                 )
                 _, created_agent = http("POST", api + f"/api/companies/{company_id}/agents", token, body)
                 entry = created_agent.get("agent", created_agent)
                 mutated = True
-        if entry.get("defaultEnvironmentId") != env_id:
+        binding_patch = reconciled_agent_binding_patch(entry, env_id)
+        if binding_patch:
             http("PATCH", api + f"/api/agents/{urllib.parse.quote(str(entry['id']), safe='')}", token,
-                 {"defaultEnvironmentId": env_id})
+                 binding_patch)
             mutated = True
         bound.append(entry.get("id"))
     state = {
@@ -517,6 +532,7 @@ def main():
         "boundAgentIds": bound,
         "probeOk": True,
         "instanceDefaultEnvironmentSet": True,
+        "agentsInheritInstanceDefault": True,
     }
     state_path = a.install_dir + "/installed-state.json"
     rendered = json.dumps(state, indent=2) + "\n"

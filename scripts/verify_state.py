@@ -57,7 +57,11 @@ def declared_agent_checks(declared, agents, env_id):
         name = spec.get("agent_name")
         entry = next((x for x in agents if str(x.get("id")) == aid or (name and x.get("name") == name)), None)
         out[f"declared_agent_{aid}_present"] = entry is not None
-        out[f"declared_agent_{aid}_podman_default"] = bool(entry is not None and entry.get("defaultEnvironmentId") == env_id)
+        out[f"declared_agent_{aid}_podman_default"] = bool(
+            env_id
+            and entry is not None
+            and entry.get("defaultEnvironmentId") in (None, env_id)
+        )
     return out
 
 def self_test():
@@ -72,6 +76,9 @@ def self_test():
     ok = declared_agent_checks(declared, agents, "env1")
     if not (ok.get("declared_agents_nonempty") and ok.get("declared_agent_a1_present") and ok.get("declared_agent_a1_podman_default")):
         raise SystemExit("declared agent positive self-test failed")
+    inherited = declared_agent_checks(declared, [{"id": "u1", "name": "Agent One", "defaultEnvironmentId": None}], "env1")
+    if not inherited.get("declared_agent_a1_podman_default"):
+        raise SystemExit("inherited-instance-default declared agent rejected")
     unbound = declared_agent_checks(declared, [{"id": "u1", "name": "Agent One", "defaultEnvironmentId": "other"}], "env1")
     if unbound.get("declared_agent_a1_podman_default"):
         raise SystemExit("unbound declared agent accepted")
@@ -259,7 +266,9 @@ def main():
                 checks["instance_default_environment"] = isinstance(settings, dict) and settings.get("defaultEnvironmentId") == env["id"]
                 st, agents = get(a.paperclip_url + f"/api/companies/{cid}/agents", token)
                 alist = agents.get("agents", agents) if isinstance(agents, dict) else (agents or [])
-                checks["agents_podman_default"] = isinstance(alist, list) and len(alist) > 0 and all(x.get("defaultEnvironmentId") == env["id"] for x in alist)
+                checks["agents_podman_default"] = isinstance(alist, list) and len(alist) > 0 and all(
+                    x.get("defaultEnvironmentId") in (None, env["id"]) for x in alist
+                )
                 checks.update(declared_agent_checks(declared, alist, env["id"]))
     if not any(k.startswith("declared_agent_") or k == "declared_agents_nonempty" for k in checks):
         checks.update(declared_agent_checks(declared, None, None))
