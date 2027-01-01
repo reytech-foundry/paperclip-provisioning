@@ -328,66 +328,27 @@
   register: podman_environment_pull
   changed_when: "'Writing manifest' in podman_environment_pull.stdout or 'Copying blob' in podman_environment_pull.stdout"
 
-- name: Inspect the pulled runtime image digest and platform
-  ansible.builtin.command:
-    chdir: "/home/{{ podman_environment_service_user }}"
-    argv:
-      - sudo
-      - -u
-      - "{{ podman_environment_service_user }}"
-      - -H
-      - "{{ podman_environment_podman_bin }}"
-      - image
-      - inspect
-      - "{{ podman_environment_runtime_image }}"
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ podman_environment_uid.stdout | trim }}"
-    HOME: "/home/{{ podman_environment_service_user }}"
-  register: podman_environment_inspect
+- name: Verify the deployed runtime image digest and declared runtime tools
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/files/verify_runtime_tools.py
+      --lock-b64 {{ lookup('file', podman_environment_lock_file) | b64encode }}
+      --podman-bin {{ podman_environment_podman_bin }}
+      --service-user {{ podman_environment_service_user }}
+    executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+  register: podman_environment_runtime_tools
   changed_when: false
+  check_mode: false
 
-- name: Assert the inspected image matches the locked digest and platform
+- name: Require the runtime image digest and tool versions to match the lock
   ansible.builtin.assert:
     that:
-      - (podman_environment_inspect.stdout | from_json)[0].Digest == podman_environment_runtime_image_digest
-      - (podman_environment_inspect.stdout | from_json)[0].Os == 'linux'
-      - (podman_environment_inspect.stdout | from_json)[0].Architecture == 'amd64'
-    fail_msg: "runtime image digest or platform does not match components.lock.yml"
-    quiet: true
-
-- name: Verify the helper inventory inside the runtime image matches the lock
-  ansible.builtin.command:
-    chdir: "/home/{{ podman_environment_service_user }}"
-    argv:
-      - sudo
-      - -u
-      - "{{ podman_environment_service_user }}"
-      - -H
-      - "{{ podman_environment_podman_bin }}"
-      - run
-      - --rm
-      - --network
-      - none
-      - "{{ podman_environment_runtime_image }}"
-      - sh
-      - -c
-      - "find /opt/keycloak-mcp-helper -type f | LC_ALL=C sort | sha256sum | cut -d' ' -f1"
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ podman_environment_uid.stdout | trim }}"
-    HOME: "/home/{{ podman_environment_service_user }}"
-  register: podman_environment_helper_inventory
-  changed_when: false
-
-- name: Record the helper inventory result
-  ansible.builtin.set_fact:
-    podman_environment_helper_inventory_ok: >-
-      {{ (podman_environment_helper_inventory.stdout | trim) == components_lock.components.helper.installed_inventory_sha256 }}
-
-- name: Require the runtime image helper inventory to match the lock
-  ansible.builtin.assert:
-    that:
-      - podman_environment_helper_inventory_ok | bool
-    fail_msg: "helper inventory inside the runtime image does not match components.lock.yml"
+      - podman_environment_runtime_tools.rc == 0
+      - "'runtime_tool_verification=pass' in podman_environment_runtime_tools.stdout"
+    fail_msg: >-
+      Runtime image verification failed:
+      {{ (podman_environment_runtime_tools.stderr | default('')) ~ '\n' ~
+         (podman_environment_runtime_tools.stdout | default('')) }}
     quiet: true
 
 - name: Create the rootless runtime and per-agent credential directories

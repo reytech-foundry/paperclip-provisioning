@@ -114,7 +114,9 @@ class LockTests(unittest.TestCase):
             lambda d: d["components"]["adapter"]["archive"].update(url="https://example.com/local-draft://x"),
             lambda d: d["components"]["adapter"]["release_files"].pop("versions"),
             lambda d: d["components"]["helper"]["provenance"].update(identity="key:release/cosign.pub@sha256:" + "0" * 64),
-            lambda d: d["components"]["adapter"]["runtime_image"].update(helper_inventory_sha256=sha("other")),
+            lambda d: d["components"]["adapter"]["runtime_image"]["tools"][0].update(version="not-semver"),
+            lambda d: d["components"]["adapter"]["runtime_image"]["tools"][0].update(version_check="helper --version"),
+            lambda d: d["components"]["adapter"]["runtime_image"].update(tools=[]),
         ]
         for mutate in cases:
             doc = copy.deepcopy(base)

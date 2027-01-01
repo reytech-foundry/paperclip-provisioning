@@ -87,10 +87,46 @@ def main():
         fail("runtime image digest missing or malformed")
     if img.get("platform") != "linux/amd64":
         fail("runtime image platform must be linux/amd64")
-    if not SHA.match(str(img.get("helper_inventory_sha256", ""))):
-        fail("runtime image helper_inventory_sha256 missing")
-    if not SHA.match(str(img.get("installed_inventory_sha256", ""))):
-        fail("runtime image installed_inventory_sha256 missing")
+    tools = img.get("tools")
+    if not isinstance(tools, list) or not tools:
+        fail("runtime image tools must be a non-empty list")
+    tool_names, tool_paths, tool_urls = set(), set(), set()
+    for index, tool in enumerate(tools):
+        if not isinstance(tool, dict):
+            fail(f"runtime image tools[{index}] must be a mapping")
+        required_fields = ("name", "version", "source_repository", "source_url", "sha256", "install_path", "version_check")
+        if set(tool) != set(required_fields):
+            fail(f"runtime image tools[{index}] must contain exactly {', '.join(required_fields)}")
+        for field in required_fields:
+            if not isinstance(tool[field], str) or not tool[field]:
+                fail(f"runtime image tools[{index}].{field} missing")
+        if not re.match(r"^[a-z][a-z0-9-]*$", tool["name"]):
+            fail(f"runtime image tools[{index}].name is invalid")
+        if not re.match(r"^[0-9]+\.[0-9]+\.[0-9]+$", tool["version"]):
+            fail(f"runtime image tools[{index}].version must be plain X.Y.Z")
+        repo = tool["source_repository"]
+        if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repo) or any(part in (".", "..") for part in repo.split("/")):
+            fail(f"runtime image tools[{index}].source_repository is invalid")
+        source_url = tool["source_url"]
+        asset = source_url.rsplit("/", 1)[-1] if isinstance(source_url, str) else ""
+        canonical = f"https://github.com/{repo}/releases/download/v{tool['version']}/{asset}"
+        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$", asset) or tool["version"] not in asset:
+            fail(f"runtime image tools[{index}].source_url asset is invalid")
+        if source_url != canonical:
+            fail(f"runtime image tools[{index}].source_url is not canonical")
+        if not SHA.match(tool["sha256"]):
+            fail(f"runtime image tools[{index}].sha256 is malformed")
+        install_path = tool["install_path"]
+        if not re.match(r"^/(?:usr/local/bin|opt)/[A-Za-z0-9._/-]+$", install_path) or install_path.endswith("/") or "//" in install_path or any(part in (".", "..") for part in install_path.split("/")[1:]):
+            fail(f"runtime image tools[{index}].install_path is invalid")
+        check_command = tool["version_check"]
+        if "\n" in check_command or "\r" in check_command or "\0" in check_command:
+            fail(f"runtime image tools[{index}].version_check must be a single line")
+        if check_command.strip().split()[0] != install_path.rsplit("/", 1)[-1]:
+            fail(f"runtime image tools[{index}].version_check must invoke the installed binary")
+        if tool["name"] in tool_names or install_path in tool_paths or source_url in tool_urls:
+            fail(f"runtime image tools[{index}] duplicates an existing tool entry")
+        tool_names.add(tool["name"]); tool_paths.add(install_path); tool_urls.add(source_url)
     if not SHA.match(str(img.get("sbom_sha256", ""))):
         fail("runtime image sbom_sha256 missing")
     if img.get("sbom_format") != "cyclonedx-json":
@@ -118,10 +154,6 @@ def main():
         fail("helper provenance records a draft-local identity")
     if not SHA.match(str(hprov.get("bundle_sha256", ""))):
         fail("helper provenance.bundle_sha256 missing or malformed")
-    if not SHA.match(str(helper.get("installed_inventory_sha256", ""))):
-        fail("helper installed_inventory_sha256 missing")
-    if helper["installed_inventory_sha256"] != img.get("helper_inventory_sha256"):
-        fail("helper installed inventory does not match runtime image helper inventory")
     compat = lock.get("compatible")
     if not isinstance(compat, dict):
         fail("compatible block missing")

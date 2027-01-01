@@ -122,7 +122,16 @@ def render_lock(lock: dict) -> str:
             elif isinstance(value, list):
                 lines.append(f"{pad}{key}:")
                 for item in value:
-                    lines.append(f"{pad}  - {_dump_value(item)}")
+                    if isinstance(item, dict):
+                        first = True
+                        for item_key, item_value in item.items():
+                            if isinstance(item_value, (dict, list)):
+                                raise ToolError(f"unsupported nested lock list value: {type(item_value)!r}")
+                            prefix = f"{pad}  - " if first else f"{pad}    "
+                            lines.append(f"{prefix}{item_key}: {_dump_value(item_value)}")
+                            first = False
+                    else:
+                        lines.append(f"{pad}  - {_dump_value(item)}")
             elif key in ("schema", "name", "plugin_id", "driver") and isinstance(value, str) and re.match(r"^[A-Za-z0-9._/-]+$", value):
                 lines.append(f"{pad}{key}: {value}")
             else:
@@ -197,6 +206,16 @@ def validate_lock_via_tool(repo_root: Path, lock_path: Path):
         raise ToolError(result.stderr.strip() or result.stdout.strip() or "lock validation failed")
 
 
+def validate_lock_object(repo_root: Path, lock: dict):
+    with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False) as handle:
+        yaml.safe_dump(lock, handle, sort_keys=False)
+        path = Path(handle.name)
+    try:
+        validate_lock_via_tool(repo_root, path)
+    finally:
+        path.unlink(missing_ok=True)
+
+
 def verify_tracked_keys(repo_root: Path, lock: dict):
     root = Path(repo_root)
     adapter_identity = lock["components"]["adapter"]["provenance"]["identity"]
@@ -216,6 +235,7 @@ def verify_tracked_keys(repo_root: Path, lock: dict):
 def verify_lock_content(repo_root: Path, lock: dict, expected_tag: str | None = None):
     root = Path(repo_root)
     validate_lock_via_tool(root, root / "components.lock.yml")
+    validate_lock_object(root, lock)
     if expected_tag is not None and lock.get("release") != expected_tag:
         raise ToolError(f"lock release {lock.get('release')} does not match tag {expected_tag}")
     verify_tracked_keys(root, lock)
@@ -236,8 +256,6 @@ def verify_lock_content(repo_root: Path, lock: dict, expected_tag: str | None = 
         raise ToolError("runtime image digest is malformed")
     if img.get("provenance_identity") != adapter["provenance"]["identity"]:
         raise ToolError("runtime image provenance identity does not match adapter key identity")
-    if img.get("helper_inventory_sha256") != helper.get("installed_inventory_sha256"):
-        raise ToolError("adapter runtime image helper inventory does not match helper installed inventory")
     for label, value in (
         ("adapter.source.commit", adapter["source"]["commit"]),
         ("adapter.source.archive_sha256", adapter["source"]["archive_sha256"]),
@@ -478,7 +496,6 @@ def build_manifest(repo_root: Path, archive_bytes: bytes, version: str, tag: str
             "helper": {
                 "archiveSha256": helper["archive"]["sha256"],
                 "bundleSha256": helper["provenance"]["bundle_sha256"],
-                "installedInventorySha256": helper["installed_inventory_sha256"],
                 "provenanceIdentity": helper["provenance"]["identity"],
                 "provenanceRepository": helper["provenance"]["repository"],
                 "provenanceWorkflow": helper["provenance"]["workflow"],
@@ -878,7 +895,7 @@ def command_update_lock(args):
     adapter["runtime_image"]["digest"] = ri["digest"]
     adapter["runtime_image"]["platform"] = ri["platform"]
     adapter["runtime_image"]["provenance_identity"] = ri["provenance_identity"]
-    for key in ("sbom_format", "sbom_sha256", "provenance_attestation_url", "helper_inventory_sha256", "installed_inventory_sha256"):
+    for key in ("sbom_format", "sbom_sha256", "provenance_attestation_url"):
         if ri.get(key) is not None:
             adapter["runtime_image"][key] = ri[key]
     helper["version"] = h["version"]
@@ -890,7 +907,6 @@ def command_update_lock(args):
     helper["provenance"]["identity"] = h["provenance_identity"]
     helper["provenance"]["bundle_filename"] = h["bundle_filename"]
     helper["provenance"]["bundle_sha256"] = h["bundle_sha256"]
-    helper["installed_inventory_sha256"] = h["installed_inventory_sha256"]
     if "opencode_version" in verified and verified.get("opencode_version"):
         if lock["compatible"].get("opencode") and lock["compatible"]["opencode"] != verified["opencode_version"]:
             lock["compatible"]["opencode"] = verified["opencode_version"]
@@ -980,7 +996,6 @@ def render_pr_body(verified: dict, before_lock: dict, after_lock: dict, head_sha
         f"- Helper tarball: `{h['archive_url']}` (SHA-256 `{h['archive_sha256']}`)",
         f"- Helper source commit: `{h['source_commit']}`",
         f"- Helper signature bundle: `{h['bundle_filename']}` (SHA-256 `{h['bundle_sha256']}`)",
-        f"- Helper installed inventory SHA-256: `{h['installed_inventory_sha256']}`",
         "",
         "## Verification evidence",
         "",
@@ -1008,7 +1023,6 @@ def render_pr_body(verified: dict, before_lock: dict, after_lock: dict, head_sha
         f"| Helper source commit | `{b_h['source']['commit']}` | `{a_h['source']['commit']}` |",
         f"| Helper bundle SHA-256 | `{b_h['provenance'].get('bundle_sha256','')}` | `{a_h['provenance'].get('bundle_sha256','')}` |",
         f"| Helper key identity | `{b_h['provenance']['identity']}` | `{a_h['provenance']['identity']}` |",
-        f"| Installed helper inventory SHA-256 | `{b_h['installed_inventory_sha256']}` | `{a_h['installed_inventory_sha256']}` |",
         "",
         "## Compatibility assessment",
         "",
