@@ -15,8 +15,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-DENYLIST_ENV = "PUBLICATION_DENYLIST"
 MAX_FILE_BYTES = 2_000_000
+PUBLIC_REPOSITORIES = frozenset(
+    {
+        "paperclip-provisioning",
+        "keycloak-mcp-helper",
+        "paperclip-podman-adapter",
+    }
+)
+PLACEHOLDER_EMAIL_DOMAINS = ("example.com", "example.org", "example.net")
+PLACEHOLDER_EMAIL_SUFFIXES = (".example", ".test", ".invalid", ".localhost")
 
 SECRET_RULES = (
     ("private-key-block", re.compile("-----BEGIN " + r"(?:[A-Z0-9 ]+ )?PRIVATE " + "KEY-----")),
@@ -45,6 +53,28 @@ PATH_RULES = (
     ("env-file", re.compile(r"(^|/)\.env(\.|$)", re.IGNORECASE)),
     ("key-container", re.compile(r"\.(pem|key|p12|pfx)$", re.IGNORECASE)),
     ("credentials-file", re.compile(r"(^|/)(credentials|secrets)(\.|$)", re.IGNORECASE)),
+    (
+        "inventory-file",
+        re.compile(r"(^|/)inventory(?![^/]*\.example\.)[^/]*\.ya?ml$", re.IGNORECASE),
+    ),
+    (
+        "export-file",
+        re.compile(
+            r"(^|/)(?:export|exports|tenant-export|inventory-export)[^/]*\.(?:json|ya?ml|csv)$",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)\b")
+GITHUB_REPO_RE = re.compile(
+    r"(?:https?://github\.com/|git@github\.com:|(?<![\w.-])github\.com/)"
+    r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)"
+)
+INTERNAL_HOST_RE = re.compile(
+    r"\b[a-z][a-z0-9+.-]*://(?:[^/\s@\"'<>]+@)?(?:[a-z0-9-]+\.)+"
+    r"(?:internal|home\.arpa|lan|corp|intranet)\b",
+    re.IGNORECASE,
 )
 
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
@@ -54,25 +84,60 @@ class GateConfigError(Exception):
     pass
 
 
-def load_denylist(environ):
-    raw = environ.get(DENYLIST_ENV)
-    if not isinstance(raw, str) or not raw.strip():
-        raise GateConfigError(f"{DENYLIST_ENV} is not set or empty; failing closed")
-    entries = []
-    for line in raw.splitlines():
-        entry = line.strip()
-        if not entry or entry.startswith("#"):
-            continue
-        entries.append(entry.casefold())
-    if not entries:
-        raise GateConfigError(f"{DENYLIST_ENV} has no usable entries; failing closed")
-    return entries
+def repository_scope(environ):
+    raw = environ.get("GITHUB_REPOSITORY")
+    if not isinstance(raw, str):
+        raise GateConfigError("GITHUB_REPOSITORY is not set or malformed; failing closed")
+    parts = raw.strip().split("/")
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        raise GateConfigError("GITHUB_REPOSITORY is not set or malformed; failing closed")
+    owner = parts[0].strip().casefold()
+    repo = parts[1].strip().casefold()
+    if not owner or not repo:
+        raise GateConfigError("GITHUB_REPOSITORY is not set or malformed; failing closed")
+    allowed = set(PUBLIC_REPOSITORIES)
+    allowed.add(repo)
+    return owner, allowed
+
+
+def is_placeholder_email_domain(domain):
+    lowered = domain.casefold().rstrip(".")
+    if lowered in ("github.com", "users.noreply.github.com"):
+        return True
+    for base in PLACEHOLDER_EMAIL_DOMAINS:
+        if lowered == base or lowered.endswith("." + base):
+            return True
+    return lowered.endswith(PLACEHOLDER_EMAIL_SUFFIXES)
+
+
+def tenant_findings(location, line, scope):
+    owner, allowed = scope
+    findings = []
+    for match in EMAIL_RE.finditer(line):
+        if not is_placeholder_email_domain(match.group(1)):
+            findings.append((location, "tenant-email"))
+            break
+    for match in GITHUB_REPO_RE.finditer(line):
+        repo_owner = match.group(1).casefold()
+        repo_name = match.group(2).casefold()
+        if repo_name.endswith(".git"):
+            repo_name = repo_name[:-4]
+        if repo_owner == owner and repo_name not in allowed:
+            findings.append((location, "private-repo-url"))
+            break
+    if INTERNAL_HOST_RE.search(line):
+        findings.append((location, "internal-hostname"))
+    return findings
+
+
+def line_has_tenant_reference(line, scope):
+    return bool(tenant_findings("", line, scope))
 
 
 class Git:
     def __init__(self, root):
         self.root = str(root)
-        self.env = {key: value for key, value in os.environ.items() if key != DENYLIST_ENV}
+        self.env = dict(os.environ)
 
     def run(self, *args, binary=False):
         try:
@@ -103,44 +168,35 @@ class Git:
         return value
 
 
-def scan_line(location, line, deny_entries):
+def scan_line(location, line, scope):
     findings = []
     for rule_id, pattern in SECRET_RULES:
         if pattern.search(line):
             findings.append((location, rule_id))
-    folded = line.casefold()
-    for entry in deny_entries:
-        if entry in folded:
-            findings.append((location, "tenant-denylist"))
-            break
+    findings.extend(tenant_findings(location, line, scope))
     return findings
 
 
-def scan_text(location, text, deny_entries):
+def scan_text(location, text, scope):
     findings = []
     for lineno, line in enumerate(text.split("\n"), 1):
-        findings.extend(scan_line(f"{location}:{lineno}", line, deny_entries))
+        findings.extend(scan_line(f"{location}:{lineno}", line, scope))
     return findings
 
 
-def path_has_denylist(path, deny_entries):
-    folded = path.casefold()
-    return any(entry in folded for entry in deny_entries)
-
-
-def safe_location(path, deny_entries):
-    if path_has_denylist(path, deny_entries) or any(pattern.search(path) for _, pattern in SECRET_RULES):
+def safe_location(path, scope):
+    sensitive = any(pattern.search(path) for _, pattern in SECRET_RULES)
+    if sensitive or line_has_tenant_reference(path, scope):
         digest = hashlib.sha256(path.encode("utf-8", errors="replace")).hexdigest()[:16]
         return f"path-sha256:{digest}"
     return path
 
 
-def scan_path(path, deny_entries):
-    location = safe_location(path, deny_entries)
+def scan_path(path, scope):
+    location = safe_location(path, scope)
     findings = [(location, rule_id) for rule_id, pattern in SECRET_RULES if pattern.search(path)]
     findings.extend((location, rule_id) for rule_id, pattern in PATH_RULES if pattern.search(path))
-    if path_has_denylist(path, deny_entries):
-        findings.append((location, "tenant-denylist"))
+    findings.extend(tenant_findings(location, path, scope))
     return findings
 
 
@@ -208,9 +264,9 @@ def parse_name_status(text):
     return entries
 
 
-def scan_touched_file(git, head_sha, path, deny_entries, findings):
-    location = safe_location(path, deny_entries)
-    findings.extend(scan_path(path, deny_entries))
+def scan_touched_file(git, head_sha, path, scope, findings):
+    location = safe_location(path, scope)
+    findings.extend(scan_path(path, scope))
     listing = git.run("ls-tree", "-z", head_sha, "--", path)
     entries = [entry for entry in listing.split("\0") if entry]
     if len(entries) != 1:
@@ -233,11 +289,11 @@ def scan_touched_file(git, head_sha, path, deny_entries, findings):
     if len(blob) > MAX_FILE_BYTES:
         findings.append((location, "oversized-file"))
         return
-    findings.extend(scan_text(location, blob.decode("utf-8", errors="replace"), deny_entries))
+    findings.extend(scan_text(location, blob.decode("utf-8", errors="replace"), scope))
 
 
 def run_gate(root, base, head, environ):
-    deny_entries = load_denylist(environ)
+    scope = repository_scope(environ)
     git = Git(root)
     base_sha = git.rev_parse(base)
     head_sha = git.rev_parse(head)
@@ -247,7 +303,7 @@ def run_gate(root, base, head, environ):
     commits = [c for c in git.run("rev-list", "--reverse", "--no-merges", f"{merge_base}..{head_sha}").split() if c]
     for sha in commits:
         message = git.run("show", "-s", "--format=%B", sha)
-        findings.extend(scan_text(f"commit {sha[:12]}", message, deny_entries))
+        findings.extend(scan_text(f"commit {sha[:12]}", message, scope))
         diff = git.run(
             "diff-tree",
             "--root",
@@ -263,8 +319,8 @@ def run_gate(root, base, head, environ):
         )
         for path, lineno, line in parse_added_lines(diff):
             if path:
-                location = safe_location(path, deny_entries)
-                findings.extend(scan_line(f"{location}:{lineno}", line, deny_entries))
+                location = safe_location(path, scope)
+                findings.extend(scan_line(f"{location}:{lineno}", line, scope))
 
     net_diff = git.run(
         "diff",
@@ -277,8 +333,8 @@ def run_gate(root, base, head, environ):
     )
     for path, lineno, line in parse_added_lines(net_diff):
         if path:
-            location = safe_location(path, deny_entries)
-            findings.extend(scan_line(f"{location}:{lineno}", line, deny_entries))
+            location = safe_location(path, scope)
+            findings.extend(scan_line(f"{location}:{lineno}", line, scope))
 
     name_status = git.run(
         "diff",
@@ -292,7 +348,7 @@ def run_gate(root, base, head, environ):
     )
     touched = [(code, path) for code, path in parse_name_status(name_status) if code != "D"]
     for _code, path in touched:
-        scan_touched_file(git, head_sha, path, deny_entries, findings)
+        scan_touched_file(git, head_sha, path, scope, findings)
 
     unique = {}
     for location, rule in findings:

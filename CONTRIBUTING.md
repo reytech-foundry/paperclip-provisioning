@@ -35,7 +35,7 @@ remote target described in `docs/ci.md`.
 
 - Complete the public-repository hygiene checklist in `.github/pull_request_template.md`.
 - Keep secrets out of commits, logs, fixtures and tests; use invented placeholders only.
-- The CI publication gate evaluates proposed commits and touched files against generic secret patterns and the operator-supplied `PUBLICATION_DENYLIST` secret and fails closed; issue identifiers may appear in commit messages and comments.
+- The CI publication gate evaluates proposed commits and touched files against generic secret patterns and built-in tenant-reference rules (non-placeholder email addresses, same-owner private repository URLs, internal hostname URLs, and non-example inventory or export paths) and fails closed; issue identifiers may appear in commit messages and comments.
 - Add or update tests for behavior changes.
 - Pin every dependency and action by full version or commit SHA.
 - Do not change `components.lock.yml` except to record a reviewed, tested release.
