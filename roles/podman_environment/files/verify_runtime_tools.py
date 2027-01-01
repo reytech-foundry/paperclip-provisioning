@@ -58,9 +58,18 @@ def podman_command(podman_bin, service_user):
     ]
 
 
+PODMAN_WORKING_DIRECTORY = "/"
+
+
 def run(argv, timeout=180):
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=PODMAN_WORKING_DIRECTORY,
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         fail(f"command failed to run: {' '.join(argv)}: {exc}")
     return result
