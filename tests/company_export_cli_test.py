@@ -155,6 +155,8 @@ def test_role_passes_only_secret_file_paths_and_surfaces_errors():
     assert "company_export_cli.py" in plan_cmd
     assert "--core {{ company_export_work_dir }}/company_export_bootstrap.py" in plan_cmd
     assert "--git-token-file {{ company_export_git_token_file }}" in plan_cmd
+    assert '--secret-bindings-b64 "{{ (company_export_secret_bindings | default({})) | to_json | b64encode }}"' in plan_cmd
+    assert '--agent-bindings-b64 "{{ (company_export_agent_bindings | default({})) | to_json | b64encode }}"' in plan_cmd
     assert "COMPANY_EXPORT_GIT_TOKEN" not in plan_cmd
     assert "environment" not in plan_task
 
