@@ -60,6 +60,33 @@ The host-free suite includes:
   the promotion receiver runs the full contract with `HELPER_PACKAGE` set to
   the authenticated verified tarball.
 
+## Pre-V-1 gate (disposable-host runbook)
+
+Before the operator runs the disposable-host runbook, the host-free pre-V-1 gate
+validates the placeholder inventory and plaintext vault template and renders the
+inventory through the provisioning render path:
+
+```sh
+python3 scripts/pre_v1_gate.py \
+  --inventory tests/fixtures/v1/disposable-host-placeholder.inventory.yml \
+  --vault-template tests/fixtures/v1/disposable-host-placeholder.vault.yml
+python3 tests/pre_v1_gate_test.py
+```
+
+Run the same command against the operator's `inventory.yml` and the runbook's
+plaintext vault template before encrypting the vault. The gate fails closed when
+an operator-supplied value is missing a placeholder, a repository or login is
+not a placeholder, the vault template misses an expected key derived from the
+inventory conventions (`api_key_env`, identity `token_env`, `default(...)`
+references), a vault value is not a placeholder, a secret or command
+substitution appears, or the render does not produce the declared agents, the
+`default` alias and the review/write identity separation. It emits only
+sanitized hashes, counts and rendered identifiers (never values). The host-free
+suite (`tests/run-host-free.sh`) runs the gate test with invented tenant-free
+fixtures. Existing GAP-1..GAP-13 and GAP-11 acceptance checks remain in the same
+suite; the runtime image digest and pinned tool declarations are validated by
+the lock/tool checks and the release workflow evidence.
+
 ## Pinned Agentgateway v1.6.0 validation
 
 Render the two-realm configuration and validate it with the locked binary,
