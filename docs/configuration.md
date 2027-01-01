@@ -96,9 +96,10 @@ single-realm normalized behavior. See [verification.md](verification.md) and
 
 When `llm.enabled` is true, `roles/agentgateway/templates/config.yaml.j2`
 renders an opt-in top-level `llm` section alongside MCP on the shared `default`
-listener. It declares only the exact `architect` (Moonshot custom completions)
-and `default` (native DeepSeek) aliases with independent strict per-realm JWT
-policies, authorization-aware model listing and an exact
+listener. It declares every exact alias in the managed registry — initially
+`architect` (Moonshot custom completions) and `default` (native DeepSeek),
+including any documented extension aliases — with independent strict per-realm
+JWT policies, authorization-aware model listing and an exact
 `GET /v1/models` + `POST /v1/chat/completions` path allowlist. The MCP
 authorization rule additionally requires each agent's exact target scope, so
 MCP-only and LLM-only tokens cannot cross paths. Feature-off rendering has no

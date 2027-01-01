@@ -218,8 +218,10 @@ replayed after a 401. Check gateway metrics/logs for sanitized entries only.
   `model_migration_map: /path/to/map.json` to the install) and run it in plan
   mode first (`model_migration_apply` defaults to false). The map schema is
   `paperclip-provisioning-model-migration/v1`; each entry lists `agent_id`
-  (Paperclip UUID), `agent_slug`, `from` prior model and `to` one of the two
-  managed selections. Plan mode verifies the current saved model matches
+  (Paperclip UUID), `agent_slug`, `from` prior model and `to` a managed
+  selection `agentgateway/<alias>` for any alias in the normalized registry
+  (initially `agentgateway/architect` or `agentgateway/default`, plus documented
+  extension aliases). Plan mode verifies the current saved model matches
   `from` and writes the prior-selection backup under the staged version's
   `model-migration/` directory (mode 0600, schema
   `paperclip-provisioning-model-migration-backup/v1`). Set
