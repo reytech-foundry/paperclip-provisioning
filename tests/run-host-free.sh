@@ -162,6 +162,7 @@ $PYTHON tests/verify_profile_a_token_argv_test.py
 $PYTHON tests/company_skills_test.py
 $PYTHON tests/github_review_governance_test.py
 $PYTHON tests/gap11_acceptance_test.py
+$PYTHON tests/pre_v1_gate_test.py
 sh tests/run-cross-repo-acceptance.sh
 $PYTHON scripts/verify_profile_a.py --self-test
 $PYTHON scripts/verify_state.py --self-test
