@@ -135,6 +135,7 @@ $PYTHON scripts/publication_tree_scan.py --root .
 $PYTHON tests/publication_tree_scan_test.py
 $PYTHON tests/runtime_tool_verification_test.py
 $PYTHON tests/company_export_bootstrap_test.py
+$PYTHON tests/company_export_cli_test.py
 $PYTHON tests/instruction_bundle_verification_test.py
 $PYTHON tests/disabled_features_test.py
 $PYTHON tests/tampered_mirror_fixture_test.py

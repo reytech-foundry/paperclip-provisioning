@@ -30,80 +30,115 @@
         group: root
         mode: "0700"
 
-    - name: Validate the pinned company export package and compute required bindings
-      ansible.builtin.script:
-        cmd: >-
-          {{ role_path }}/files/company_export_bootstrap.py
-          --phase plan
-          --repo-url "{{ company_export_repo_url }}"
-          --ref "{{ company_export_ref }}"
-          --path "{{ company_export_path | default('') }}"
-          --include "{{ company_export_include | join(',') }}"
-          --company-name "{{ company_export_company_name }}"
-          --collision-policy "{{ company_export_collision_policy }}"
-          --work-dir {{ company_export_work_dir }}
-          --plan-out {{ company_export_plan_path }}
-          --secret-bindings-b64 {{ (company_export_secret_bindings | default({})) | to_json | b64encode }}
-        executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
-      environment:
-        COMPANY_EXPORT_GIT_TOKEN: "{{ company_export_token }}"
-      register: company_export_plan_run
-      changed_when: false
-      no_log: true
-      become: true
-      check_mode: false
+    - name: Stage secrets, validate and apply the pinned structure-only company export
+      block:
+        - name: Stage the company export bootstrap script
+          ansible.builtin.copy:
+            src: "{{ role_path }}/files/company_export_bootstrap.py"
+            dest: "{{ company_export_work_dir }}/company_export_bootstrap.py"
+            owner: root
+            group: root
+            mode: "0700"
 
-    - name: Read the validated company export plan
-      ansible.builtin.slurp:
-        src: "{{ company_export_plan_path }}"
-      register: company_export_plan_raw
-      no_log: true
-      become: true
+        - name: Write the company export git token staging file
+          ansible.builtin.copy:
+            content: "{{ company_export_token }}"
+            dest: "{{ company_export_git_token_file }}"
+            owner: root
+            group: root
+            mode: "0600"
+          no_log: true
 
-    - name: Record the validated company export plan
-      ansible.builtin.set_fact:
-        company_export_plan: "{{ company_export_plan_raw.content | b64decode | from_json }}"
-      no_log: true
+        - name: Validate the pinned company export package and compute required bindings
+          ansible.builtin.script:
+            cmd: >-
+              {{ role_path }}/files/company_export_cli.py
+              --core {{ company_export_work_dir }}/company_export_bootstrap.py
+              --phase plan
+              --repo-url "{{ company_export_repo_url }}"
+              --ref "{{ company_export_ref }}"
+              --path "{{ company_export_path | default('') }}"
+              --include "{{ company_export_include | join(',') }}"
+              --company-name "{{ company_export_company_name }}"
+              --collision-policy "{{ company_export_collision_policy }}"
+              --work-dir {{ company_export_work_dir }}
+              --plan-out {{ company_export_plan_path }}
+              --git-token-file {{ company_export_git_token_file }}
+              --secret-bindings-b64 {{ (company_export_secret_bindings | default({})) | to_json | b64encode }}
+            executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+          register: company_export_plan_run
+          changed_when: false
+          become: true
+          check_mode: false
 
-    - name: Initialize resolved company export vault bindings
-      ansible.builtin.set_fact:
-        company_export_vault_values: {}
-      no_log: true
+        - name: Read the validated company export plan
+          ansible.builtin.slurp:
+            src: "{{ company_export_plan_path }}"
+          register: company_export_plan_raw
+          no_log: true
+          become: true
 
-    - name: Resolve required vault bindings for the company export
-      ansible.builtin.set_fact:
-        company_export_vault_values: >-
-          {{ company_export_vault_values | combine({item.vault_key: lookup('vars', item.vault_key, default='')}) }}
-      loop: "{{ company_export_plan.required_bindings }}"
-      loop_control:
-        label: "{{ item.vault_key }}"
-      no_log: true
+        - name: Record the validated company export plan
+          ansible.builtin.set_fact:
+            company_export_plan: "{{ company_export_plan_raw.content | b64decode | from_json }}"
+          no_log: true
 
-    - name: Apply the pinned structure-only company export
-      ansible.builtin.script:
-        cmd: >-
-          {{ role_path }}/files/company_export_bootstrap.py
-          --phase apply
-          --base-url {{ company_export_base_url }}
-          --token-file {{ company_export_token_file }}
-          --repo-url "{{ company_export_repo_url }}"
-          --ref "{{ company_export_ref }}"
-          --path "{{ company_export_path | default('') }}"
-          --plan-file {{ company_export_plan_path }}
-          --receipt-file {{ company_export_receipt_path }}
-          --secret-bindings-b64 {{ (company_export_secret_bindings | default({})) | to_json | b64encode }}
-          --agent-bindings-b64 {{ (company_export_agent_bindings | default({})) | to_json | b64encode }}
-          --normalized-model-b64 {{ ((keycloak_realms_model | default({})) | to_json) | b64encode }}
-          --bootstrap-company-name "{{ company_export_bootstrap_company_name }}"
-        executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
-      environment:
-        COMPANY_EXPORT_GIT_TOKEN: "{{ company_export_token }}"
-        COMPANY_EXPORT_VAULT_VALUES_B64: "{{ (company_export_vault_values | default({})) | to_json | b64encode }}"
-      register: company_export_apply
-      changed_when: "'changed=1' in company_export_apply.stdout"
-      no_log: true
-      become: true
-      check_mode: false
+        - name: Initialize resolved company export vault bindings
+          ansible.builtin.set_fact:
+            company_export_vault_values: {}
+          no_log: true
+
+        - name: Resolve required vault bindings for the company export
+          ansible.builtin.set_fact:
+            company_export_vault_values: >-
+              {{ company_export_vault_values | combine({item.vault_key: lookup('vars', item.vault_key, default='')}) }}
+          loop: "{{ company_export_plan.required_bindings }}"
+          loop_control:
+            label: "{{ item.vault_key }}"
+          no_log: true
+
+        - name: Write the company export vault values staging file
+          ansible.builtin.copy:
+            content: "{{ company_export_vault_values | to_json }}"
+            dest: "{{ company_export_vault_values_file }}"
+            owner: root
+            group: root
+            mode: "0600"
+          no_log: true
+
+        - name: Apply the pinned structure-only company export
+          ansible.builtin.script:
+            cmd: >-
+              {{ role_path }}/files/company_export_cli.py
+              --core {{ company_export_work_dir }}/company_export_bootstrap.py
+              --phase apply
+              --base-url {{ company_export_base_url }}
+              --token-file {{ company_export_token_file }}
+              --repo-url "{{ company_export_repo_url }}"
+              --ref "{{ company_export_ref }}"
+              --path "{{ company_export_path | default('') }}"
+              --plan-file {{ company_export_plan_path }}
+              --receipt-file {{ company_export_receipt_path }}
+              --git-token-file {{ company_export_git_token_file }}
+              --vault-values-file {{ company_export_vault_values_file }}
+              --secret-bindings-b64 {{ (company_export_secret_bindings | default({})) | to_json | b64encode }}
+              --agent-bindings-b64 {{ (company_export_agent_bindings | default({})) | to_json | b64encode }}
+              --normalized-model-b64 {{ ((keycloak_realms_model | default({})) | to_json) | b64encode }}
+              --bootstrap-company-name "{{ company_export_bootstrap_company_name }}"
+            executable: "{{ ansible_python_interpreter | default('/usr/bin/python3') }}"
+          register: company_export_apply
+          changed_when: "'changed=1' in company_export_apply.stdout"
+          become: true
+          check_mode: false
+      always:
+        - name: Remove the company export secret staging files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - "{{ company_export_git_token_file }}"
+            - "{{ company_export_vault_values_file }}"
+          no_log: true
 
     - name: Verify imported agent instruction bundles against inventory assertions
       ansible.builtin.script:

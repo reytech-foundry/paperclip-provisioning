@@ -13,6 +13,8 @@ company_export_bootstrap_company_name: "{{ paperclip_company_name | default('Pap
 company_export_base_url: "http://127.0.0.1:{{ paperclip_port | default(3100) }}"
 company_export_token_file: "{{ paperclip_board_token_file | default('/etc/paperclip-provisioning/board-token.json') }}"
 company_export_work_dir: "/opt/paperclip-provisioning/company-export"
+company_export_git_token_file: "{{ company_export_work_dir }}/git-token"
+company_export_vault_values_file: "{{ company_export_work_dir }}/vault-values.json"
 company_export_plan_path: "{{ company_export_work_dir }}/plan.json"
 company_export_receipt_path: "/opt/paperclip-provisioning/company-export-receipt.json"
 agent_instruction_assertions: []  # noqa: var-naming[no-role-prefix]
