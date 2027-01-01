@@ -63,8 +63,17 @@ agentgateway_llm_allowed_paths:
     path: /v1/models
   - method: POST
     path: /v1/chat/completions
+agentgateway_governance_required_env_names: >-
+  {{
+    (agentgateway_github_review_governance_model.identities | map(attribute='token_env') | list)
+    if (agentgateway_github_review_governance_model is defined
+        and (agentgateway_github_review_governance_model.enabled | default(false) | bool)
+        and (agentgateway_github_review_governance_model.identities is defined))
+    else []
+  }}
 agentgateway_required_env_names: >-
   {{ ((agentgateway_mcp_targets | default([]) | map(attribute='token_env') | list)
+      + agentgateway_governance_required_env_names
       + ((agentgateway_llm_models.values() | map(attribute='api_key_env') | list)
          if (agentgateway_llm_enabled | bool) else [])) | unique | list }}
 agentgateway_effective_env_secrets_map: >-
