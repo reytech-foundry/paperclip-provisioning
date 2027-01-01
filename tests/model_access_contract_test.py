@@ -37,6 +37,7 @@ RECONCILE_SCOPE = load_module(
     "roles/podman_environment/files/reconcile_llm_scope.py",
 )
 FIXTURE = ROOT / "tests/fixtures/model_access/llm-token-profiles.json"
+DISABLED = load_module("model_access_disabled_features", "tests/disabled_features_test.py")
 
 
 def shared():
@@ -172,11 +173,12 @@ def test_feature_off_is_inert_and_validated():
         assert llm["scope"] == "llm.infer"
         assert llm["model_grants"] == []
         assert llm["specialized_roles"] == {"paperclip": [], "research": []}
-        assert llm["default_grant"] == {"alias": "default", "realms": []}
+        assert llm["managed_aliases"] == []
         assert all(entry["enrolled"] is False for entry in llm["agents"])
         assert all(entry["llm_scope"] is None for entry in llm["agents"])
         assert all(entry["authorized_aliases"] == [] for entry in llm["agents"])
         assert all(entry["selected_alias"] is None for entry in llm["agents"])
+        assert all(entry["aliases"] == {} for entry in llm["agents"])
     assert [entry["agent_id"] for entry in disabled["llm"]["agents"]] == [
         "cto1", "lead1", "worker1", "builder1",
     ]
@@ -200,37 +202,42 @@ def test_feature_on_grants_default_exclusion_and_aliases():
             "realm": "paperclip",
             "alias": "architect",
             "specialized_role": "architect",
+            "default_access": "revoke",
             "clients": [{"agent_id": "cto1", "client_id": "pc-agent-cto1"}],
         },
         {
             "realm": "paperclip",
             "alias": "reviewer",
             "specialized_role": "reviewer",
+            "default_access": "revoke",
             "clients": [{"agent_id": "lead1", "client_id": "pc-agent-lead1"}],
         },
     ]
     assert llm["specialized_roles"] == {"paperclip": ["architect", "reviewer"], "research": []}
-    paperclip_default = next(r for r in llm["default_grant"]["realms"] if r["realm"] == "paperclip")
-    assert paperclip_default == {
-        "realm": "paperclip",
-        "execution_role": "executor",
-        "excluded_roles": ["architect", "reviewer"],
-        "clients": [{"agent_id": "worker1", "client_id": "pc-agent-worker1"}],
-    }
-    research_default = next(r for r in llm["default_grant"]["realms"] if r["realm"] == "research")
+    assert llm["managed_aliases"] == ["architect", "default", "reviewer"]
     # A colliding role name in a realm where it is not registered as a
     # specialized model role neither grants a model nor excludes default.
-    assert research_default["excluded_roles"] == []
-    assert research_default["clients"] == [{"agent_id": "builder1", "client_id": "pc-agent-builder1"}]
     agents = {entry["agent_id"]: entry for entry in llm["agents"]}
     assert agents["cto1"]["authorized_aliases"] == ["architect"]
     assert agents["cto1"]["selected_alias"] == "architect"
+    assert agents["cto1"]["aliases"] == {
+        "architect": {"required_roles": ["architect"], "forbidden_roles": ["reviewer"]},
+    }
     assert agents["lead1"]["authorized_aliases"] == ["reviewer"]
     assert agents["lead1"]["selected_alias"] == "reviewer"
+    assert agents["lead1"]["aliases"] == {
+        "reviewer": {"required_roles": ["reviewer"], "forbidden_roles": ["architect"]},
+    }
     assert agents["worker1"]["authorized_aliases"] == ["default"]
     assert agents["worker1"]["selected_alias"] == "default"
+    assert agents["worker1"]["aliases"] == {
+        "default": {"required_roles": [], "forbidden_roles": ["architect", "reviewer"]},
+    }
     assert agents["builder1"]["authorized_aliases"] == ["default"]
     assert agents["builder1"]["selected_alias"] == "default"
+    assert agents["builder1"]["aliases"] == {
+        "default": {"required_roles": [], "forbidden_roles": []},
+    }
     assert all(entry["enrolled"] is True and entry["llm_scope"] == "llm.infer" for entry in agents.values())
 
     # A registered specialized role assigned to a client that is not in its
@@ -247,8 +254,7 @@ def test_feature_on_grants_default_exclusion_and_aliases():
     orphan_llm = {entry["agent_id"]: entry for entry in orphan_model["llm"]["agents"]}["orphan1"]
     assert orphan_llm["authorized_aliases"] == []
     assert orphan_llm["selected_alias"] is None
-    orphan_default = next(r for r in orphan_model["llm"]["default_grant"]["realms"] if r["realm"] == "paperclip")
-    assert {"agent_id": "orphan1", "client_id": "pc-agent-orphan1"} not in orphan_default["clients"]
+    assert orphan_llm["aliases"] == {}
 
 
 def test_invalid_model_grant_matrix_fails_closed():
@@ -277,12 +283,23 @@ def test_invalid_model_grant_matrix_fails_closed():
         (lambda d: grant(d).__setitem__("clients", ["pc-agent-cto1", "pc-agent-cto1"]), "duplicate client"),
         (lambda d: grant(d).__setitem__("extra", True), "unknown field"),
         (lambda d: d["llm"]["model_grants"][1].__setitem__("alias", "architect"), "duplicate model grant"),
-        (lambda d: d["llm"]["model_grants"][1].__setitem__("specialized_role", "architect"), "already authorizes another model alias"),
-        (lambda d: d["llm"]["model_grants"][1].__setitem__("clients", ["pc-agent-cto1"]), "more than one model grant"),
+        (lambda d: d["llm"]["model_grants"][1].__setitem__("default_access", "keep"), "must be 'retain' or 'revoke'"),
+        (lambda d: d["llm"]["model_grants"][1].__setitem__("default_access", None), "must be 'retain' or 'revoke'"),
         (lambda d: d["keycloak_realms"][0]["roles"][1].__setitem__("tools", [{"target": "echo", "tool": "cloud", "permission": "echo.write"}]), "must not grant MCP tools"),
         (
-            lambda d: d["keycloak_realms"][0]["agents"][1]["roles"].append("architect"),
-            "holds multiple specialized model roles",
+            lambda d: (
+                d["llm"]["model_grants"][1].__setitem__("specialized_role", "architect"),
+                d["llm"]["model_grants"][1].__setitem__("clients", ["pc-agent-cto1"]),
+            ),
+            "ambiguous model selection",
+        ),
+        (
+            lambda d: (
+                d["llm"]["model_grants"][1].__setitem__("specialized_role", "architect"),
+                d["llm"]["model_grants"][1].__setitem__("clients", ["pc-agent-cto1"]),
+                d["llm"]["model_grants"][1].__setitem__("default_access", "retain"),
+            ),
+            "conflicting default_access",
         ),
     ]
     for mutate_fn, fragment in cases:
@@ -292,6 +309,285 @@ def test_invalid_model_grant_matrix_fails_closed():
     doc = copy.deepcopy(base)
     doc["llm"] = None
     assert REALMS.normalize_inventory(doc)["llm"]["enabled"] is False
+
+
+def multi_alias_document(extra_alias=False):
+    doc = {
+        "agent_identity": shared(),
+        "keycloak_realms": [
+            {
+                "name": "example-realm",
+                "execution_role": "runner",
+                "service_targets": [
+                    {
+                        "name": "example",
+                        "serviceAudience": "svc-example",
+                        "scope": "target:example",
+                        "permissions": ["example.read"],
+                    }
+                ],
+                "roles": [
+                    {"name": "runner", "description": "Base execution role"},
+                    {"name": "role-one", "description": "First specialist role"},
+                    {"name": "role-two", "description": "Second specialist role"},
+                    {"name": "role-shared", "description": "Shared specialist role"},
+                    {
+                        "name": "example_reader",
+                        "description": "Example tool role",
+                        "tools": [{"target": "example", "tool": "example", "permission": "example.read"}],
+                    },
+                ],
+                "agents": [
+                    {
+                        "agent_id": "dual1",
+                        "agent_name": "Dual One",
+                        "target": "example",
+                        "roles": ["runner", "role-one", "example_reader"],
+                    },
+                    {
+                        "agent_id": "single1",
+                        "agent_name": "Single One",
+                        "target": "example",
+                        "roles": ["runner", "role-two", "example_reader"],
+                    },
+                    {
+                        "agent_id": "multi1",
+                        "agent_name": "Multi One",
+                        "target": "example",
+                        "roles": ["runner", "role-one", "role-shared", "example_reader"],
+                    },
+                    {
+                        "agent_id": "plain1",
+                        "agent_name": "Plain One",
+                        "target": "example",
+                        "roles": ["runner", "example_reader"],
+                    },
+                ],
+            }
+        ],
+        "llm": {
+            "enabled": True,
+            "model_grants": [
+                {
+                    "realm": "example-realm",
+                    "alias": "alpha-alias",
+                    "specialized_role": "role-one",
+                    "default_access": "retain",
+                    "clients": ["pc-agent-dual1"],
+                },
+                {
+                    "realm": "example-realm",
+                    "alias": "beta-alias",
+                    "specialized_role": "role-two",
+                    "clients": ["pc-agent-single1"],
+                },
+                {
+                    "realm": "example-realm",
+                    "alias": "gamma-alias",
+                    "specialized_role": "role-one",
+                    "default_access": "retain",
+                    "clients": ["pc-agent-multi1"],
+                },
+                {
+                    "realm": "example-realm",
+                    "alias": "delta-alias",
+                    "specialized_role": "role-shared",
+                    "default_access": "retain",
+                    "clients": ["pc-agent-multi1"],
+                },
+            ],
+        },
+    }
+    if extra_alias:
+        doc["llm"]["model_grants"].append({
+            "realm": "example-realm",
+            "alias": "epsilon-alias",
+            "specialized_role": "role-one",
+            "default_access": "retain",
+            "clients": ["pc-agent-dual1"],
+        })
+    return doc
+
+
+def multi_alias_registry(extra_alias=False):
+    aliases = ["alpha-alias", "beta-alias", "default", "delta-alias", "gamma-alias"]
+    if extra_alias:
+        aliases.append("epsilon-alias")
+    return {
+        alias: {
+            "provider": "custom",
+            "formats": ["completions"],
+            "upstream_model": "fixture-model-" + alias,
+            "base_url": "https://models.example.test/v1",
+            "api_key_env": "EXAMPLE_API_KEY",
+        }
+        for alias in aliases
+    }
+
+
+def render_multi_alias_config(model, registry):
+    text, _ = DISABLED.render(
+        "agentgateway",
+        "config.yaml.j2",
+        {
+            "keycloak_realms_model": model,
+            "agentgateway_llm_models": registry,
+            "keycloak_domain": "keycloak.example.test",
+            "agentgateway_domain": "gateway.example.test",
+        },
+    )
+    return yaml.safe_load(text)
+
+
+def render_multi_alias_agent(model, agent):
+    ctx = {
+        "keycloak_realms_model": model,
+        "keycloak_domain": "keycloak.example.test",
+        "agentgateway_domain": "gateway.example.test",
+        "agentgateway_issuer": "https://keycloak.example.test/realms/example-realm",
+        "letsencrypt_environment": "production",
+    }
+    opencode_text, _ = DISABLED.render("podman_environment", "opencode.json.j2", {**ctx, "item": agent})
+    bridge_text, _ = DISABLED.render(
+        "podman_environment",
+        "bridge.json.j2",
+        {**ctx, "item": {**agent, "kid": "fixture-kid", "identity": agent["identity"]}},
+    )
+    return json.loads(opencode_text), json.loads(bridge_text)
+
+
+def test_multi_alias_contract_acceptance():
+    model = REALMS.normalize_inventory(multi_alias_document())
+    llm = model["llm"]
+    assert llm["managed_aliases"] == ["alpha-alias", "beta-alias", "default", "delta-alias", "gamma-alias"]
+    assert [grant["default_access"] for grant in llm["model_grants"]] == ["retain", "revoke", "retain", "retain"]
+    agents = {entry["agent_id"]: entry for entry in llm["agents"]}
+    assert agents["dual1"]["authorized_aliases"] == ["alpha-alias", "default"]
+    assert agents["dual1"]["selected_alias"] == "default"
+    assert agents["dual1"]["aliases"] == {
+        "alpha-alias": {"required_roles": ["role-one"], "forbidden_roles": ["role-shared", "role-two"]},
+        "default": {"required_roles": [], "forbidden_roles": ["role-shared", "role-two"]},
+    }
+    assert agents["single1"]["authorized_aliases"] == ["beta-alias"]
+    assert agents["single1"]["selected_alias"] == "beta-alias"
+    assert agents["single1"]["aliases"] == {
+        "beta-alias": {"required_roles": ["role-two"], "forbidden_roles": ["role-one", "role-shared"]},
+    }
+    assert agents["multi1"]["authorized_aliases"] == ["default", "delta-alias", "gamma-alias"]
+    assert agents["multi1"]["selected_alias"] == "default"
+    assert agents["multi1"]["aliases"]["gamma-alias"] == {
+        "required_roles": ["role-one"],
+        "forbidden_roles": ["role-two"],
+    }
+    assert agents["multi1"]["aliases"]["delta-alias"] == {
+        "required_roles": ["role-shared"],
+        "forbidden_roles": ["role-two"],
+    }
+    assert agents["plain1"]["authorized_aliases"] == ["default"]
+    assert agents["plain1"]["aliases"] == {
+        "default": {"required_roles": [], "forbidden_roles": ["role-one", "role-shared", "role-two"]},
+    }
+
+    gateway = render_multi_alias_config(model, multi_alias_registry())
+    models = {entry["name"]: entry for entry in gateway["llm"]["models"]}
+    assert set(models) == set(llm["managed_aliases"])
+    alpha_rule = models["alpha-alias"]["authorization"]["rules"][0]["require"]
+    assert 'jwt.azp == "pc-agent-dual1"' in alpha_rule
+    assert '"role-one" in jwt.realm_access.roles' in alpha_rule
+    assert '!("role-two" in jwt.realm_access.roles)' in alpha_rule
+    assert "pc-agent-single1" not in alpha_rule
+    assert "pc-agent-plain1" not in alpha_rule
+    beta_rule = models["beta-alias"]["authorization"]["rules"][0]["require"]
+    assert 'jwt.azp == "pc-agent-single1"' in beta_rule
+    assert "pc-agent-dual1" not in beta_rule
+    assert "pc-agent-multi1" not in beta_rule
+    default_rule = models["default"]["authorization"]["rules"][0]["require"]
+    for retained in ("pc-agent-dual1", "pc-agent-multi1", "pc-agent-plain1"):
+        assert retained in default_rule
+    assert "pc-agent-single1" not in default_rule
+
+    by_id = {agent["agent_id"]: agent for agent in model["agents"]}
+    opencodes = {}
+    bridges = {}
+    for agent_id, agent in by_id.items():
+        opencodes[agent_id], bridges[agent_id] = render_multi_alias_agent(model, agent)
+    assert set(opencodes["dual1"]["provider"]["agentgateway"]["models"]) == {"alpha-alias", "default"}
+    assert opencodes["dual1"]["model"] == "agentgateway/default"
+    assert set(opencodes["single1"]["provider"]["agentgateway"]["models"]) == {"beta-alias"}
+    assert opencodes["single1"]["model"] == "agentgateway/beta-alias"
+    assert set(opencodes["multi1"]["provider"]["agentgateway"]["models"]) == {
+        "default", "delta-alias", "gamma-alias",
+    }
+    assert opencodes["multi1"]["model"] == "agentgateway/default"
+    assert bridges["dual1"]["llm"]["aliases"] == {
+        "alpha-alias": {"requiredRoles": ["role-one"], "forbiddenRoles": ["role-shared", "role-two"]},
+        "default": {"requiredRoles": [], "forbiddenRoles": ["role-shared", "role-two"]},
+    }
+    assert set(bridges["single1"]["llm"]["aliases"]) == {"beta-alias"}
+    assert "requiredRoles" not in bridges["single1"]["llm"]
+    assert "forbiddenRoles" not in bridges["single1"]["llm"]
+    initial_text, _ = DISABLED.render("podman_environment", "initial-agents.json.j2", {"keycloak_realms_model": model})
+    initial = {entry["agent_id"]: entry for entry in json.loads(initial_text)}
+    assert initial["dual1"]["opencode_model"] == "agentgateway/default"
+    assert initial["single1"]["opencode_model"] == "agentgateway/beta-alias"
+    assert initial["multi1"]["opencode_model"] == "agentgateway/default"
+    assert initial["plain1"]["opencode_model"] == "agentgateway/default"
+
+    # Adding an alias in inventory alone (model registry + grant) renders all
+    # staged configs without any code/template change.
+    extra = REALMS.normalize_inventory(multi_alias_document(extra_alias=True))
+    assert "epsilon-alias" in extra["llm"]["managed_aliases"]
+    extra_gateway = render_multi_alias_config(extra, multi_alias_registry(extra_alias=True))
+    extra_models = {entry["name"]: entry for entry in extra_gateway["llm"]["models"]}
+    extra_rule = extra_models["epsilon-alias"]["authorization"]["rules"][0]["require"]
+    assert 'jwt.azp == "pc-agent-dual1"' in extra_rule
+    assert '"role-one" in jwt.realm_access.roles' in extra_rule
+    assert "pc-agent-single1" not in extra_rule
+    extra_by_id = {agent["agent_id"]: agent for agent in extra["agents"]}
+    extra_oc, extra_bridge = render_multi_alias_agent(extra, extra_by_id["dual1"])
+    assert set(extra_oc["provider"]["agentgateway"]["models"]) == {
+        "alpha-alias", "default", "epsilon-alias",
+    }
+    assert set(extra_bridge["llm"]["aliases"]) == {"alpha-alias", "default", "epsilon-alias"}
+    single_oc, single_bridge = render_multi_alias_agent(extra, extra_by_id["single1"])
+    assert set(single_oc["provider"]["agentgateway"]["models"]) == {"beta-alias"}
+    assert set(single_bridge["llm"]["aliases"]) == {"beta-alias"}
+    extra_initial_text, _ = DISABLED.render("podman_environment", "initial-agents.json.j2", {"keycloak_realms_model": extra})
+    extra_initial = {entry["agent_id"]: entry for entry in json.loads(extra_initial_text)}
+    assert extra_initial["dual1"]["opencode_model"] == "agentgateway/default"
+
+    # Fail closed: grant without role, ambiguous selection without default,
+    # and unregistered alias assertion wiring.
+    grant_without_role = multi_alias_document()
+    grant_without_role["llm"]["model_grants"][1]["specialized_role"] = "role-one"
+    try:
+        REALMS.normalize_inventory(grant_without_role)
+    except ValueError as exc:
+        assert "does not hold specialized role 'role-one'" in str(exc)
+    else:
+        raise AssertionError("grant without role accepted")
+
+    ambiguous = multi_alias_document()
+    ambiguous["keycloak_realms"][0]["agents"][1]["roles"].append("role-shared")
+    ambiguous["llm"]["model_grants"].append({
+        "realm": "example-realm",
+        "alias": "zeta-alias",
+        "specialized_role": "role-shared",
+        "clients": ["pc-agent-single1"],
+    })
+    try:
+        REALMS.normalize_inventory(ambiguous)
+    except ValueError as exc:
+        assert "ambiguous model selection" in str(exc)
+    else:
+        raise AssertionError("ambiguous multi-alias selection accepted")
+
+    tasks = yaml.safe_load((ROOT / "roles/agentgateway/tasks/main.yml").read_text(encoding="utf-8"))
+    by_name = {t.get("name"): t for t in tasks if isinstance(t, dict)}
+    assertion = by_name["Require gateway-only provider credentials and exact aliases when model access is enabled"]
+    assert "managed_aliases" in yaml.safe_dump(assertion)
+    assert "default_grant" not in yaml.safe_dump(assertion)
+
 
 
 def test_keycloak_task_wiring_for_scope_and_mapper_placement():
@@ -703,9 +999,7 @@ def test_llm_token_validator_fixtures_and_combined_scope_rejection():
         "gateway_audience": fixture["gateway_audience"],
         "scope": fixture["llm_scope"],
         "executor_role": fixture["executor_role"],
-        "required_roles": ["echo_reader"],
-        "forbidden_roles": [],
-        "expected_architect": False,
+        "aliases": {"base": {"required_roles": ["echo_reader"], "forbidden_roles": ["architect"]}},
         "expected_sub": "service-account-alpha1",
         "claim_namespace": fixture["claim_namespace"],
     }
@@ -730,11 +1024,13 @@ def test_llm_token_validator_fixtures_and_combined_scope_rejection():
         **llm_expected,
         "client_id": "pc-agent-cto1",
         "expected_sub": "service-account-cto1",
-        "required_roles": [],
-        "expected_architect": True,
+        "aliases": {"specialist": {"required_roles": ["architect"], "forbidden_roles": []}},
     }
     assert VERIFY.validate_llm_payload(architect_token, architect_expected) == []
-    assert VERIFY.validate_llm_payload(architect_token, {**architect_expected, "expected_architect": False}) != []
+    assert VERIFY.validate_llm_payload(
+        architect_token,
+        {**architect_expected, "aliases": {"base": {"required_roles": [], "forbidden_roles": ["architect"]}}},
+    ) != []
     missing_architect = copy.deepcopy(architect_token)
     missing_architect["realm_access"]["roles"] = ["executor"]
     assert VERIFY.validate_llm_payload(missing_architect, architect_expected) != []
@@ -755,7 +1051,7 @@ def test_llm_token_validator_fixtures_and_combined_scope_rejection():
     other_role["realm_access"]["roles"] = ["executor", "other_specialist"]
     assert VERIFY.validate_llm_payload(
         other_role,
-        {**llm_expected, "forbidden_roles": ["other_specialist"]},
+        {**llm_expected, "aliases": {"base": {"required_roles": [], "forbidden_roles": ["other_specialist"]}}},
     ) != []
     # Time is not compared to wall clock in pure payload validation, but
     # structural temporal claims are bounded exactly as Profile-A is.
@@ -796,6 +1092,7 @@ def main():
     test_feature_off_is_inert_and_validated()
     test_feature_on_grants_default_exclusion_and_aliases()
     test_invalid_model_grant_matrix_fails_closed()
+    test_multi_alias_contract_acceptance()
     test_keycloak_task_wiring_for_scope_and_mapper_placement()
     test_service_account_namespace_attribute_is_dynamic_and_idempotent()
     test_fresh_realm_user_profile_provisioning_uses_supported_api()

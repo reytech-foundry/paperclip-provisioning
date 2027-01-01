@@ -39,6 +39,7 @@ authorization:
   realm: <realm>
   specialized_role: <new-or-existing-role>
   required_execution_role: <realm-execution-role>
+  default_access: <retain|revoke>
   clients: ["pc-agent-<id>"]
   scope: llm.infer
 entitlement_effect:
@@ -47,7 +48,7 @@ entitlement_effect:
   selected_alias_per_identity: {"pc-agent-<id>": "<alias>"}
 credentials_and_data:
   gateway_env_var: <PROVIDER_API_KEY>
-  vault_alias: <opencode_<name>_token>
+  vault_alias: <lowercase(gateway_env_var); override map only if non-conforming>
   quota: <disposable-test-quota-if-any>
   data_classification: fixed-synthetic-only
   keycloak_jwt_sent_upstream: false
@@ -83,19 +84,21 @@ Edit the reviewed inventory (`inventory.yml`) in one pass:
 2. Add the same role name to each intended agent's `roles` list under
    `keycloak_realms[].agents[]` (while keeping the realm execution role) and
    add one `llm.model_grants` entry mapping that realm + exact alias +
-   specialized role + explicit client IDs. Role assignment alone grants
-   nothing; the client must hold the specialized role and be listed explicitly.
-3. Keep one selected alias per managed identity unless a later approved change
-   requests multi-model access. The generator excludes **all** registered
-   specialized model roles of a realm from that realm's `default` grant; a new
-   specialized role therefore removes its holders from `default` only after the
-   reviewed grant exists, and role names colliding in another realm have no
-   effect there.
+   specialized role + optional `default_access` (`retain` or `revoke`; default
+   `revoke`) + explicit client IDs. Role assignment alone grants nothing; the
+   client must hold the specialized role and be listed explicitly.
+3. Any identity may authorize any number of aliases and any specialized role
+   may authorize multiple aliases. A grant's `default_access` is `revoke` by
+   default; set `retain` when the granted identity should keep the generated
+   `default` alias alongside its specialized aliases. A realm's registered
+   specialized roles are excluded from `default` for identities that do not
+   retain it; role names colliding in another realm have no effect there.
 4. `roles/podman_environment/files/normalize_realms.py` validates and generates
-   the entitlement contract (`selected_alias`, `authorized_aliases`,
-   `specialized_roles`, `default_grant`). It rejects a grant whose client does
-   not hold the specialized role (`grant_without_role=rejected`) and rejects
-   multiple specialized roles for one identity.
+   the entitlement contract (`authorized_aliases`, fail-closed `selected_alias`,
+   `aliases` per-alias authorization map, `specialized_roles`,
+   `managed_aliases`). It rejects a grant whose client does not hold the
+   specialized role, conflicting `default_access` values and ambiguous
+   multi-alias selections without `default`.
 
 ### Role-assignment order (no contradiction)
 
@@ -154,37 +157,53 @@ virtual/weighted/conditional route, failover or direct provider route.
 `roles/agentgateway/templates/config.yaml.j2` already iterates
 `agentgateway_llm_models` and the normalized grants, so no template edit is
 needed for an exact alias. It renders `llm.models[].name` from the alias key,
-the authorization rule from the grant's `specialized_role` and `clients`, and
-the `default` exclusion from `keycloak_realms_model.llm.default_grant`.
+the authorization rule from the identity's per-alias authorization map
+(`keycloak_realms_model.llm.agents[].aliases`), including exact client,
+required roles and forbidden registered specialized roles.
 
-### 3.2 Provider credential wiring (edit)
+### 3.2 Provider credential wiring (convention, no mapping edit)
 
 The gateway keeps provider credentials only in its root-owned mode-`0640`
-service environment file (`/etc/agentgateway/agentgateway.env`, `no_log`). The
-exact wiring for a new provider env var is:
+service environment file (`/etc/agentgateway/agentgateway.env`, `no_log`). A
+credential env name maps by convention to the top-level vault variable
+`lowercase(env_name)`:
 
-1. **Vault variable (edit):** add `opencode_<name>_token: ""` to
-   `vault.example.yml` (placeholder only) and add the real disposable-test value
-   to `vault.yml` (encrypted). Never put values in `inventory.yml`, OpenCode
-   config, sandbox mounts, argv, docs or evidence. Reusing an existing approved
-   provider secret means reusing its existing vault variable and env name.
-2. **Secrets map (edit):** extend `agentgateway_llm_provider_secrets_map` in
-   `roles/agentgateway/defaults/main.yml` so every alias `api_key_env` in
-   `agentgateway_llm_models` maps to its vault variable:
-   `'<PROVIDER_API_KEY>': opencode_<name>_token | default('')`. The map is the
-   env-name list; its key set must exactly equal the unique `api_key_env` values
-   of `agentgateway_llm_models`.
-3. **Template (no edit):** `roles/agentgateway/templates/agentgateway.env.j2`
-   emits `agentgateway_effective_env_secrets_map`
-   (`agentgateway_env_secrets_map` combined with the LLM provider map).
-4. **Role assertion (no per-provider edit):**
-   `roles/agentgateway/tasks/main.yml` task "Require gateway-only provider
-   credentials and exact aliases when model access is enabled" checks that the
-   model keys equal the generated `default` alias plus every grant alias, that
-   the secrets-map keys equal the model `api_key_env` names, and that every
-   mapped value is non-empty (missing values stop enablement). It no longer
-   hardcodes `MOONSHOT_API_KEY`/`DEEPSEEK_API_KEY` or only two aliases.
-   It uses the same map for the pinned `--validate-only` environment.
+- MODEL `api_key_env: EXAMPLE_API_KEY` resolves vault variable `example_api_key`.
+- MCP target `token_env: EXAMPLE_TOKEN` resolves vault variable `example_token`.
+- Existing non-conforming exceptions live only in
+  `agentgateway_env_secret_overrides` in
+  `roles/agentgateway/defaults/main.yml` (or inventory override); an entry maps
+  the env name to its explicit vault variable name. Do not add conforming names
+  there. An inventory override replaces the role-default map, so repeat the
+  existing non-conforming entries when overriding it.
+
+Adding a model or provider therefore needs no role defaults, playbook, template,
+assertion or `vault.example.yml` edit. In `vault.yml` (encrypted, local only),
+supply the real value for the derived vault variable name. Never put values in
+`inventory.yml`, OpenCode config, sandbox mounts, argv, docs or evidence.
+Reusing an existing approved provider secret means reusing its existing vault
+variable and env name. The wiring is:
+
+1. **Derivation (no edit):**
+   `roles/agentgateway/defaults/main.yml` builds
+   `agentgateway_effective_env_secrets_map` from every MCP target `token_env`
+   and, when `llm.enabled` is true, every `agentgateway_llm_models` alias
+   `api_key_env`, applying `agentgateway_env_secret_overrides` only for
+   non-conforming names.
+2. **Template (no edit):** `roles/agentgateway/templates/agentgateway.env.j2`
+   emits `agentgateway_effective_env_secrets_map`.
+3. **Pre-host and role assertions (no per-provider edit):**
+   `playbooks/install.yml` pre_tasks include
+   `roles/agentgateway/tasks/validate.yml` task "Require resolved gateway secrets
+   for every declared model and MCP target" before the first host-changing role,
+   failing closed when any resolved value is missing or empty or the resolved
+   key set does not match the declared env names. The Agentgateway role includes
+   the same validation as defense in depth. Task "Require gateway-only provider
+   credentials and exact aliases when model access is enabled" checks exact
+   registered aliases and uppercase env-style `api_key_env` values without any
+   hardcoded provider allowlist.
+4. **Validate-only (no edit):** the pinned Agentgateway `--validate-only`
+   command receives the same `agentgateway_effective_env_secrets_map`.
 5. **No sandbox secret:** OpenCode config, adapter env and per-agent mounts
    receive only the alias/config and the non-secret auth placeholder; never the
    provider key or Keycloak JWT.
@@ -223,9 +242,9 @@ provider call.
 ## 4. Reconcile OpenCode and adapter
 
 1. **Staged OpenCode config (no edit for an alias/role):**
-   `roles/podman_environment/templates/opencode.json.j2` derives the exact
-   facade model keys from `llm.default_grant.alias` plus every
-   `llm.model_grants[].alias`, and emits the selected alias for that agent. It
+   `roles/podman_environment/templates/opencode.json.j2` stages only the exact
+   facade model keys from that identity's `authorized_aliases`, and emits the
+   selected alias for that agent. It
    stages `enabled_providers: ["agentgateway"]`, the single
    `@ai-sdk/openai-compatible` provider at `https://<gateway>/v1`, the bundled
    absolute-path plugin, `timeout`/`headerTimeout`/`chunkTimeout: false`, and
@@ -235,10 +254,10 @@ provider call.
    `small_model` equal to the selected alias.
 2. **Bridge config (no edit for an alias/role):**
    `roles/podman_environment/templates/bridge.json.j2` emits exact
-   `allowedPaths` and computes `requiredRoles` from the selected alias's
-   specialized-role grant and `forbiddenRoles` from the realm's other registered
-   specialized roles. The helper validates those exact roles; it no longer
-   relies on a hardcoded `architect` boolean.
+   `allowedPaths` and the per-alias authorization map
+   `llm.aliases.<alias>.requiredRoles` / `forbiddenRoles` for that identity's
+   authorized aliases. The helper validates the requested exact alias against
+   that map; it no longer relies on a hardcoded alias or role name.
 3. **Initial agents and new-agent creation (no edit):**
    `roles/podman_environment/templates/initial-agents.json.j2`,
    `roles/podman_environment/files/ensure_paperclip_agents.py` and
@@ -280,14 +299,15 @@ provider call.
 1. Run the host-free extension proof on a clean fake-only fixture (the
    repository includes a `reviewer` alias/role fixture):
    `python3 tests/model_routing_extension_test.py`. It proves the exact alias
-   renders through the normalized model, OpenCode facade, bridge
-   `requiredRoles`/`forbiddenRoles`, initial-agent selection, gateway config,
+   renders through the normalized model, OpenCode facade, bridge per-alias
+   authorization map, initial-agent selection, gateway config,
    env wiring, new-agent resolution and migration map, and that unregistered
    roles, grant-without-role, tampered aliases, wildcard models and unlisted
    paths remain denied.
 2. Also run feature-off regression, clean feature-on rendering, exact
    model-list filtering, allowed-role success, role-less/unenrolled/other-role
-   denial, default-exclusivity, cross-realm collision, unknown model/path
+   denial, default exclusion/retention (`default_access`), ambiguous
+   multi-alias selection, cross-realm collision, unknown model/path
    denial, no-upstream-call-on-denial, exact upstream model/base-URL checks,
    request/stream/tool-call shapes, renewal, no-replay/no-fallback, config
    precedence, offline startup and secret scans.
@@ -313,7 +333,7 @@ provider call.
    role-assignment-only or route-only change is incomplete.
 3. **Rollback:** stop callers; restore recorded prior OpenCode selections and
    component/config refs; remove the new role assignments and exact alias/path
-   grant; regenerate default exclusions; verify prior model access and all MCP
+   grant; regenerate default exclusions/retention; verify prior model access and all MCP
    checks without real-provider calls. Remove the role definition, provider
    secret mapping and vault variable only after no caller or configuration
    references them. Denying the specialized alias takes effect immediately for

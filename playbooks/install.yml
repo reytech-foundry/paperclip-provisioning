@@ -84,6 +84,56 @@
               | select('match', '^realms_normalization=ok ')
               | first | regex_replace('^realms_normalization=ok ', '')) | from_json }}
 
+    - name: Validate Agentgateway credential resolution before any host change
+      ansible.builtin.include_role:
+        name: agentgateway
+        tasks_from: validate
+
+    - name: Normalize and validate the GitHub review governance inventory before any host change
+      ansible.builtin.script:
+        cmd: >-
+          {{ playbook_dir }}/../roles/podman_environment/files/github_review_governance.py
+          normalize --inventory-b64 {{ {'github_review_governance': github_review_governance} | to_json | b64encode }}
+      register: install_governance_validation
+      changed_when: false
+      check_mode: false
+      when: github_review_governance is defined
+
+    - name: Require valid GitHub review governance identity and tool separation before any host change
+      ansible.builtin.assert:
+        that:
+          - install_governance_validation.rc == 0
+          - >-
+            'github_review_governance_normalize=ok ' in
+            ((install_governance_validation.stdout | default('')) ~ '\n' ~
+             (install_governance_validation.stderr | default('')))
+        fail_msg: >-
+          GitHub review governance inventory validation failed:
+          {{ (install_governance_validation.stdout | default('')) ~ '\n' ~
+             (install_governance_validation.stderr | default('')) }}
+        quiet: true
+      when: github_review_governance is defined
+
+    - name: Record the normalized GitHub review governance model
+      ansible.builtin.set_fact:
+        agentgateway_github_review_governance_model: >-
+          {{ (((install_governance_validation.stdout | default('')) ~ '\n' ~
+               (install_governance_validation.stderr | default(''))).splitlines()
+              | select('match', '^github_review_governance_normalize=ok ')
+              | first | regex_replace('^github_review_governance_normalize=ok ', '')) | from_json }}
+      when: github_review_governance is defined
+
+    - name: Resolve GitHub review governance vault tokens by naming convention
+      ansible.builtin.set_fact:
+        agentgateway_github_review_governance_env_secrets: >-
+          {%- set resolved = {} -%}
+          {%- for identity in agentgateway_github_review_governance_model.identities -%}
+          {%- set _ = resolved.update({identity.token_env: lookup('vars', identity.token_vault, default='')}) -%}
+          {%- endfor -%}
+          {{ resolved }}
+      when: github_review_governance is defined
+      no_log: true
+
   tasks:
     - name: Create service users
       ansible.builtin.include_role:
@@ -145,7 +195,7 @@
 
     - name: Optional company import (disabled by default)
       ansible.builtin.include_role:
-        name: company_import
+        name: company_export
 
     - name: Report successful installation
       ansible.builtin.debug:

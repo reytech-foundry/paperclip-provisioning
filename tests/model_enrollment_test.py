@@ -151,7 +151,7 @@ def test_feature_on_renders_exact_facade_aliases_and_plugin():
         "headerTimeout": False,
         "chunkTimeout": False,
     }
-    assert set(provider["models"]) == {"architect", "default"}
+    assert set(provider["models"]) == {"architect"}
     assert oc["model"] == "agentgateway/architect"
     assert oc["small_model"] == "agentgateway/architect"
     assert oc["agent"] == {
@@ -168,7 +168,7 @@ def test_feature_on_renders_exact_facade_aliases_and_plugin():
     oc_worker = json.loads(render("opencode.json.j2", item=worker, **ctx))
     assert oc_worker["model"] == "agentgateway/default"
     assert oc_worker["small_model"] == "agentgateway/default"
-    assert set(oc_worker["provider"]["agentgateway"]["models"]) == {"architect", "default"}
+    assert set(oc_worker["provider"]["agentgateway"]["models"]) == {"default"}
 
     bridge_cto = json.loads(render(
         "bridge.json.j2", item={**cto, "kid": "k", "identity": cto["identity"]}, **ctx
@@ -177,14 +177,16 @@ def test_feature_on_renders_exact_facade_aliases_and_plugin():
         "scope": "llm.infer",
         "gatewayOrigin": "https://gateway.example",
         "allowedPaths": ["/v1/models", "/v1/chat/completions"],
-        "requiredRoles": ["architect"],
-        "forbiddenRoles": [],
+        "aliases": {
+            "architect": {"requiredRoles": ["architect"], "forbiddenRoles": []},
+        },
     }
     bridge_worker = json.loads(render(
         "bridge.json.j2", item={**worker, "kid": "k", "identity": worker["identity"]}, **ctx
     ))
-    assert bridge_worker["llm"]["requiredRoles"] == []
-    assert bridge_worker["llm"]["forbiddenRoles"] == ["architect"]
+    assert bridge_worker["llm"]["aliases"] == {
+        "default": {"requiredRoles": [], "forbiddenRoles": ["architect"]},
+    }
 
     initial = json.loads(render("initial-agents.json.j2", **ctx))
     by_id = {entry["agent_id"]: entry for entry in initial}

@@ -66,22 +66,28 @@ and `jti`, positive `iat`, `aud` exactly the gateway audience (scalar string or
 one-element array), lifetime at most
 120 seconds, unexpired at request start), and only an exact allowed path
 (`GET /v1/models` or `POST /v1/chat/completions`). Per-model rules additionally
-bind realm-specific roles and exact clients: `architect` requires a model
-grant's specialized role and client in that realm; `default` requires the
-realm execution role, an exact generated-default client, and the absence of
-all of that realm's registered specialized model roles. It fails closed when
-the model endpoint has no matching rule.
+bind realm-specific roles and exact clients from the identity's normalized
+per-alias authorization map: a specialized alias requires its granting
+specialized role and exact client in that realm; `default` is authorized for
+an ungranted identity with the realm execution role and no registered
+specialized model role, or for a granted identity whose grants set
+`default_access: retain`, while grants that revoke it or ungranted
+specialized-role holders exclude it (conflicting values fail closed). It fails
+closed when the model endpoint has no matching rule.
 
 ### Gateway-only provider credentials
 
-Provider tokens come from the existing vault placeholders
-(`opencode_moonshot_token`, `opencode_deepseek_token`) mapped only to
-`MOONSHOT_API_KEY` and `DEEPSEEK_API_KEY` in the gateway service environment
-file, which stays root-owned with mode `0640` and `no_log` rendering. Enabling
-the feature requires both values. Rendered configuration contains only variable
-names. Credentials never enter OpenCode configuration, sandbox mounts, process
-arguments, logs, crash output, documents or evidence, and providers never
-receive the Keycloak JWT.
+Provider tokens resolve by convention: each enabled model `api_key_env` and MCP
+target `token_env` maps to the top-level vault variable
+`lowercase(env_name)` (`EXAMPLE_API_KEY` -> `example_api_key`), with
+`agentgateway_env_secret_overrides` only for non-conforming names (the initial
+aliases map `MOONSHOT_API_KEY`/`DEEPSEEK_API_KEY` to
+`opencode_moonshot_token`/`opencode_deepseek_token`). Resolved values go only
+to the gateway service environment file, which stays root-owned with mode
+`0640` and `no_log` rendering; missing or empty values fail before any host
+change. Rendered configuration contains only variable names. Credentials never
+enter OpenCode configuration, sandbox mounts, process arguments, logs, crash
+output, documents or evidence, and providers never receive the Keycloak JWT.
 
 ### Complete OpenCode and adapter reconciliation
 

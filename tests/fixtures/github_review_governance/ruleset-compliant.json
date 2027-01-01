@@ -1,0 +1,32 @@
+{
+  "id": 91001,
+  "name": "invented-main-protection",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "rules": [
+    {
+      "type": "pull_request",
+      "parameters": {
+        "required_approving_review_count": 1,
+        "dismiss_stale_reviews_on_push": true,
+        "require_last_push_approval": false,
+        "required_reviewers": [
+          {
+            "reviewer": {
+              "login": "invented-quill-reviewer"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "conditions": {
+    "ref_name": {
+      "include": [
+        "refs/heads/trunk"
+      ],
+      "exclude": []
+    }
+  }
+}

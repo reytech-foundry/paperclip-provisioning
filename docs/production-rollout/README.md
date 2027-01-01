@@ -80,9 +80,9 @@ produces `render-evidence.json` with `status: final`,
 - `inventory-fragment.yml` sha256
   `e97aa235ae582e0758b6409d02dde5a29bb405610d11e086a1db6a038fb467f3`
 - Agentgateway real config sha256
-  `78900845a0fd13f3ce895ffa424b61233435315191f515dd15a6e41ec855d534`
+  `1b93d096c29bdd6f7a776333f144aa0186b6d9d83063167224f2db5a21b8d881`
   (semantic sha256
-  `0718e804ba2abd57e03c2238da58f807c4ffe96ae3f6cddca720d21a06659069`)
+  `e59e47dcda591470272cdf554ab0ff66bb368f6f4959eae0de44de915fcd5754`)
 - Feature-off Agentgateway config sha256
   `fa60da3ff051ff1fba58b58790bcd78cbe15efe9386dda291c1b75baa08fe583`
 - Per-agent hashes are recorded in `render-evidence.json`

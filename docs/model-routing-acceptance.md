@@ -12,26 +12,34 @@ inventory is [model-routing-registry.yml](model-routing-registry.yml).
    new-agent/enrollment behavior match v1.1.4 (including the old fallback).
 2. **Feature-on rendering:** validates on pinned Agentgateway v1.6.0 with
    multi-realm colliding role names and the combined MCP/LLM listener. Exact
-   `architect` and `default` aliases; exact `kimi-k3.1-pro` custom completions
-   at `https://api.moonshot.ai/v1`; exact `deepseek-flash` native provider with
-   no real-render `baseUrl`; no wildcard/fallback/virtual/direct OpenAI route.
+   initial registry aliases `architect` and `default` (extension aliases render
+   from the same registry); exact `kimi-k3.1-pro` custom completions at
+   `https://api.moonshot.ai/v1`; exact `deepseek-flash` native provider with no
+   real-render `baseUrl`; no wildcard/fallback/virtual/direct OpenAI route.
 3. **Token profiles:** valid MCP Profile-A tokens retain audience, scope,
    namespace, role and permission claims and pass MCP discovery/tools; LLM-only
    tokens have exact `llm.infer`, gateway-only audience (scalar string or
    one-element array), runtime claim guard, required roles and no MCP
    target/tool claims; combined-scope tokens are denied by both paths.
-4. **Authorization and model listing:** CTO architect token lists/calls only
-   `architect`; ordinary executor lists/calls only `default`; model listing is
-   filtered per caller and calls no provider. Architect+`default`,
-   non-architect+`architect`, LLM-only on MCP, MCP-only on LLM, combined scope,
-   unknown client, cross-realm colliding role/kid/client and unlisted path all
-   return denial with **zero upstream calls**. Unknown model returns not found;
-   missing/malformed model field returns a client error; no provider call.
+4. **Authorization and model listing:** with the initial `default_access: revoke`
+   grants, a CTO architect token lists/calls only `architect` and an ordinary
+   executor lists/calls only `default`; under the generic contract any granted
+   identity lists/calls its authorized aliases (`default_access: retain` keeps
+   `default` alongside additional aliases, and multi-alias identities can
+   select and call each authorized alias). Model listing is filtered per caller
+   and calls no provider. Requests for an alias outside the caller's authorized
+   set (for example architect+`default` or non-architect+`architect` under the
+   initial revoke configuration), LLM-only on MCP, MCP-only on LLM, combined
+   scope, unknown client, cross-realm colliding role/kid/client and unlisted
+   path all return denial with **zero upstream calls**. Unknown model returns
+   not found; missing/malformed model field returns a client error; no provider
+   call.
 5. **Negative claims:** missing, empty or malformed subject/`jti`/`iat`/`exp`,
    lifetime >120s, expired, wrong issuer, wrong audience, MCP service audience
-   on LLM token, wrong `azp`, wrong scope, missing executor role, executor-only
-   asking `architect`, architect asking `default`, wrong key and missing `kid`
-   fail closed with no provider call.
+   on LLM token, wrong `azp`, wrong scope, missing executor role, an unauthorized
+   alias (for the initial revoke configuration: executor-only asking `architect`
+   or architect asking `default`), wrong key and missing `kid` fail closed with
+   no provider call.
 6. **Exact upstream routing:** fake Moonshot sees exactly `kimi-k3.1-pro` and
    exactly its provider key; fake DeepSeek sees exactly `deepseek-flash` and
    exactly its provider key; neither sees the Keycloak JWT. Real render contains
@@ -107,7 +115,7 @@ private keys, assertions, real prompts or company data.
 | Claims | 401/403 before model route | Check issuer/audience/expiry/temporal guard and non-empty `sub`/`jti`; compare against synthetic fixture, never print token |
 | Scope | MCP token on LLM or LLM token on MCP denied | Confirm exact single scope `llm.infer` vs exact target scope; combined scope must be denied on both |
 | Audience | 401 at jwtAuth or 403 model guard | Check LLM token `aud` is the scalar string or one-element array with exactly the gateway audience and no MCP service audience |
-| Role | Allowed identity denied or default unexpectedly denied | Check realm execution role, registered specialized role, model grant client list and per-realm default exclusions |
+| Role | Authorized identity denied or unauthorized alias allowed | Check realm execution role, registered specialized role, model grant client list, `default_access` retain/revoke (conflicting values fail closed), unknown alias/grant-without-role failures and fail-closed `selected_alias` selection |
 | Route | 404 unknown model or 403 unlisted path | Compare requested alias/path to exact registry; no wildcard/fallback exists |
 | Provider | Sanitized 401/408/429/5xx without fallback | Inspect sanitized gateway logs/metrics and fake/canary attempt counts; check provider key mapping and exact model ID |
 | TLS | JWKS/provider connection failure | Check DNS, host clock, staging CA trust on gateway and explicit JWKS URL; never disable verification |
