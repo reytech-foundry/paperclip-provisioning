@@ -24,8 +24,11 @@ all:
     paperclip_port: 3100
     keycloak_port: 8081
     agentgateway_port: 3000
-    podman_network_mode: "none"
-    restricted_egress_enabled: false
+    # Sandboxes must reach Agentgateway and Keycloak over HTTPS through the
+    # allowlisting proxy; the control-plane/identity/agentgateway domains are
+    # pinned automatically from the three service domains.
+    podman_network_mode: "restricted_egress"
+    restricted_egress_enabled: true
     egress_allowlist: []
     agentgateway_ui_enabled: false
     agentgateway_ui_domain: ""

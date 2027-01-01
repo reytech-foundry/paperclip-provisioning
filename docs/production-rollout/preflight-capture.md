@@ -20,11 +20,11 @@ comments, repo, or documents.
 - Reviewed checkout ref: PR #72 merge
   `34044e603efba53b7481156133f6c8f3ffa0bc77` plus the reviewed readiness-binding
   commit (record exact HEAD and tree during pre-flight); preferred helper
-  `v1.1.2`; adapter `v1.3.0`
+  `v1.2.0`; adapter `v1.3.1`
 - Expected `components.lock.yml` sha256: see
   `docs/production-rollout/render-evidence.json` (`lock.components_lock_sha256`)
-- Expected pins: helper `v1.1.2`; adapter `v1.3.0`; runtime image
-  `ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:c97ba1cfa873523438c3f5cf1d7a4fe0442ebb30f670b0bfe456fee5cd9fd05a`;
+- Expected pins: helper `v1.2.0`; adapter `v1.3.1`; runtime image
+  `ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:abff0675a72b267daab1cccdeff81ccf3e767d6a9f0f87d5497e1174c1d03ceb`;
   Agentgateway `v1.6.0`; OpenCode `1.18.34`; Node `24.24.0`; Keycloak image
   `quay.io/keycloak/keycloak@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406`.
 
@@ -79,7 +79,7 @@ sha256sum /usr/local/bin/cosign 2>/dev/null || true
 ```
 
 Record: clean checkout expected; lock sha256 matches the reviewed package
-evidence; adapter `1.3.0`, helper `1.1.2`, runtime image digest above,
+evidence; adapter `1.3.1`, helper `1.2.0`, runtime image digest above,
 Agentgateway `v1.6.0` binary sha256 `496ed27e...`, Node `24.24.0`, cosign
 `v2.5.2`; list existing `/opt/paperclip-provisioning/<version>` directories
 and their file hashes. Do not print private keys or secret values.

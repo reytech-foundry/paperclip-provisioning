@@ -113,8 +113,8 @@ sha256sum components.lock.yml
 python3 roles/podman_environment/files/validate_lock.py components.lock.yml
 ```
 
-Expected reviewed refs: helper `v1.1.2`, adapter `v1.3.0`, runtime image
-`ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:c97ba1cfa873523438c3f5cf1d7a4fe0442ebb30f670b0bfe456fee5cd9fd05a`,
+Expected reviewed refs: helper `v1.2.0`, adapter `v1.3.1`, runtime image
+`ghcr.io/reytech-foundry/paperclip-podman-runtime@sha256:abff0675a72b267daab1cccdeff81ccf3e767d6a9f0f87d5497e1174c1d03ceb`,
 Agentgateway `v1.6.0`. If any component ref/config drifted, restore the
 reviewed `components.lock.yml`/files and re-run
 `playbooks/install.yml` from the reviewed checkout; record the resulting
