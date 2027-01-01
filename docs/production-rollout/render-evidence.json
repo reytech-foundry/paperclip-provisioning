@@ -50,37 +50,37 @@
     "initial_agents_sha256": "4eb0b9fee7b2e85b8874a8deb6dece42f2af88a4acdaa8f0dd30d93257fd226b",
     "per_agent": {
       "chief-of-staff": {
-        "bridge_sha256": "f6f9f35cd87abc316fbb9c197a4a006934191b85168a2e6435271e18027d8f8a",
+        "bridge_sha256": "fed24b3ebf30440c7137cae895f5de10d0269f7ab63e4cd8c88bfd0538149010",
         "opencode_sha256": "6ea55eb273c48b0f1e05960ae45b6affc5110427dd1ab713f74f2730c527721d",
         "selected_alias": "default"
       },
       "cto": {
-        "bridge_sha256": "ab6c7ec5a487bf2a2eec7437b12b926f261a97de50e062b1183d2ee38d6564f2",
+        "bridge_sha256": "f95057ad7eadd72f0e04ea23646ea7d9235c0a34bb56a26ad10b0c671774a6a9",
         "opencode_sha256": "a5d47373339f54b2afc8e2d21646ddee119b0c15e03a013b74922e6de3b0f666",
         "selected_alias": "architect"
       },
       "delivery-quality-engineer": {
-        "bridge_sha256": "a4485ccd471c7575c9cf70c3b0fc8d215149f5a49f0e27c33b10c420502ec4b4",
+        "bridge_sha256": "007b9fdd74817d76a4d63bfe42c251d5f9deaf05aa95f0bd5be89971e0e4ed25",
         "opencode_sha256": "6ea55eb273c48b0f1e05960ae45b6affc5110427dd1ab713f74f2730c527721d",
         "selected_alias": "default"
       },
       "identity-secrets-engineer": {
-        "bridge_sha256": "bf666e5fa461bd1d7c04ebbcbf5361684c5a449aa444d2650ed6148e40019753",
+        "bridge_sha256": "db900180077b33879de4b62e0073abf68862fafa846d1dd7662bf10f1dec611a",
         "opencode_sha256": "6ea55eb273c48b0f1e05960ae45b6affc5110427dd1ab713f74f2730c527721d",
         "selected_alias": "default"
       },
       "platform-runtime-engineer": {
-        "bridge_sha256": "08cf788c2b7b28888a90392037f02cb0397541c5a25326a7db12f8b08f1ca31c",
+        "bridge_sha256": "1e3882834642c3f046b134ad172f21e244d38e3cd0790783d198fe0ba9709a1e",
         "opencode_sha256": "6ea55eb273c48b0f1e05960ae45b6affc5110427dd1ab713f74f2730c527721d",
         "selected_alias": "default"
       },
       "pr-review-engineer": {
-        "bridge_sha256": "4d3d04223fd8fceb11fbcdadfba70243c9646e2f44f713437406d6555c485fd6",
+        "bridge_sha256": "d8e11d9a15c5ffedb42e7333e85aedf7b3bd75697e19c18a43c02a7d176b4fe3",
         "opencode_sha256": "6ea55eb273c48b0f1e05960ae45b6affc5110427dd1ab713f74f2730c527721d",
         "selected_alias": "default"
       },
       "security-engineer": {
-        "bridge_sha256": "cf3089ff0db3e69236b4bbfc678b5de391154804f375f3494cb40d6d7db1f3ea",
+        "bridge_sha256": "dcd6263ae15fe580cfe37e2e589dfbb62f2b5c43126e756b98dedb99545cc32c",
         "opencode_sha256": "6ea55eb273c48b0f1e05960ae45b6affc5110427dd1ab713f74f2730c527721d",
         "selected_alias": "default"
       }
