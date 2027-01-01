@@ -163,6 +163,10 @@ def assert_task_expr(ctx, expression):
     return DISABLED.env.compile_expression(expression)(**ctx)
 
 
+def all_task_exprs_pass(ctx, expressions):
+    return all(assert_task_expr(ctx, expression) is True for expression in expressions)
+
+
 def test_missing_or_empty_vault_values_fail_before_host_change():
     playbook = load_yaml(ROOT / "playbooks/install.yml")
     play = playbook[0]
@@ -193,7 +197,8 @@ def test_missing_or_empty_vault_values_fail_before_host_change():
         task for task in validation_tasks if isinstance(task, dict) and task.get("name") == secret_task_name
     )
     assert secret_task["no_log"] is True
-    expression = secret_task["ansible.builtin.assert"]["that"][0]
+    expressions = secret_task["ansible.builtin.assert"]["that"]
+    assert len(expressions) == 2
 
     for vault_value in (None, ""):
         overrides = {
@@ -204,7 +209,7 @@ def test_missing_or_empty_vault_values_fail_before_host_change():
             overrides["example_api_key"] = vault_value
         ctx = DISABLED.merged_context("agentgateway", overrides)
         assert ctx["agentgateway_effective_env_secrets_map"]["EXAMPLE_API_KEY"] == ""
-        assert assert_task_expr(ctx, expression) is False
+        assert all_task_exprs_pass(ctx, expressions) is False
 
     present_ctx = DISABLED.merged_context(
         "agentgateway",
@@ -217,7 +222,21 @@ def test_missing_or_empty_vault_values_fail_before_host_change():
     assert present_ctx["agentgateway_effective_env_secrets_map"] == {
         "EXAMPLE_API_KEY": "fixture-present-secret"
     }
-    assert assert_task_expr(present_ctx, expression) is True
+    assert all_task_exprs_pass(present_ctx, expressions) is True
+
+    override_ctx = DISABLED.merged_context(
+        "agentgateway",
+        {
+            "keycloak_realms_model": example_model(),
+            "agentgateway_llm_models": example_models("LEGACY_ENV_NAME"),
+            "agentgateway_env_secret_overrides": {"LEGACY_ENV_NAME": "custom_vault_variable"},
+            "custom_vault_variable": "fixture-override-secret",
+        },
+    )
+    assert override_ctx["agentgateway_effective_env_secrets_map"] == {
+        "LEGACY_ENV_NAME": "fixture-override-secret"
+    }
+    assert all_task_exprs_pass(override_ctx, expressions) is True
 
     missing_mcp_ctx = DISABLED.merged_context(
         "agentgateway",
@@ -228,7 +247,18 @@ def test_missing_or_empty_vault_values_fail_before_host_change():
         },
     )
     assert missing_mcp_ctx["agentgateway_effective_env_secrets_map"] == {"MISSING_MCP_TOKEN": ""}
-    assert assert_task_expr(missing_mcp_ctx, expression) is False
+    assert all_task_exprs_pass(missing_mcp_ctx, expressions) is False
+
+    present_mcp_ctx = DISABLED.merged_context(
+        "agentgateway",
+        {
+            "agentgateway_mcp_targets": [
+                {"name": "example", "url": "https://example.invalid/mcp", "token_env": "EXAMPLE_MCP_TOKEN"}
+            ],
+            "example_mcp_token": "fixture-mcp-token",
+        },
+    )
+    assert all_task_exprs_pass(present_mcp_ctx, expressions) is True
 
 
 def test_secret_values_only_go_to_root_owned_gateway_env_file():
