@@ -9,7 +9,7 @@
 # under the aliases opencode_moonshot_token and opencode_deepseek_token.
 #
 # No Agentgateway MCP backend is intended: agentgateway_mcp_targets stays empty.
-# The pinned helper v1.2.0 bridge schema still requires one fixed service target
+# The pinned helper v1.1.2 bridge schema still requires one fixed service target
 # and tool rule, so this inventory declares the inert mcp-disabled target for
 # identity/LLM token plumbing only. No gateway MCP target is configured and no
 # MCP backend can be selected.
@@ -84,7 +84,7 @@ all:
           - name: architect
             description: CTO-only architect model role; grants no MCP tools
           - name: mcp_disabled
-            description: Inert helper identity rule for pinned helper v1.2.0; no MCP backend is configured
+            description: Inert helper identity rule for pinned helper v1.1.2; no MCP backend is configured
             tools:
               - target: "mcp-disabled"
                 tool: "mcp_disabled"
