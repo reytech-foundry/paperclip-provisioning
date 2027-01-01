@@ -90,7 +90,7 @@ def case(name, mutate):
 case("archive_sha_missing", lambda d: d["components"]["adapter"]["archive"].pop("sha256"))
 case("archive_sha_malformed", lambda d: d["components"]["adapter"]["archive"].update(sha256="sha256:" + "0"*64))
 case("runtime_digest_missing", lambda d: d["components"]["adapter"]["runtime_image"].pop("digest"))
-case("mutable_url", lambda d: d["components"]["adapter"]["archive"].update(url=d["components"]["adapter"]["archive"]["url"].replace(d["components"]["adapter"]["release_tag"], "main")))
+case("mutable_url", lambda d: d["components"]["adapter"]["archive"].update(url=d["components"]["adapter"]["archive"]["url"].replace(d["components"]["adapter"]["archive"]["release_tag"], "main")))
 case("short_commit", lambda d: d["components"]["adapter"]["source"].update(commit="a16d4b2"))
 case("local_scheme", lambda d: d["components"]["helper"]["archive"].update(url="local-draft://keycloak-mcp-helper-1.0.0.tgz"))
 case("wrong_platform", lambda d: d["components"]["adapter"]["runtime_image"].update(platform="linux/arm64"))
@@ -135,6 +135,7 @@ $PYTHON scripts/publication_tree_scan.py --root .
 $PYTHON tests/publication_tree_scan_test.py
 $PYTHON tests/runtime_tool_verification_test.py
 $PYTHON tests/company_export_bootstrap_test.py
+$PYTHON tests/company_export_cli_test.py
 $PYTHON tests/instruction_bundle_verification_test.py
 $PYTHON tests/disabled_features_test.py
 $PYTHON tests/tampered_mirror_fixture_test.py
