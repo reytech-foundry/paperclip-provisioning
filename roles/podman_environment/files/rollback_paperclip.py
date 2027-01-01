@@ -178,6 +178,11 @@ def switch_plugin(api, token, plugin_id, package_path, expected_version=None):
     return updated, True
 
 
+def desired_agent_environment_id(prev_state, env_id):
+    """Return the agent environment binding expected for the previous version."""
+    return None if prev_state.get("agentsInheritInstanceDefault") else env_id
+
+
 def desired_environment_payload(environment, config):
     return {
         "name": environment.get("name"),
@@ -317,10 +322,11 @@ def main():
         raise RollbackError("rollback_api: agent list response is malformed")
     agents_by_id = {str(x.get("id")): x for x in agent_list if isinstance(x, dict)}
     prev_bound_ids = [str(x) for x in prev_state.get("boundAgentIds", []) if x]
+    desired_agent_env_id = desired_agent_environment_id(prev_state, env_id)
     agent_patches = []
     for aid in prev_bound_ids:
         entry = agents_by_id.get(aid)
-        if entry and entry.get("defaultEnvironmentId") != env_id:
+        if entry and entry.get("defaultEnvironmentId") != desired_agent_env_id:
             agent_patches.append(aid)
     original_agent_bindings = {
         aid: agents_by_id[aid].get("defaultEnvironmentId") for aid in set(prev_bound_ids) if aid in agents_by_id
@@ -444,7 +450,7 @@ def main():
                 "PATCH",
                 api + f"/api/agents/{urllib.parse.quote(str(aid), safe='')}",
                 token,
-                {"defaultEnvironmentId": env_id},
+                {"defaultEnvironmentId": desired_agent_env_id},
             )
             agents_patched.append(aid)
             changed = True
@@ -470,7 +476,7 @@ def main():
             after_by_id = {str(x.get("id")): x for x in (alist or []) if isinstance(x, dict)}
             for aid in prev_bound_ids:
                 entry = after_by_id.get(aid)
-                if entry and entry.get("defaultEnvironmentId") != env_id:
+                if entry and entry.get("defaultEnvironmentId") != desired_agent_env_id:
                     raise RollbackError(f"rollback_api: agent {aid} did not converge to the previous environment")
     except Exception as exc:
         try:
